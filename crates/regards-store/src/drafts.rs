@@ -2,8 +2,21 @@
 //! being sent and cannot change until that entry is taken back.
 
 use crate::StoreError;
+use regards_core::compose::AutoCopy;
 use regards_core::headers::Person;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
+
+/// What happened to this draft's automatic copies. `added` is the one a move
+/// takes back; `declined` keeps the ones the person took off by hand, so no
+/// later account change puts them back. A different account's copy is still
+/// added: declining one account's copy does not decide for another's.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct AutoCopyState {
+    /// The copy `create`/`move_to` actually added, taken back on the next move.
+    pub added: Option<AutoCopy>,
+    /// Copies the person removed by hand; kept by kind and address, for good.
+    pub declined: Vec<AutoCopy>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Draft {
@@ -28,6 +41,8 @@ pub struct Draft {
     pub sending: bool,
     /// Who it is from; the account's default identity when `None`.
     pub identity_id: Option<i64>,
+    /// What happened to the automatic copies on this draft.
+    pub auto_copy: AutoCopyState,
 }
 
 /// What a draft says; everything but its id and times.
@@ -50,12 +65,16 @@ pub struct Content {
 /// and the address is not addressed already.
 pub fn create(tx: &Transaction<'_>, account_id: &str, content: &Content, now: i64) -> Result<i64, StoreError> {
     let (mut cc, mut bcc) = (content.cc.clone(), content.bcc.clone());
-    if let Some(copy) = crate::accounts::auto_copy(tx, account_id)? {
-        copy.apply(&content.to, &mut cc, &mut bcc);
-    }
+    // Only a copy actually added is ours to take back later. When the address
+    // was already there, it belongs to the person, not to the setting.
+    let state = AutoCopyState {
+        added: new_auto_copy(tx, account_id, &content.to, &mut cc, &mut bcc)?,
+        declined: vec![],
+    };
     tx.execute(
         "INSERT INTO drafts (account_id, to_json, cc_json, bcc_json, subject, body, in_reply_to, references_json, \
-         replying_to, created_at, updated_at, identity_id, html) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12)",
+         replying_to, created_at, updated_at, identity_id, html, auto_copy_json) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12, ?13)",
         params![
             account_id,
             json(&content.to),
@@ -69,9 +88,21 @@ pub fn create(tx: &Transaction<'_>, account_id: &str, content: &Content, now: i6
             now,
             content.identity_id,
             content.html,
+            state_json(&state),
         ],
     )?;
     Ok(tx.last_insert_rowid())
+}
+
+/// The account's copy, if it was really added: remember only that.
+fn new_auto_copy(
+    tx: &Transaction<'_>,
+    account_id: &str,
+    to: &[Person],
+    cc: &mut Vec<Person>,
+    bcc: &mut Vec<Person>,
+) -> Result<Option<AutoCopy>, StoreError> {
+    Ok(crate::accounts::auto_copy(tx, account_id)?.and_then(|copy| copy.apply(to, cc, bcc).then_some(copy)))
 }
 
 /// Send it from another identity, with `body` (its signature swapped).
@@ -91,8 +122,8 @@ pub fn set_identity(tx: &Transaction<'_>, id: i64, identity_id: i64, body: &str,
 
 /// Send a draft from another account: `identity_id` is one of its
 /// addresses. Its copy on the old account's server is to be deleted, and
-/// the new account's Drafts folder gets one in time. Refused while it is
-/// being sent.
+/// the new account's Drafts folder gets one in time; the automatic copy
+/// follows the account it now belongs to. Refused while it is being sent.
 pub fn move_to(
     tx: &Transaction<'_>,
     id: i64,
@@ -114,11 +145,36 @@ pub fn move_to(
     if let (Some(mailbox_id), Some(uid)) = copy {
         crate::draft_sync::queue_delete(tx, &draft.account_id, mailbox_id, uid)?;
     }
+    // Take back only the copy this draft got from the old account's setting:
+    // a real recipient with that address (even from an earlier reply-all) stays.
+    let (mut cc, mut bcc) = (draft.cc.clone(), draft.bcc.clone());
+    let mut state = draft.auto_copy.clone();
+    if let Some(had) = state.added.take() {
+        had.remove(&mut cc, &mut bcc);
+    }
+    // The account it joins puts its own copy in, unless the person took that
+    // one off by hand. Declining one account's copy says nothing about another
+    // account's — a compliance archive must not be skipped in silence.
+    if let Some(copy) = crate::accounts::auto_copy(tx, account_id)?
+        && !state.declined.contains(&copy)
+        && copy.apply(&draft.to, &mut cc, &mut bcc)
+    {
+        state.added = Some(copy);
+    }
     tx.execute(
-        "UPDATE drafts SET account_id = ?2, identity_id = ?3, body = ?4, updated_at = ?5, \
-         server_message_id = NULL, server_mailbox_id = NULL, server_uid = NULL, uploaded_at = NULL \
+        "UPDATE drafts SET account_id = ?2, identity_id = ?3, body = ?4, cc_json = ?5, bcc_json = ?6, updated_at = ?7, \
+         auto_copy_json = ?8, server_message_id = NULL, server_mailbox_id = NULL, server_uid = NULL, uploaded_at = NULL \
          WHERE id = ?1",
-        params![id, account_id, identity_id, body, now],
+        params![
+            id,
+            account_id,
+            identity_id,
+            body,
+            json(&cc),
+            json(&bcc),
+            now,
+            state_json(&state),
+        ],
     )?;
     Ok(())
 }
@@ -152,10 +208,29 @@ pub fn update(tx: &Transaction<'_>, id: i64, edit: &Edit<'_>, now: i64) -> Resul
             "this message is being sent; undo or cancel it first".into(),
         ));
     }
+    // Taken out by hand, or moved to another field: remember which copy was
+    // refused, so neither this account nor any other adds it back silently.
+    let mut state = draft.auto_copy.clone();
+    if state.added.as_ref().is_some_and(|copy| !copy.still_there(cc, bcc)) {
+        let copy = state.added.take().unwrap();
+        if !state.declined.contains(&copy) {
+            state.declined.push(copy);
+        }
+    }
     tx.execute(
         "UPDATE drafts SET to_json = ?2, cc_json = ?3, bcc_json = ?4, subject = ?5, body = ?6, updated_at = ?7, \
-         html = ?8 WHERE id = ?1",
-        params![id, json(to), json(cc), json(bcc), subject, body, now, html],
+         html = ?8, auto_copy_json = ?9 WHERE id = ?1",
+        params![
+            id,
+            json(to),
+            json(cc),
+            json(bcc),
+            subject,
+            body,
+            now,
+            html,
+            state_json(&state),
+        ],
     )?;
     // A forward given another subject leaves its original's conversation.
     if subject != draft.subject {
@@ -190,7 +265,7 @@ pub fn is_threaded_forward(conn: &Connection, id: i64) -> Result<bool, StoreErro
 
 const COLUMNS: &str = "d.id, d.account_id, d.to_json, d.cc_json, d.bcc_json, d.subject, d.body, d.in_reply_to, \
     d.references_json, d.replying_to, d.created_at, d.updated_at, \
-    EXISTS (SELECT 1 FROM outbox o WHERE o.draft_id = d.id), d.html, d.identity_id";
+    EXISTS (SELECT 1 FROM outbox o WHERE o.draft_id = d.id), d.html, d.identity_id, d.auto_copy_json";
 
 pub fn get(conn: &Connection, id: i64) -> Result<Option<Draft>, StoreError> {
     conn.query_row(
@@ -403,6 +478,10 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<Result<Draft, StoreError>> {
             sending: row.get(12)?,
             html: row.get(13)?,
             identity_id: row.get(14)?,
+            auto_copy: match row.get::<_, Option<String>>(15)? {
+                None => AutoCopyState::default(),
+                Some(text) => from_json(&text)?,
+            },
         })
     };
     Ok(parse())
@@ -410,6 +489,12 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<Result<Draft, StoreError>> {
 
 fn json<T: serde::Serialize + ?Sized>(value: &T) -> String {
     serde_json::to_string(value).expect("plain data always serializes")
+}
+
+/// The state as stored: the copy added (if any) and the ones refused by hand.
+/// SQL `NULL` is the empty state, for drafts made before this was recorded.
+fn state_json(state: &AutoCopyState) -> Option<String> {
+    (state.added.is_some() || !state.declined.is_empty()).then(|| json(state))
 }
 
 fn from_json<T: serde::de::DeserializeOwned>(text: &str) -> Result<T, StoreError> {
@@ -421,6 +506,7 @@ mod tests {
     use super::*;
     use crate::Store;
     use crate::accounts::{self, AuthKind, NewAccount, Security, Server};
+    use regards_core::compose::CopyKind;
     use regards_core::paths::DataDirs;
 
     #[tokio::test]
@@ -619,5 +705,266 @@ mod tests {
         // A reply keeps its place whatever its subject.
         save(&store, reply, "Plans, again").await;
         assert_eq!(references(&store, reply).await, ["first@x", "plans@x"]);
+    }
+
+    #[tokio::test]
+    async fn a_draft_moving_to_another_account_takes_its_automatic_copy() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store::open(&DataDirs::at(temp.path())).await.unwrap();
+        let server = Server {
+            host: "h".into(),
+            port: 993,
+            security: Security::Tls,
+        };
+        let (plain, real, round_trip, changed, deleted, leaving, alias_a1, from_a2, from_a3) = store
+            .write(move |tx| {
+                for id in ["a1", "a2", "a3"] {
+                    accounts::insert(
+                        tx,
+                        NewAccount {
+                            id: id.into(),
+                            display_name: "Ada".into(),
+                            email: format!("{id}@example.test"),
+                            auth_kind: AuthKind::Password,
+                            username: "ada".into(),
+                            secret_key: "k".into(),
+                            imap: server.clone(),
+                            smtp: server.clone(),
+                            imap_capabilities: vec![],
+                        },
+                    )?;
+                }
+                accounts::set_auto_copy(
+                    tx,
+                    "a1",
+                    Some(&AutoCopy {
+                        kind: CopyKind::Bcc,
+                        address: "archive-a@example.test".into(),
+                    }),
+                )?;
+                accounts::set_auto_copy(
+                    tx,
+                    "a2",
+                    Some(&AutoCopy {
+                        kind: CopyKind::Cc,
+                        address: "archive-b@example.test".into(),
+                    }),
+                )?;
+                let alias_a1 = crate::identities::add(
+                    tx,
+                    "a1",
+                    &crate::identities::Fields {
+                        name: "Ada".into(),
+                        email: "alias@example.test".into(),
+                        signature_id: None,
+                    },
+                    1_000,
+                )?;
+                let person = |address: &str| Person {
+                    name: None,
+                    address: Some(address.into()),
+                };
+                let to = |address: &str| vec![person(address)];
+                Ok((
+                    create(
+                        tx,
+                        "a1",
+                        &Content {
+                            to: to("bob@example.test"),
+                            ..Content::default()
+                        },
+                        1_000,
+                    )?,
+                    // Reply-all already had the address: it is a real Cc, not the setting's copy.
+                    create(
+                        tx,
+                        "a1",
+                        &Content {
+                            to: to("bob@example.test"),
+                            cc: vec![person("Archive@Example.test")],
+                            ..Content::default()
+                        },
+                        1_000,
+                    )?,
+                    create(
+                        tx,
+                        "a1",
+                        &Content {
+                            to: to("bob@example.test"),
+                            ..Content::default()
+                        },
+                        1_000,
+                    )?,
+                    create(
+                        tx,
+                        "a1",
+                        &Content {
+                            to: to("bob@example.test"),
+                            ..Content::default()
+                        },
+                        1_000,
+                    )?,
+                    create(
+                        tx,
+                        "a1",
+                        &Content {
+                            to: to("bob@example.test"),
+                            ..Content::default()
+                        },
+                        1_000,
+                    )?,
+                    create(
+                        tx,
+                        "a1",
+                        &Content {
+                            to: to("bob@example.test"),
+                            ..Content::default()
+                        },
+                        1_000,
+                    )?,
+                    alias_a1,
+                    crate::identities::default_for(tx, "a2")?.unwrap().id,
+                    crate::identities::default_for(tx, "a3")?.unwrap().id,
+                ))
+            })
+            .await
+            .unwrap()
+            .value;
+        let person = |address: &str| Person {
+            name: None,
+            address: Some(address.into()),
+        };
+        let a1_copy = AutoCopy {
+            kind: CopyKind::Bcc,
+            address: "archive-a@example.test".into(),
+        };
+        let a2_copy = AutoCopy {
+            kind: CopyKind::Cc,
+            address: "archive-b@example.test".into(),
+        };
+
+        store
+            .write(move |tx| {
+                // A new draft of a1 has a1's copy; moved to a2, a1's goes and a2's takes its place.
+                move_to(tx, plain, "a2", from_a2, "body", 4_000)?;
+                let draft = get(tx, plain)?.unwrap();
+                assert_eq!(draft.account_id, "a2");
+                assert_eq!(draft.to, [person("bob@example.test")]);
+                assert_eq!(draft.cc, [person("archive-b@example.test")]);
+                assert!(draft.bcc.is_empty(), "a1's automatic copy went");
+                assert_eq!(
+                    draft.auto_copy,
+                    AutoCopyState {
+                        added: Some(a2_copy.clone()),
+                        declined: vec![],
+                    }
+                );
+
+                // A real Cc with the old copy's address is not the copy: it stays.
+                move_to(tx, real, "a2", from_a2, "body", 4_000)?;
+                let draft = get(tx, real)?.unwrap();
+                assert_eq!(
+                    draft.cc,
+                    [person("Archive@Example.test"), person("archive-b@example.test")]
+                );
+                assert!(draft.bcc.is_empty());
+
+                // A→B→A ends where it started. An alias of A does not change copies.
+                move_to(tx, round_trip, "a2", from_a2, "body", 5_000)?;
+                move_to(tx, round_trip, "a1", alias_a1, "body", 6_000)?;
+                let draft = get(tx, round_trip)?.unwrap();
+                assert_eq!(draft.account_id, "a1");
+                assert_eq!(draft.identity_id, Some(alias_a1));
+                assert!(draft.cc.is_empty());
+                assert_eq!(draft.bcc, [person("archive-a@example.test")]);
+                assert_eq!(
+                    draft.auto_copy,
+                    AutoCopyState {
+                        added: Some(a1_copy.clone()),
+                        declined: vec![],
+                    }
+                );
+                set_identity(tx, round_trip, alias_a1, "body", 6_100)?;
+                let draft = get(tx, round_trip)?.unwrap();
+                assert!(draft.cc.is_empty());
+                assert_eq!(draft.bcc, [person("archive-a@example.test")]);
+
+                // Taken off by hand on A: which copy was refused is remembered.
+                let edit = Edit {
+                    to: &[],
+                    cc: &[],
+                    bcc: &[],
+                    subject: "",
+                    body: "",
+                    html: None,
+                };
+                update(tx, deleted, &edit, 6_500)?;
+                assert_eq!(
+                    get(tx, deleted)?.unwrap().auto_copy,
+                    AutoCopyState {
+                        added: None,
+                        declined: vec![a1_copy.clone()],
+                    }
+                );
+
+                // Declining A's copy must not block B's: B's own copy goes in.
+                // A's refused one does not come back on return, even A→B→A.
+                move_to(tx, deleted, "a2", from_a2, "body", 7_000)?;
+                let draft = get(tx, deleted)?.unwrap();
+                assert_eq!(
+                    draft.cc,
+                    [person("archive-b@example.test")],
+                    "B's own copy is not blocked by declining A's"
+                );
+                assert!(draft.bcc.is_empty());
+                assert_eq!(
+                    draft.auto_copy,
+                    AutoCopyState {
+                        added: Some(a2_copy.clone()),
+                        declined: vec![a1_copy.clone()],
+                    }
+                );
+                move_to(tx, deleted, "a1", alias_a1, "body", 8_000)?;
+                let draft = get(tx, deleted)?.unwrap();
+                assert!(
+                    draft.cc.is_empty() && draft.bcc.is_empty(),
+                    "the copy A had is still refused"
+                );
+                assert_eq!(
+                    draft.auto_copy,
+                    AutoCopyState {
+                        added: None,
+                        declined: vec![a1_copy.clone()],
+                    }
+                );
+
+                // The setting changed after the draft was made: the old
+                // address still goes, and the new one follows it back to A.
+                accounts::set_auto_copy(
+                    tx,
+                    "a1",
+                    Some(&AutoCopy {
+                        kind: CopyKind::Cc,
+                        address: "archive-new@example.test".into(),
+                    }),
+                )?;
+                move_to(tx, changed, "a2", from_a2, "body", 9_000)?;
+                let draft = get(tx, changed)?.unwrap();
+                assert_eq!(draft.cc, [person("archive-b@example.test")]);
+                assert!(draft.bcc.is_empty(), "the old setting's copy went");
+                move_to(tx, changed, "a1", alias_a1, "body", 10_000)?;
+                let draft = get(tx, changed)?.unwrap();
+                assert_eq!(draft.cc, [person("archive-new@example.test")]);
+                assert!(draft.bcc.is_empty());
+
+                // The account it joins has no setting: the copy it had goes.
+                move_to(tx, leaving, "a3", from_a3, "body", 11_000)?;
+                let draft = get(tx, leaving)?.unwrap();
+                assert!(draft.cc.is_empty() && draft.bcc.is_empty());
+                assert_eq!(draft.auto_copy, AutoCopyState::default());
+                Ok(())
+            })
+            .await
+            .unwrap();
     }
 }

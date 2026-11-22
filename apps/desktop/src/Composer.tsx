@@ -125,6 +125,10 @@ export function Composer({
   const [warnings, setWarnings] = useState<SendCheck[]>([]);
   const asked = useRef<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
+  // While the From address changes, the fields are locked: the move waits on
+  // the network, and a save made from a stale snapshot would lose typing.
+  const [switching, setSwitching] = useState(false);
+  const switchingRef = useRef(false);
   // "Remind me if no reply by" this time, once it has gone.
   const [remindAt, setRemindAt] = useState<number | null>(null);
   // Who it can go out from, and a new editor when that changes the text.
@@ -239,25 +243,47 @@ export function Composer({
   const signatureToPut = async (draftId: number, signature: Signature | null, text = "") =>
     signature ? attachPictures(draftId, editorSignature(signature)) : textSignature(text);
 
-  /** Send it from another identity: its signature takes the old one's place. */
+  /**
+   * Send it from another identity: its signature takes the old one's place,
+   * and the automatic copy follows the account (another account's moves the
+   * draft there). Saved first, so it moves as the fields show it.
+   */
   const changeFrom = async (identityId: number) => {
-    if (!draft || !fields) return;
+    if (!draft || !fields || switchingRef.current) return;
     // Of this account, or another, where the draft then goes.
     const next = [...identities, ...everyone.flat()].find((identity) => identity.id === identityId);
     if (!next) return;
     touchDraft(draft.id);
+    switchingRef.current = true;
+    setSwitching(true);
     setError(null);
     try {
       const old = currentSignature();
+      if (!(await flush())) return;
       const moved = await setDraftFrom(draft.id, next.id);
       const chosen = signatures.find((signature) => signature.id === next.signature_id) ?? null;
       const put = await signatureToPut(moved.id, chosen, next.signature);
       setDraft(moved);
-      setFields({ ...fields, html: swapSignatureBlocks(fields.html, old, put) });
+      // Take the fields as they are now, not as they were when the menu was
+      // clicked: nothing typed during the awaits is thrown away.
+      setFields((current) =>
+        current
+          ? {
+              ...current,
+              cc: formatRecipients(moved.cc),
+              bcc: formatRecipients(moved.bcc),
+              html: swapSignatureBlocks(current.html, old, put),
+            }
+          : current,
+      );
+      setCopies((shown) => shown || moved.cc.length + moved.bcc.length > 0);
       setSignatureId(next.signature_id);
       setEditorKey((key) => key + 1);
     } catch (failure) {
       setError(String(failure));
+    } finally {
+      switchingRef.current = false;
+      setSwitching(false);
     }
   };
 
@@ -365,6 +391,7 @@ export function Composer({
   useShortcuts({ Escape: () => void close() }, { modal: true });
 
   const change = (name: keyof Fields) => (event: { target: { value: string } }) => {
+    if (switchingRef.current) return;
     setError(null);
     setWarnings([]);
     setFields((current) => (current ? { ...current, [name]: event.target.value } : current));
@@ -644,7 +671,7 @@ export function Composer({
     void close();
   };
 
-  const locked = Boolean(draft?.sending) || busy;
+  const locked = Boolean(draft?.sending) || busy || switching;
   const hasRecipients = fields ? `${fields.to}${fields.cc}${fields.bcc}`.trim().length > 0 : false;
   // Images in the text are shown there, not as files.
   const files = draft?.attachments.filter((file) => !file.content_id) ?? [];
@@ -866,6 +893,7 @@ export function Composer({
                 key={editorKey}
                 initial={fields.html}
                 onChange={(html) => {
+                  if (switchingRef.current) return;
                   setError(null);
                   setFields((current) => (current ? { ...current, html } : current));
                 }}

@@ -34,7 +34,8 @@ pub struct AutoCopy {
 
 impl AutoCopy {
     /// Add it to a new draft's recipients, unless the address is one of them.
-    pub fn apply(&self, to: &[Person], cc: &mut Vec<Person>, bcc: &mut Vec<Person>) {
+    /// True when it was added, so the caller can remember what to take back.
+    pub fn apply(&self, to: &[Person], cc: &mut Vec<Person>, bcc: &mut Vec<Person>) -> bool {
         let there = to.iter().chain(cc.iter()).chain(bcc.iter()).any(|person| {
             person
                 .address
@@ -42,7 +43,7 @@ impl AutoCopy {
                 .is_some_and(|address| address.eq_ignore_ascii_case(&self.address))
         });
         if there {
-            return;
+            return false;
         }
         let copy = Person {
             name: None,
@@ -52,6 +53,38 @@ impl AutoCopy {
             CopyKind::Cc => cc.push(copy),
             CopyKind::Bcc => bcc.push(copy),
         }
+        true
+    }
+
+    /// Take back the copy `apply` added: the one in this field, with this
+    /// address. A real recipient with the same address stays; so does a copy
+    /// the person moved to the other field.
+    pub fn remove(&self, cc: &mut Vec<Person>, bcc: &mut Vec<Person>) {
+        let field = match self.kind {
+            CopyKind::Cc => cc,
+            CopyKind::Bcc => bcc,
+        };
+        field.retain(|person| {
+            !person
+                .address
+                .as_deref()
+                .is_some_and(|address| address.eq_ignore_ascii_case(&self.address))
+        });
+    }
+
+    /// Whether the copy `apply` added is still where it put it. When it is
+    /// gone (or moved), the draft no longer owns the mark.
+    pub fn still_there(&self, cc: &[Person], bcc: &[Person]) -> bool {
+        let field = match self.kind {
+            CopyKind::Cc => cc,
+            CopyKind::Bcc => bcc,
+        };
+        field.iter().any(|person| {
+            person
+                .address
+                .as_deref()
+                .is_some_and(|address| address.eq_ignore_ascii_case(&self.address))
+        })
     }
 }
 
@@ -903,16 +936,44 @@ mod tests {
             address: "archive@example.test".into(),
         };
         let (mut cc, mut bcc) = (Vec::new(), Vec::new());
-        copy.apply(&[person("bob@example.test")], &mut cc, &mut bcc);
+        assert!(copy.apply(&[person("bob@example.test")], &mut cc, &mut bcc));
         assert!(cc.is_empty());
         assert_eq!(bcc, [person("archive@example.test")]);
-        // Already addressed, in any field or case: not again.
-        copy.apply(&[], &mut cc, &mut bcc);
+        // Already addressed, in any field or case: not again, and not marked.
+        assert!(!copy.apply(&[], &mut cc, &mut bcc));
         assert_eq!(bcc.len(), 1);
         let mut cc = vec![person("Archive@Example.test")];
         let mut bcc = Vec::new();
-        copy.apply(&[], &mut cc, &mut bcc);
+        assert!(!copy.apply(&[], &mut cc, &mut bcc));
         assert!(bcc.is_empty());
+    }
+
+    #[test]
+    fn an_automatic_copy_is_taken_back_out() {
+        let copy = AutoCopy {
+            kind: CopyKind::Bcc,
+            address: "archive@example.test".into(),
+        };
+        // Only the marked field, whatever case the address was saved in.
+        // A real Cc recipient with the same address is not the automatic copy.
+        let (mut cc, mut bcc) = (
+            vec![person(None, "Archive@Example.test")],
+            vec![person(None, "Archive@Example.test"), person(None, "bob@example.test")],
+        );
+        assert!(copy.still_there(&cc, &bcc));
+        copy.remove(&mut cc, &mut bcc);
+        assert_eq!(cc, [person(None, "Archive@Example.test")]);
+        assert_eq!(bcc, [person(None, "bob@example.test")]);
+        assert!(!copy.still_there(&cc, &bcc));
+        // A copy moved to the other field is no longer ours to take.
+        let mut cc = vec![person(None, "archive@example.test")];
+        let mut bcc = vec![Person {
+            name: None,
+            address: None,
+        }];
+        copy.remove(&mut cc, &mut bcc);
+        assert_eq!(cc.len(), 1);
+        assert_eq!(bcc.len(), 1);
     }
 
     fn person(name: Option<&str>, address: &str) -> Person {
