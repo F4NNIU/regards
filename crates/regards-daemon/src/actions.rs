@@ -1390,8 +1390,11 @@ mod tests {
         assert_eq!(inverse, [(message, inbox)]);
         assert_eq!(moved, [(message, "a@x".to_owned(), archive)]);
 
-        // The server moves it and gives no new UID (no COPYUID): the row
-        // goes, and the next sync of the archive brings it as a new one.
+        // The server moves it and gives no new UID (no COPYUID): the row stays
+        // where it is, shown in the folder it is on its way to, until that
+        // folder's sync brings its twin in — deleting it right away would lose
+        // it for good on servers whose UIDNEXT does not count the copies they
+        // make, so the folder's sync never fetches the new UID.
         let renumbered = store
             .write(move |tx| {
                 assert_eq!(
@@ -1400,16 +1403,15 @@ mod tests {
                     "while it is still here"
                 );
                 messages::complete_move(tx, inbox, archive, &[1], None)?;
-                assert_eq!(message_now(tx, message, &moved)?, None, "not synced back yet");
-                // Its id is given to the next message stored: that one is not it.
-                messages::upsert(tx, inbox, &[seen_on_server(2, "b@x")])?;
                 assert_eq!(
-                    messages::by_uids(tx, inbox, &[2])?[0].id,
-                    message,
-                    "the id, given again"
+                    message_now(tx, message, &moved)?,
+                    Some(message),
+                    "it waits for its twin"
                 );
-                assert_eq!(message_now(tx, message, &moved)?, None, "another message");
+                // The archive's sync brings the twin in, and the row that
+                // waited is swept: the folder holds the message once.
                 messages::upsert(tx, archive, &[seen_on_server(7, "a@x")])?;
+                messages::settle_moves(tx, archive)?;
                 let renumbered = messages::by_uids(tx, archive, &[7])?[0].id;
                 assert_ne!(renumbered, message);
                 assert_eq!(message_now(tx, message, &moved)?, Some(renumbered));

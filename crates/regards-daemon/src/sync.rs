@@ -388,7 +388,15 @@ pub(crate) async fn sync_mailbox(
     mailbox: &Mailbox,
 ) -> Result<Changes, SyncError> {
     let mailbox_id = mailbox.id;
-    let known_uids = state.store.read(move |conn| messages::uids(conn, mailbox_id)).await?;
+    let (known_uids, moving_out) = state
+        .store
+        .read(move |conn| {
+            Ok((
+                messages::uids(conn, mailbox_id)?,
+                messages::moving_out_count(conn, mailbox_id)?,
+            ))
+        })
+        .await?;
     let stored = Stored {
         uid_validity: mailbox.uid_validity.map(|v| v as u32),
         uid_next: mailbox.uid_next.map(|v| v as u32),
@@ -436,6 +444,32 @@ pub(crate) async fn sync_mailbox(
             .into_iter()
             .filter(|m| m.uid >= plan.new_from)
             .collect::<Vec<_>>();
+    }
+    // A folder can hold messages the watermark never sees: servers whose
+    // UIDNEXT does not count the copies they make (a move, or a change made in
+    // webmail, lands below it), so `nothing_new` and the range above stay
+    // silent while the folder holds more than we fetched. When its EXISTS has
+    // grown past what we know, fetch its newest messages by sequence, so what
+    // is missing lands.
+    let known = known_uids.len() as u32;
+    let expected = known.saturating_sub(moving_out);
+    let missing = selected.exists.saturating_sub(expected);
+    if missing > 0 && plan.new_from > 1 && selected.exists > 0 {
+        let start = selected.exists.saturating_sub(missing.min(64) + 1) + 1;
+        let fetched = session
+            .fetch_headers(MessageSet::Sequence(format!("{start}:*")))
+            .await?;
+        changes.unreadable += fetched.skipped;
+        let known: std::collections::HashSet<u32> = known_uids.iter().copied().collect();
+        for item in fetched.items {
+            if known.contains(&item.uid) {
+                continue; // the folder holds it already
+            }
+            if plan.new.is_some() && item.uid >= plan.new_from {
+                continue; // the watermark fetch above has it
+            }
+            new.push(item);
+        }
     }
 
     if let Some(check) = &plan.flags {
@@ -522,6 +556,9 @@ pub(crate) async fn sync_mailbox(
                 messages::clear(tx, mailbox_id)?;
             }
             let added = messages::upsert(tx, mailbox_id, &records)?;
+            // Moves without COPYUID that waited here for their twin: what the
+            // folder now holds has landed, and the rows it moved from go.
+            messages::settle_moves(tx, mailbox_id)?;
             // Mail from blocked senders goes on to Junk.
             let junked = crate::actions::junk_blocked(tx, mailbox_id, &new_uids, now_ms())?;
             if let Some(account_id) = &tell
