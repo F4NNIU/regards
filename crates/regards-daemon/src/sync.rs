@@ -23,7 +23,7 @@ use regards_store::operations;
 use regards_vault::SecretKey;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Why a sync did not complete, in words for the account owner.
 #[derive(Debug, thiserror::Error)]
@@ -436,14 +436,38 @@ pub(crate) async fn sync_mailbox(
     }
 
     let mut new = Vec::new();
-    if let Some(set) = plan.new.clone() {
-        let fetched = session.fetch_headers(set).await?;
-        changes.unreadable += fetched.skipped;
-        new = fetched
-            .items
-            .into_iter()
-            .filter(|m| m.uid >= plan.new_from)
-            .collect::<Vec<_>>();
+    match plan.new.clone() {
+        // A first sync fetches thousands of headers in one range: slice it into
+        // command-sized windows with a breath between them, so one huge answer
+        // does not run out the command timeout on slower servers (Feishu's ran
+        // out of two minutes).
+        Some(MessageSet::Sequence(range)) => {
+            let start = range.split(':').next().and_then(|s| s.parse().ok()).unwrap_or(1).max(1);
+            let mut from = start;
+            while from <= selected.exists {
+                let to = from.saturating_add(499).min(selected.exists);
+                let fetched = session
+                    .fetch_headers(MessageSet::Sequence(format!("{from}:{to}")))
+                    .await?;
+                changes.unreadable += fetched.skipped;
+                new.extend(fetched.items.into_iter().filter(|m| m.uid >= plan.new_from));
+                if to >= selected.exists {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                from = to + 1;
+            }
+        }
+        Some(set) => {
+            let fetched = session.fetch_headers(set).await?;
+            changes.unreadable += fetched.skipped;
+            new = fetched
+                .items
+                .into_iter()
+                .filter(|m| m.uid >= plan.new_from)
+                .collect::<Vec<_>>();
+        }
+        None => {}
     }
     // A folder can hold messages the watermark never sees: servers whose
     // UIDNEXT does not count the copies they make (a move, or a change made in
