@@ -282,9 +282,49 @@ fn small_number(value: &str, least: u8, most: u8) -> Option<String> {
     (least..=most).contains(&number).then(|| number.to_string())
 }
 
+/// A message's lines shaped with `<div>` alone become paragraphs: QQ Mail
+/// writes a whole message as stacked divs (Gmail and Outlook partly so), and
+/// the sanitiser keeps no `div`, so a quote of such a message would come out
+/// as one line. A div's tag keeps what follows its name (its attributes and
+/// `>` as they were); the sanitiser then keeps of a paragraph what it may.
+fn divs_to_paragraphs(html: &str) -> String {
+    let lower = html.to_ascii_lowercase();
+    if !lower.contains("<div") {
+        return html.to_owned();
+    }
+    let bytes = lower.as_bytes();
+    let tag_after = |head: &[u8], name: usize| {
+        head.get(name)
+            .is_some_and(|c| c.is_ascii_whitespace() || matches!(c, b'>' | b'/'))
+    };
+    let mut out = String::with_capacity(html.len());
+    let (mut at, mut copied) = (0, 0);
+    while let Some(found) = lower[at..].find('<') {
+        let start = at + found;
+        let head = &bytes[start..];
+        let (name, to) = if head.starts_with(b"<div") && tag_after(head, 4) {
+            (4usize, "<p")
+        } else if head.starts_with(b"</div") && tag_after(head, 5) {
+            (5usize, "</p")
+        } else {
+            at = start + 1;
+            continue;
+        };
+        let end = lower[start..].find('>').map_or(lower.len(), |end| start + end + 1);
+        out.push_str(&html[copied..start]);
+        out.push_str(to);
+        out.push_str(&html[start + name..end]);
+        copied = end;
+        at = end;
+    }
+    out.push_str(&html[copied..]);
+    out
+}
+
 /// A message's HTML, to quote under a reply or a forward: as
 /// [`sanitize_outgoing`] keeps formatting, without its pictures (a forward
-/// carries them as files). `None` when it has no HTML version.
+/// carries them as files), and with the lines a `<div>`-shaped message keeps
+/// ([`divs_to_paragraphs`]). `None` when it has no HTML version.
 pub fn quotable(raw: &[u8]) -> Option<String> {
     let message = MessageParser::default().parse(raw)?;
     let part = message.html_part(0).filter(|part| part.is_text_html())?;
@@ -292,7 +332,7 @@ pub fn quotable(raw: &[u8]) -> Option<String> {
     if start_tags(html) > MAX_TAGS {
         return None;
     }
-    let kept = sanitize_outgoing(html);
+    let kept = sanitize_outgoing(&divs_to_paragraphs(html));
     let mut out = String::with_capacity(kept.len());
     let mut rest = kept.as_str();
     while let Some(at) = rest.find("<img") {
@@ -1148,6 +1188,49 @@ Hi
             sanitize_outgoing("<blockquote type=\"cite\">a</blockquote><blockquote type=\"x\">b</blockquote>")
                 .contains("<blockquote type=\"cite\">a</blockquote><blockquote>b")
         );
+    }
+
+    #[test]
+    fn a_quoted_message_keeps_the_lines_it_shapes_with_divs() {
+        // QQ Mail writes a whole message as stacked divs.
+        let raw = "Content-Type: text/html
+
+<div>Dear F4nniu, hello:</div><div>The 2.0 version of the app is ready</div><div><b>1.</b>The standard edition gained these features</div><DIV CLASS=\"x\">And this line too</DIV>
+"
+        .as_bytes();
+        let quoted = quotable(raw).unwrap();
+        assert!(
+            quoted.contains("<p>Dear F4nniu, hello:</p>")
+                && quoted.contains("<p>The 2.0 version of the app is ready</p>"),
+            "{quoted}"
+        );
+        assert!(
+            quoted.contains("<p><b>1.</b>The standard edition gained these features</p>"),
+            "{quoted}"
+        );
+        assert!(quoted.contains("<p>And this line too</p>"), "{quoted}");
+        assert!(!quoted.contains("div"), "{quoted}");
+        // A div's indent is kept as a paragraph's, for the composer's editor to show.
+        let indented =
+            quotable("Content-Type: text/html\n\n<div style=\"margin-left: 40px\">An indented line</div>\n".as_bytes())
+                .unwrap();
+        assert!(
+            indented.contains("<p style=\"margin-left: 40px\">An indented line</p>"),
+            "{indented}"
+        );
+    }
+
+    #[test]
+    fn divs_become_paragraphs_only_as_whole_tags() {
+        assert_eq!(divs_to_paragraphs("<p>Hi</p>"), "<p>Hi</p>");
+        assert_eq!(divs_to_paragraphs("<DIV>x</DIV>"), "<p>x</p>");
+        assert_eq!(
+            divs_to_paragraphs("<div class=\"q\">a</div><div><br></div>"),
+            "<p class=\"q\">a</p><p><br></p>"
+        );
+        // A word that only begins like the tag is left alone.
+        assert_eq!(divs_to_paragraphs("a < division b"), "a < division b");
+        assert_eq!(divs_to_paragraphs("<divv>x</divv>"), "<divv>x</divv>");
     }
 
     #[test]
