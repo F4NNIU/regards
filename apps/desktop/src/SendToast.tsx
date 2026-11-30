@@ -31,12 +31,15 @@ export function SendToast({
   const left = scheduled
     ? Math.ceil((shownAt + SCHEDULED_SHOW_MS - now) / 1000)
     : Math.ceil((queued.undo_until - now) / 1000);
+  // Keyed on this boolean, not on `left`: after zero `left` keeps ticking down,
+  // and each change would clear and restart the dismiss timer, so it never fired.
+  const done = left <= 0 && !error;
   useEffect(() => {
-    if (left <= 0 && !error) {
+    if (done) {
       const timer = window.setTimeout(onDone, scheduled ? 0 : 1500);
       return () => window.clearTimeout(timer);
     }
-  }, [left, error, onDone, scheduled]);
+  }, [done, onDone, scheduled]);
 
   const undo = async () => {
     try {
