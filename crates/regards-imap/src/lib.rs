@@ -9,6 +9,7 @@
 
 mod conn;
 mod messages;
+mod quirks;
 mod shape;
 mod tls;
 pub mod utf7;

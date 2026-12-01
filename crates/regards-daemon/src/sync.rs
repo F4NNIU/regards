@@ -428,8 +428,10 @@ pub(crate) async fn sync_mailbox(
     }
 
     let mut new = Vec::new();
+    let mut new_unreadable = 0usize;
     if let Some(set) = plan.new.clone() {
         let fetched = session.fetch_headers(set).await?;
+        new_unreadable = fetched.skipped;
         changes.unreadable += fetched.skipped;
         new = fetched
             .items
@@ -449,6 +451,23 @@ pub(crate) async fn sync_mailbox(
 
     if plan.check_deletions {
         let present: BTreeSet<u32> = session.uid_search_all().await?.into_iter().collect();
+        // Self-heal any newer UIDs on the server that were missed by an earlier
+        // sync (for example, skipped unreadable responses before a parser fix).
+        if let Some(&known_max) = known_uids.last() {
+            let fetched_uids: BTreeSet<u32> = new.iter().map(|m| m.uid).collect();
+            let missed: Vec<u32> = present
+                .range((known_max + 1)..)
+                .copied()
+                .filter(|uid| !fetched_uids.contains(uid))
+                .collect();
+            if !missed.is_empty() {
+                let set = MessageSet::Uids(crate::backfill::uid_set(&missed));
+                let recovered = session.fetch_headers(set).await?;
+                new_unreadable += recovered.skipped;
+                changes.unreadable += recovered.skipped;
+                new.extend(recovered.items);
+            }
+        }
         let known: BTreeSet<u32> = if plan.reset {
             BTreeSet::new()
         } else {
@@ -468,9 +487,14 @@ pub(crate) async fn sync_mailbox(
         .chain(flag_updates.iter().filter_map(|u| u.modseq))
         .max();
     let highest_uid = new.iter().map(|m| m.uid).chain(known_uids.last().copied()).max();
+    let uid_next = if new_unreadable > 0 {
+        highest_uid.map(|uid| uid + 1).or(stored.uid_next)
+    } else {
+        selected.uid_next.or(highest_uid.map(|uid| uid + 1))
+    };
     let point = SyncPoint {
         uid_validity: selected.uid_validity,
-        uid_next: selected.uid_next.or(highest_uid.map(|uid| uid + 1)),
+        uid_next,
         // Dovecot can omit HIGHESTMODSEQ on a new mailbox (spike 07 §6).
         highest_modseq: selected.highest_modseq.or(seen_modseq).or(if plan.reset {
             None
