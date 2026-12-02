@@ -129,6 +129,11 @@ export function ReadingPane({
   const prefs = usePrefs();
   const currentCard = useRef<HTMLLIElement>(null);
   const markedRead = useRef(false);
+  const detail = load.state === "ready" ? load.detail : null;
+  // Trash and Junk show each message on its own: no conversation beside it,
+  // and an action covers just that message.
+  const folder = folders.find((f) => f.id === (detail?.mailbox_id ?? item.mailboxId));
+  const alone = disposable(folder?.role ?? item.role);
 
   // An opened message is marked read as Settings › General says: at once, after
   // a few seconds, or never; one only passed with the keyboard stays unread.
@@ -140,14 +145,13 @@ export function ReadingPane({
       () => {
         markedRead.current = true;
         // With the rest of its conversation in the folder, as a row's Mark read.
-        conversationIds([item.id])
-          .then((ids) => setFlags(ids, { seen: true }))
-          .catch(() => {});
+        const ids = alone ? Promise.resolve([item.id]) : conversationIds([item.id]);
+        ids.then((list) => setFlags(list, { seen: true })).catch(() => {});
       },
       stepped ? Math.max(after, STEP_DWELL) : after,
     );
     return () => window.clearTimeout(timer);
-  }, [load, item.id, prefs.markRead, stepped]);
+  }, [load, item.id, alone, prefs.markRead, stepped]);
 
   // The rest of the conversation is a nicety: without it, the message still shows.
   const loadThread = useCallback(() => {
@@ -165,7 +169,6 @@ export function ReadingPane({
     if (thread.length > 1) currentCard.current?.scrollIntoView({ block: "nearest" });
   }, [thread.length]);
 
-  const detail = load.state === "ready" ? load.detail : null;
   // Remembered for the search page's "Recently opened".
   useEffect(() => {
     if (!detail) return;
@@ -178,17 +181,16 @@ export function ReadingPane({
   }, [detail]);
   const message = detail?.message ?? item;
   const mailboxId = detail?.mailbox_id ?? item.mailboxId;
-  const folder = folders.find((f) => f.id === mailboxId);
   // The toolbar acts on the conversation, as its row does; a card's ⋯ on that one message.
   const target: Target = {
-    conversation: true,
+    conversation: !alone,
     ids: [item.id],
     single: item.id,
     accountId: item.accountId,
     mailboxId,
     seen: message.seen,
     flagged: message.flagged,
-    disposable: disposable(folder?.role ?? item.role),
+    disposable: alone,
     pinned: message.pinned,
     muted: message.muted === true,
     priority: message.priority === true,

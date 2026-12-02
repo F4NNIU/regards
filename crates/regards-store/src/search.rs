@@ -383,8 +383,12 @@ pub fn search(
          AND (ob.role IS NOT 'inbox', ob.role IS 'all', o.id) < (b.role IS NOT 'inbox', b.role IS 'all', m.id))"
     );
     let columns = messages::columns("m");
-    // On the message, not its folder: a walk then tests it from the index.
-    let inside = "AND COALESCE(m.moving_to, m.mailbox_id) IN (SELECT value FROM json_each(?1))";
+    // On the message, not its folder: a walk then tests it from the index. A
+    // message on its way to Trash or Junk is still in the folder it is stored
+    // in, which is where the folder lists show it, so `in:` finds it there.
+    let inside = "AND CASE WHEN (SELECT t.role FROM main.mailboxes t WHERE t.id = m.moving_to) \
+         IN ('trash', 'junk') OR m.moving_to IS NULL THEN m.mailbox_id ELSE m.moving_to END \
+         IN (SELECT value FROM json_each(?1))";
     let few = match &query.text {
         Some(text) => conn
             .prepare_cached("SELECT count(*) FROM (SELECT 1 FROM search.mail WHERE mail MATCH ?1 LIMIT ?2)")?

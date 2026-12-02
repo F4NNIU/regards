@@ -55,6 +55,9 @@ pub(crate) async fn list(state: &State, params: MessageListParams) -> Result<Val
             };
             // The inbox leaves out what is set aside or snoozed (plan §5.5–5.6).
             let parked = (mailbox.role == Some(Role::Inbox)).then_some((mailbox.account_id.as_str(), now));
+            // Trash and Junk list each message, not each conversation: what is
+            // thrown away there is thrown away one message at a time.
+            let flat = disposable(mailbox.role);
             // One extra row tells whether another page exists.
             let rows = match parked {
                 Some((account, now)) => {
@@ -72,10 +75,21 @@ pub(crate) async fn list(state: &State, params: MessageListParams) -> Result<Val
                     }
                     rows
                 }
-                None => messages::list(conn, mailbox_id, limit + 1, before)?,
+                None => {
+                    let listing = if flat {
+                        messages::Listing::Messages
+                    } else {
+                        messages::Listing::Conversations
+                    };
+                    messages::list_in(conn, mailbox_id, limit + 1, before, listing)?
+                }
             };
             let mut info = page_info(conn, &mailbox.account_id, &rows)?;
-            info.conversations = conversation_states(conn, &rows)?;
+            info.flat = flat_folders(conn, &mailbox.account_id)?;
+            info.single = flat;
+            if !flat {
+                info.conversations = conversation_states(conn, &rows)?;
+            }
             Ok(Some((rows, info)))
         })
         .await
@@ -128,6 +142,27 @@ struct PageInfo {
     /// In a folder's list, where a conversation is one row: how each looks
     /// from all its messages there, by (folder, thread).
     conversations: HashMap<(i64, i64), messages::ConversationState>,
+    /// The account's Trash and Junk folders: mail on its way into them waits in
+    /// the folder it is still stored in, which is where it is shown.
+    flat: HashSet<i64>,
+    /// The page lists one message per row (Trash and Junk), not one per
+    /// conversation: each row is its own message.
+    single: bool,
+}
+
+/// Whether a folder lists one message per row: Trash and Junk, where each
+/// message is thrown away on its own.
+fn disposable(role: Option<Role>) -> bool {
+    matches!(role, Some(Role::Trash | Role::Junk))
+}
+
+/// The account's Trash and Junk folders, by id.
+fn flat_folders(conn: &rusqlite::Connection, account_id: &str) -> Result<HashSet<i64>, StoreError> {
+    Ok(mailboxes::list(conn, account_id)?
+        .into_iter()
+        .filter(|mailbox| disposable(mailbox.role))
+        .map(|mailbox| mailbox.id)
+        .collect())
 }
 
 fn page_info(conn: &rusqlite::Connection, account_id: &str, rows: &[Message]) -> Result<PageInfo, StoreError> {
@@ -141,6 +176,7 @@ fn page_info(conn: &rusqlite::Connection, account_id: &str, rows: &[Message]) ->
         muted: marks::muted_threads(conn, account_id, &threads)?,
         prioritized: marks::priority_threads(conn, account_id, &threads)?,
         conversations: HashMap::new(),
+        ..PageInfo::default()
     })
 }
 
@@ -269,6 +305,8 @@ fn page_info_any(conn: &rusqlite::Connection, rows: &[Message]) -> Result<PageIn
         info.marks.extend(more.marks);
         info.threads.extend(more.threads);
         info.muted.extend(more.muted);
+        info.prioritized.extend(more.prioritized);
+        info.flat.extend(flat_folders(conn, &account)?);
     }
     Ok(info)
 }
@@ -713,7 +751,9 @@ async fn message_info(state: &State, message: &Message) -> Result<PageInfo, RpcE
             let Some(mailbox) = mailboxes::get(conn, mailbox_id)? else {
                 return Ok(PageInfo::default());
             };
-            page_info(conn, &mailbox.account_id, std::slice::from_ref(&row))
+            let mut info = page_info(conn, &mailbox.account_id, std::slice::from_ref(&row))?;
+            info.flat = flat_folders(conn, &mailbox.account_id)?;
+            Ok(info)
         })
         .await
         .map_err(store_error)
@@ -918,11 +958,21 @@ async fn keep_source(
 const SUMMARY_RECIPIENTS: usize = 3;
 
 fn summary(m: Message, info: &PageInfo) -> MessageSummary {
-    // A conversation's row: unread while any of it is, with files if any has some.
-    let folder = m.moving_to.unwrap_or(m.mailbox_id);
-    let conversation = m
-        .thread_id
-        .and_then(|thread| info.conversations.get(&(folder, thread)))
+    // Where it is shown: its folder, or the one it is on its way to — but for
+    // Trash and Junk, which show it only once the server has the copy.
+    let shown_in = match m.moving_to {
+        Some(target) if !info.flat.contains(&target) => target,
+        _ => m.mailbox_id,
+    };
+    let listed_in = m.moving_to.unwrap_or(m.mailbox_id);
+    // A conversation's row: unread while any of it is, with files if any has
+    // some. One message per row keeps its own.
+    let conversation = (!info.single)
+        .then(|| {
+            m.thread_id
+                .and_then(|thread| info.conversations.get(&(listed_in, thread)))
+        })
+        .flatten()
         .copied();
     let mark = m
         .message_id
@@ -931,7 +981,7 @@ fn summary(m: Message, info: &PageInfo) -> MessageSummary {
         .copied()
         .unwrap_or_default();
     MessageSummary {
-        mailbox_id: m.moving_to.unwrap_or(m.mailbox_id),
+        mailbox_id: shown_in,
         pinned: mark.pinned_at.is_some(),
         muted: mark.muted_at.is_some() || m.thread_id.is_some_and(|thread| info.muted.contains(&thread)),
         priority: mark.priority_at.is_some() || m.thread_id.is_some_and(|thread| info.prioritized.contains(&thread)),
@@ -941,11 +991,14 @@ fn summary(m: Message, info: &PageInfo) -> MessageSummary {
         reminded: mark.reminded_at.is_some(),
         section: m.section,
         listed_at: m.listed_at,
-        thread_size: m
-            .thread_id
-            .and_then(|thread| info.threads.get(&thread))
-            .copied()
-            .unwrap_or(1),
+        thread_size: if info.single {
+            1
+        } else {
+            m.thread_id
+                .and_then(|thread| info.threads.get(&thread))
+                .copied()
+                .unwrap_or(1)
+        },
         has_attachments: conversation.map_or(m.has_attachments.unwrap_or(false), |c| c.has_attachments),
         preview: m.preview,
         id: m.id,
@@ -976,7 +1029,8 @@ pub(crate) async fn conversation_ids(state: &State, params: MessageIds) -> Resul
 }
 
 /// A conversation, oldest first; `with_drafts`, the replies being written in
-/// it too (for the Regards app, not agents).
+/// it too (for the Regards app, not agents). A message in Trash or Junk is
+/// shown on its own: those folders list each message, not its conversation.
 pub(crate) async fn thread(state: &State, params: MessageRef, with_drafts: bool) -> Result<Value, RpcError> {
     let id = params.id;
     let found = state
@@ -985,9 +1039,11 @@ pub(crate) async fn thread(state: &State, params: MessageRef, with_drafts: bool)
             let Some(message) = messages::get(conn, id)? else {
                 return Ok(None);
             };
+            let folder = mailboxes::get(conn, message.moving_to.unwrap_or(message.mailbox_id))?;
+            let single = folder.is_some_and(|folder| disposable(folder.role));
             let rows = match message.thread_id {
-                Some(thread) => messages::in_thread(conn, thread)?,
-                None => vec![message],
+                Some(thread) if !single => messages::in_thread(conn, thread)?,
+                _ => vec![message.clone()],
             };
             let mut folders: HashMap<i64, Option<Mailbox>> = HashMap::new();
             let mut entries = Vec::new();
@@ -1014,15 +1070,17 @@ pub(crate) async fn thread(state: &State, params: MessageRef, with_drafts: bool)
                 });
             }
             let drafts = match account {
-                Some(account) if with_drafts => regards_store::drafts::answering(conn, &account, &message_ids, &ids)?
-                    .into_iter()
-                    .map(|draft| ThreadDraft {
-                        preview: draft_preview(&draft.body, draft.html.as_deref()),
-                        id: draft.id,
-                        to: draft.to,
-                        updated_at: draft.updated_at,
-                    })
-                    .collect(),
+                Some(account) if with_drafts && !single => {
+                    regards_store::drafts::answering(conn, &account, &message_ids, &ids)?
+                        .into_iter()
+                        .map(|draft| ThreadDraft {
+                            preview: draft_preview(&draft.body, draft.html.as_deref()),
+                            id: draft.id,
+                            to: draft.to,
+                            updated_at: draft.updated_at,
+                        })
+                        .collect()
+                }
                 _ => Vec::new(),
             };
             Ok(Some((entries, drafts)))
@@ -1143,5 +1201,52 @@ mod tests {
         let cut = source_view(&big);
         assert!(cut.truncated);
         assert_eq!((cut.text.len(), cut.size), (MessageSource::MAX, big.len() as u64));
+    }
+    #[test]
+    fn a_flat_folder_shows_each_message_on_its_own() {
+        let row = |id: i64, mailbox_id: i64, moving_to: Option<i64>| Message {
+            id,
+            mailbox_id,
+            uid: u32::try_from(id).unwrap(),
+            modseq: None,
+            flags: messages::MessageFlags::default(),
+            received_at: id * 1000,
+            size: None,
+            sent_at: None,
+            subject: String::new(),
+            from: None,
+            to: vec![],
+            cc: vec![],
+            message_id: Some(format!("{id}@x")),
+            blob_hash: None,
+            moving_to,
+            thread_id: Some(1),
+            section: None,
+            has_attachments: None,
+            preview: None,
+            listed_at: id * 1000,
+        };
+        // In Trash: one message, whatever its conversation's size and read state.
+        let mut info = PageInfo {
+            single: true,
+            ..PageInfo::default()
+        };
+        info.threads.insert(1, 4);
+        info.conversations.insert(
+            (9, 1),
+            messages::ConversationState {
+                seen: true,
+                has_attachments: true,
+            },
+        );
+        let own = summary(row(1, 9, None), &info);
+        assert_eq!((own.thread_size, own.seen, own.has_attachments), (1, false, false));
+
+        // On its way to the trash: shown, and counted, in the folder it is still in.
+        let mut info = PageInfo::default();
+        info.flat.insert(9);
+        assert_eq!(summary(row(2, 5, Some(9)), &info).mailbox_id, 5);
+        // On its way to any other folder: shown there at once.
+        assert_eq!(summary(row(3, 5, Some(7)), &info).mailbox_id, 7);
     }
 }

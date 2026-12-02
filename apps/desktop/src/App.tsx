@@ -189,8 +189,9 @@ function targetOf(items: ListItem[]): Target {
         ? { from: items[0].from }
         : null,
     done: items.length > 0 && items.every((item) => item.done === true),
-    // Rows stand for their conversations.
-    conversation: true,
+    // Rows stand for their conversations, but in Trash and Junk, where a row is
+    // one message: an action covers just what is picked.
+    conversation: !(items.length > 0 && items.every(trashLike)),
     accept: newSendersOf(items),
   };
 }

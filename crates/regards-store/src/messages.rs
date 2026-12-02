@@ -172,36 +172,58 @@ pub fn apply_flags(tx: &Transaction<'_>, mailbox_id: i64, changes: &[FlagChange]
     Ok(changed)
 }
 
-/// Unread messages per folder of an account, by folder id, where it shows
-/// (a message being moved counts in its target). The inbox leaves out what
-/// is set aside or snoozed past `now`, as it does in its list.
-/// The unread messages filed in a folder (not those on their way out of
-/// it), of one Smart Inbox section if asked: for "Mark all as read".
+/// Whether a row is shown in the folder it is stored in: always, except for
+/// one on its way to another folder — Trash and Junk excepted, which take it
+/// only once the server has the copy (the twin `settle_moves` waits for).
+fn at_home(alias: &str) -> String {
+    format!(
+        "({alias}.moving_to IS NULL OR (SELECT t.role FROM mailboxes t WHERE t.id = {alias}.moving_to) \
+         IN ('trash', 'junk'))"
+    )
+}
+
+/// The folder a row is shown in, for a query that joins `mailboxes t` on its
+/// `moving_to`: its own, or the one it is going to, but for Trash and Junk.
+fn shown_in(alias: &str) -> String {
+    format!(
+        "CASE WHEN t.role IN ('trash', 'junk') OR {alias}.moving_to IS NULL \
+         THEN {alias}.mailbox_id ELSE {alias}.moving_to END"
+    )
+}
+
+/// The unread messages filed in a folder (not those on their way out of it),
+/// of one Smart Inbox section if asked: for "Mark all as read".
 pub fn unread_in(conn: &Connection, mailbox_id: i64, section: Option<Section>) -> Result<Vec<i64>, StoreError> {
-    let mut statement = conn.prepare_cached(
-        "SELECT id FROM messages WHERE mailbox_id = ?1 AND seen = 0 AND deleted = 0 AND moving_to IS NULL \
+    let mut statement = conn.prepare_cached(&format!(
+        "SELECT id FROM messages WHERE mailbox_id = ?1 AND seen = 0 AND deleted = 0 AND {} \
          AND (?2 IS NULL OR section = ?2) ORDER BY uid",
-    )?;
+        at_home("messages")
+    ))?;
     let ids = statement
         .query_map(params![mailbox_id, section.map(Section::as_str)], |row| row.get(0))?
         .collect::<Result<Vec<i64>, _>>()?;
     Ok(ids)
 }
 
+/// Unread messages per folder of an account, by folder id, where it shows
+/// (a message being moved counts in its target, but for one going to Trash
+/// or Junk: it counts where it waits). The inbox leaves out what is set
+/// aside or snoozed past `now`, as it does in its list.
 pub fn unread_counts(
     conn: &Connection,
     account_id: &str,
     inbox_id: Option<i64>,
     now: i64,
 ) -> Result<std::collections::HashMap<i64, u32>, StoreError> {
-    let mut statement = conn.prepare_cached(
-        "SELECT COALESCE(m.moving_to, m.mailbox_id) AS shown, COUNT(*) FROM messages m \
+    let shown = shown_in("m");
+    let mut statement = conn.prepare_cached(&format!(
+        "SELECT {shown} AS shown, COUNT(*) FROM messages m LEFT JOIN mailboxes t ON t.id = m.moving_to \
          WHERE m.seen = 0 AND m.deleted = 0 AND m.mailbox_id IN (SELECT id FROM mailboxes WHERE account_id = ?1) \
-         AND NOT (COALESCE(m.moving_to, m.mailbox_id) IS ?2 AND EXISTS (SELECT 1 FROM marks k \
+         AND NOT ({shown} IS ?2 AND EXISTS (SELECT 1 FROM marks k \
              WHERE k.account_id = ?1 AND k.message_id = m.message_id_header \
              AND (k.aside_at IS NOT NULL OR k.snoozed_until > ?3))) \
-         GROUP BY shown",
-    )?;
+         GROUP BY shown"
+    ))?;
     let rows = statement.query_map(params![account_id, inbox_id, now], |row| Ok((row.get(0)?, row.get(1)?)))?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
@@ -451,31 +473,52 @@ pub fn conversation_states(
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// The page query of [`list`]. A message being moved shows in its target
-/// folder at once; one marked deleted (being deleted for good, or by another
-/// client) is not shown; a conversation shows as its newest message
-/// ([`newest_in_folder`]). The two halves, the folder's own messages and
-/// those on their way into it, are separate so that each walks its own
-/// index: with an OR, a 100k-message folder took 55 ms per page instead of
-/// well under 1.
-fn list_sql() -> String {
-    list_sql_where("")
+/// How a folder's pages are shaped: one row per conversation (the newest
+/// message of it there), or one row per stored message. Trash and Junk take
+/// the second: what is thrown away there is thrown away one message at a time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Listing {
+    Conversations,
+    Messages,
 }
 
-/// [`list_sql`], each half with `extra` conditions on `messages`, and a
-/// conversation as its newest message ([`newest_in_folder`]).
-fn list_sql_where(extra: &str) -> String {
-    let newest = newest_in_folder(None);
-    format!(
+/// The page query of [`list`]. A message being moved shows in its target
+/// folder, unless that is Trash or Junk, which wait for it (`at_home`); one
+/// marked deleted (being deleted for good, or by another client) is not
+/// shown; with [`Listing::Conversations`], a conversation shows as its newest
+/// message ([`newest_in_folder`]). The two halves, the folder's own messages
+/// and those on their way into it, are separate so that each walks its own
+/// index: with an OR, a 100k-message folder took 55 ms per page instead of
+/// well under 1.
+fn list_sql(listing: Listing) -> String {
+    list_sql_where("", listing)
+}
+
+/// [`list_sql`], each half with `extra` conditions on `messages`, and, with
+/// [`Listing::Conversations`], a conversation as its newest message
+/// ([`newest_in_folder`]). One row per message has no second half: a message
+/// on its way into Trash or Junk waits in the folder it is still stored in.
+fn list_sql_where(extra: &str, listing: Listing) -> String {
+    let newest = match listing {
+        Listing::Conversations => format!("AND {}", newest_in_folder(None)),
+        Listing::Messages => String::new(),
+    };
+    let mut sql = format!(
         "SELECT * FROM (SELECT {COLUMNS} FROM messages \
-             WHERE mailbox_id = ?1 AND moving_to IS NULL AND deleted = 0 AND (received_at, id) < (?2, ?3) {extra} \
-             AND {newest} ORDER BY received_at DESC, id DESC LIMIT ?4) \
-         UNION ALL \
-         SELECT * FROM (SELECT {COLUMNS} FROM messages \
+             WHERE mailbox_id = ?1 AND {home} AND deleted = 0 AND (received_at, id) < (?2, ?3) {extra} \
+             {newest} ORDER BY received_at DESC, id DESC LIMIT ?4)",
+        home = at_home("messages")
+    );
+    if listing == Listing::Conversations {
+        sql.push_str(&format!(
+            " UNION ALL \
+             SELECT * FROM (SELECT {COLUMNS} FROM messages \
              WHERE moving_to = ?1 AND deleted = 0 AND (received_at, id) < (?2, ?3) {extra} \
-             AND {newest} ORDER BY received_at DESC, id DESC LIMIT ?4) \
-         ORDER BY received_at DESC, id DESC LIMIT ?4"
-    )
+             {newest} ORDER BY received_at DESC, id DESC LIMIT ?4)"
+        ));
+    }
+    sql.push_str(" ORDER BY received_at DESC, id DESC LIMIT ?4");
+    sql
 }
 
 /// A page of what was filed as Done in `done` (an account's Archive, or its
@@ -492,7 +535,7 @@ pub fn done_page(
     let (received_at, id) = before.map_or((i64::MAX, i64::MAX), |c| (c.received_at, c.id));
     let rows = match inbox {
         None => conn
-            .prepare_cached(&list_sql())?
+            .prepare_cached(&list_sql(Listing::Conversations))?
             .query_map(params![done, received_at, id, limit], from_row)?
             .map(|row| row?)
             .collect::<Result<Vec<_>, _>>()?,
@@ -501,6 +544,7 @@ pub fn done_page(
                 "AND (messages.message_id_header IS NULL OR NOT EXISTS (SELECT 1 FROM messages i \
                  WHERE i.message_id_header = messages.message_id_header AND i.deleted = 0 \
                  AND COALESCE(i.moving_to, i.mailbox_id) = ?5))",
+                Listing::Conversations,
             ))?
             .query_map(params![done, received_at, id, limit, inbox], from_row)?
             .map(|row| row?)
@@ -544,9 +588,10 @@ fn inbox_sql(sections: &Sections<'_>) -> String {
     // One row per conversation: also when its newest is parked, so a snoozed
     // or set-aside conversation leaves the inbox whole.
     let newest = newest_in_folder(sections.seen);
+    let home = at_home("messages");
     format!(
         "SELECT * FROM (SELECT {COLUMNS}, received_at AS listed_at FROM messages \
-             WHERE mailbox_id = ?1 AND moving_to IS NULL AND deleted = 0 AND (received_at, id) < (?2, ?3) {only} \
+             WHERE mailbox_id = ?1 AND {home} AND deleted = 0 AND (received_at, id) < (?2, ?3) {only} \
              AND {PLAIN} AND {newest} ORDER BY received_at DESC, id DESC LIMIT ?4) \
          UNION ALL \
          SELECT * FROM (SELECT {COLUMNS}, received_at AS listed_at FROM messages \
@@ -576,7 +621,25 @@ pub fn list(
     limit: u32,
     before: Option<Cursor>,
 ) -> Result<Vec<Message>, StoreError> {
-    list_without_parked(conn, mailbox_id, limit, before, None)
+    list_in(conn, mailbox_id, limit, before, Listing::Conversations)
+}
+
+/// [`list`], shaped as `listing` asks: one row per conversation or per message
+/// (Trash and Junk, which list each message as it is thrown away).
+pub fn list_in(
+    conn: &Connection,
+    mailbox_id: i64,
+    limit: u32,
+    before: Option<Cursor>,
+    listing: Listing,
+) -> Result<Vec<Message>, StoreError> {
+    let (received_at, id) = before.map_or((i64::MAX, i64::MAX), |c| (c.received_at, c.id));
+    let messages = conn
+        .prepare_cached(&list_sql(listing))?
+        .query_map(params![mailbox_id, received_at, id, limit], from_row)?
+        .map(|row| row?)
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(messages)
 }
 
 /// [`list`], as the inbox of `parked` (an account, and the time now) is
@@ -590,16 +653,10 @@ pub fn list_without_parked(
     before: Option<Cursor>,
     parked: Option<(&str, i64)>,
 ) -> Result<Vec<Message>, StoreError> {
-    let Some((account, now)) = parked else {
-        let (received_at, id) = before.map_or((i64::MAX, i64::MAX), |c| (c.received_at, c.id));
-        let messages = conn
-            .prepare_cached(&list_sql())?
-            .query_map(params![mailbox_id, received_at, id, limit], from_row)?
-            .map(|row| row?)
-            .collect::<Result<Vec<_>, _>>()?;
-        return Ok(messages);
-    };
-    inbox_page(conn, mailbox_id, limit, before, account, now, &Sections::default())
+    match parked {
+        None => list_in(conn, mailbox_id, limit, before, Listing::Conversations),
+        Some((account, now)) => inbox_page(conn, mailbox_id, limit, before, account, now, &Sections::default()),
+    }
 }
 
 /// A page of an inbox, as [`list_without_parked`] shows it, of one Smart
@@ -897,7 +954,7 @@ mod tests {
     #[tokio::test]
     async fn pages_walk_indexes_instead_of_scanning_the_mailbox() {
         let (_temp, store, _inbox) = store_with_inbox().await;
-        let (plain, inbox): (Vec<String>, Vec<String>) = store
+        let (plain, flat, inbox): (Vec<String>, Vec<String>, Vec<String>) = store
             .read(|conn| {
                 let plan = |sql: String, inbox: bool| -> Result<Vec<String>, StoreError> {
                     let mut statement = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
@@ -929,7 +986,11 @@ mod tests {
                         .any(|step| step.contains("USING INDEX messages_by_section")),
                     "{section:#?}"
                 );
-                Ok((plan(list_sql(), false)?, plan(inbox_sql(&Sections::default()), true)?))
+                Ok((
+                    plan(list_sql(Listing::Conversations), false)?,
+                    plan(list_sql(Listing::Messages), false)?,
+                    plan(inbox_sql(&Sections::default()), true)?,
+                ))
             })
             .await
             .unwrap();
@@ -945,6 +1006,12 @@ mod tests {
                 "{plan:#?}"
             );
         }
+        // One row per message walks the date index only: there is no target half.
+        assert!(
+            flat.iter().any(|step| step.contains("USING INDEX messages_by_date"))
+                && !flat.iter().any(|step| step.starts_with("SCAN messages")),
+            "{flat:#?}"
+        );
         // What came back is found from its marks, newest first; the only scans
         // are of each half's own page.
         assert!(
@@ -1256,6 +1323,118 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(subjects(page), ["m3"]);
+    }
+
+    /// The account's Trash folder, added to the inbox it already has.
+    async fn trash_of(store: &Store, inbox: i64) -> i64 {
+        let inbox_id = inbox;
+        store
+            .write(move |tx| {
+                let account: String =
+                    tx.query_row("SELECT account_id FROM mailboxes WHERE id = ?1", [inbox_id], |r| {
+                        r.get(0)
+                    })?;
+                let folder = |name: &str, role| RemoteMailbox {
+                    remote_name: name.as_bytes().to_vec(),
+                    name: name.into(),
+                    delimiter: Some('/'),
+                    role,
+                    selectable: true,
+                    attributes: vec![],
+                };
+                mailboxes::reconcile(
+                    tx,
+                    &account,
+                    &[folder("INBOX", Some(Role::Inbox)), folder("Trash", Some(Role::Trash))],
+                )?;
+                Ok(mailboxes::list(tx, &account)?
+                    .into_iter()
+                    .find(|m| m.role == Some(Role::Trash))
+                    .expect("listed")
+                    .id)
+            })
+            .await
+            .unwrap()
+            .value
+    }
+
+    #[tokio::test]
+    async fn trash_lists_one_row_per_message() {
+        let (_temp, store, inbox) = store_with_inbox().await;
+        let trash = trash_of(&store, inbox).await;
+        // 1 and 3 are the same message stored twice in the folder (one
+        // conversation), 2 is a conversation of its own: one row each in the trash.
+        let mut first = message(1, 1000, "Hello");
+        first.headers.message_id = Some("a@x".into());
+        let mut answer = message(2, 2000, "Re: Hello");
+        answer.headers.message_id = Some("b@x".into());
+        let mut again = message(3, 3000, "Hello");
+        again.headers.message_id = Some("a@x".into());
+        store
+            .write(move |tx| upsert(tx, trash, &[first, answer, again]))
+            .await
+            .unwrap();
+
+        let uids = |rows: Vec<Message>| rows.into_iter().map(|m| m.uid).collect::<Vec<_>>();
+        let conversations = store
+            .read(move |c| list_in(c, trash, 10, None, Listing::Conversations))
+            .await
+            .unwrap();
+        assert_eq!(uids(conversations), [3, 2], "the conversation, once");
+        let flat = store
+            .read(move |c| list_in(c, trash, 10, None, Listing::Messages))
+            .await
+            .unwrap();
+        assert_eq!(uids(flat), [3, 2, 1], "each stored message, its own row");
+    }
+
+    #[tokio::test]
+    async fn mail_on_its_way_to_trash_waits_in_its_folder() {
+        let (_temp, store, inbox) = store_with_inbox().await;
+        let trash = trash_of(&store, inbox).await;
+        let account: String = store
+            .read(move |c| Ok(c.query_row("SELECT account_id FROM mailboxes WHERE id = ?1", [inbox], |r| r.get(0))?))
+            .await
+            .unwrap();
+        let mut mail = message(1, 1000, "Bye");
+        mail.headers.message_id = Some("bye@x".into());
+        let mut twin = mail.clone();
+        twin.uid = 1;
+        store.write(move |tx| upsert(tx, inbox, &[mail])).await.unwrap();
+
+        // Deleting it queues the move: it is on its way into the trash.
+        store
+            .write(move |tx| set_moving_to(tx, inbox, &[1], Some(trash)))
+            .await
+            .unwrap();
+        let subjects = |rows: Vec<Message>| rows.into_iter().map(|m| m.subject).collect::<Vec<_>>();
+        let here = store.read(move |c| list(c, inbox, 10, None)).await.unwrap();
+        assert_eq!(subjects(here), ["Bye"], "shown where it still is");
+        let there = store
+            .read(move |c| list_in(c, trash, 10, None, Listing::Messages))
+            .await
+            .unwrap();
+        assert!(there.is_empty(), "the trash takes it once the server has the copy");
+        let a = account.clone();
+        let counts = store.read(move |c| unread_counts(c, &a, Some(inbox), 0)).await.unwrap();
+        assert_eq!(counts.get(&inbox), Some(&1), "and counts there too");
+
+        // The server moved it without a COPYUID: the trash's sync brings the
+        // twin in, and the row that waited goes.
+        store
+            .write(move |tx| {
+                upsert(tx, trash, std::slice::from_ref(&twin))?;
+                complete_move(tx, inbox, trash, &[1], None)
+            })
+            .await
+            .unwrap();
+        let here = store.read(move |c| list(c, inbox, 10, None)).await.unwrap();
+        assert!(here.is_empty(), "it is in the trash now");
+        let there = store
+            .read(move |c| list_in(c, trash, 10, None, Listing::Messages))
+            .await
+            .unwrap();
+        assert_eq!(subjects(there), ["Bye"]);
     }
 
     #[tokio::test]
