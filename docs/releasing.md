@@ -24,6 +24,8 @@ Development builds don't need any of this: Cargo builds `regards` into the same 
    - `apps/desktop/package.json`;
    - `apps/desktop/src-tauri/tauri.conf.json`.
 
+   [`scripts/set-version.mjs`](../apps/desktop/scripts/set-version.mjs) writes those three, then runs `cargo check` and `npm install` so the two lock files follow: `cd apps/desktop && npm run set-version` counts the last number up (`0.4.0-fork.9` → `0.4.0-fork.10`), and `npm run set-version -- 0.4.0-fork.10` sets the version it is given.
+
    Commit through a pull request, as usual. CI fails when they differ ([`scripts/check-version.mjs`](../apps/desktop/scripts/check-version.mjs)).
 2. **Tag the merged commit** `v<version>`, for example `git tag v0.1.0 && git push origin v0.1.0`. The workflow then:
    - checks that the tag matches the version;

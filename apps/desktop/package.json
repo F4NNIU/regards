@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "tauri": "tauri",
     "test": "vitest run",
-    "release": "tauri build --config src-tauri/tauri.release.json"
+    "release": "tauri build --config src-tauri/tauri.release.json",
+    "set-version": "node scripts/set-version.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.12.4",
