@@ -1,4 +1,4 @@
-import { type Ref, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type Ref, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   type MailboxSummary,
   type MessageDetail,
@@ -128,6 +128,32 @@ export function ReadingPane({
   const [expanded, setExpanded] = useState<Set<number>>(() => new Set([item.id]));
   const prefs = usePrefs();
   const currentCard = useRef<HTMLLIElement>(null);
+  const scrollPane = useRef<HTMLDivElement>(null);
+  // A fold change holds the view still: the last card that starts at or above
+  // the view's top is remembered, then put back where it was before the change
+  // paints, so nothing the user is reading jumps (the styles.css tail spacer
+  // keeps the pane from clamping the position at the bottom).
+  const heldCard = useRef<{ card: HTMLElement; top: number } | null>(null);
+  const holdStill = useCallback(() => {
+    const pane = scrollPane.current;
+    if (!pane) return;
+    const viewTop = pane.getBoundingClientRect().top;
+    let kept: HTMLElement | null = null;
+    for (const card of pane.querySelectorAll<HTMLElement>(".mail-card")) {
+      if (card.getBoundingClientRect().top > viewTop) break;
+      kept = card;
+    }
+    if (kept) heldCard.current = { card: kept, top: kept.getBoundingClientRect().top };
+  }, []);
+  // Put the held card back before the fold change is painted.
+  useLayoutEffect(() => {
+    const held = heldCard.current;
+    if (!held) return;
+    heldCard.current = null;
+    if (!held.card.isConnected) return;
+    const pane = scrollPane.current;
+    if (pane) pane.scrollTop += held.card.getBoundingClientRect().top - held.top;
+  });
   const markedRead = useRef(false);
 
   // An opened message is marked read as Settings › General says: at once, after
@@ -228,8 +254,14 @@ export function ReadingPane({
   const conversation =
     entries.length > 1
       ? {
-          openAll: () => setExpanded(new Set(entries.map((entry) => entry.message.id))),
-          foldOlder: () => setExpanded(new Set([item.id])),
+          openAll: () => {
+            holdStill();
+            setExpanded(new Set(entries.map((entry) => entry.message.id)));
+          },
+          foldOlder: () => {
+            holdStill();
+            setExpanded(new Set([item.id]));
+          },
           // Every message's text, oldest first; one that cannot be loaded is left out.
           print: () =>
             void Promise.allSettled(entries.map((entry) => getMessage(entry.message.id))).then((loaded) => {
@@ -240,13 +272,15 @@ export function ReadingPane({
       : undefined;
   useShortcuts(conversation ? { openAll: conversation.openAll, foldOlder: conversation.foldOlder } : {});
 
-  const toggle = (id: number) =>
+  const toggle = (id: number) => {
+    holdStill();
     setExpanded((now) => {
       const next = new Set(now);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
+  };
 
   const tool = (action: Action) => (
     <button
@@ -316,7 +350,7 @@ export function ReadingPane({
           </button>
         )}
       </header>
-      <div className="reader-scroll">
+      <div className="reader-scroll" ref={scrollPane}>
         <h1 className="reader-subject">{subject}</h1>
         {labels.length > 0 && (
           <div className="reader-labels" aria-label={t("Labels")}>
@@ -436,6 +470,25 @@ function ThreadMessage({
   const frame = useRef<HTMLIFrameElement>(null);
   const [frameHeight, setFrameHeight] = useState<number | null>(null);
   const [linkGoes, setLinkGoes] = useState<string | null>(null);
+  // The frame reports its real height in steps; each step moves everything below
+  // the frame. When the frame sits wholly above the view, scroll by the change
+  // before it paints, so what the user reads holds still instead of jumping.
+  const pendingShift = useRef<{ pane: HTMLElement; by: number } | null>(null);
+  const queueShift = (grown: number) => {
+    const el = frame.current;
+    const pane = el?.closest<HTMLElement>(".reader-scroll");
+    if (!el || !pane) return;
+    const rect = el.getBoundingClientRect();
+    const by = grown - rect.height;
+    if (by !== 0 && rect.bottom <= pane.getBoundingClientRect().top) pendingShift.current = { pane, by };
+    else pendingShift.current = null;
+  };
+  useLayoutEffect(() => {
+    const shift = pendingShift.current;
+    if (!shift) return;
+    pendingShift.current = null;
+    shift.pane.scrollTop += shift.by;
+  }, [frameHeight]);
   useEffect(() => setLinkGoes(null), [entry.message.id]);
   useEffect(() => {
     const heard = (event: MessageEvent) => {
@@ -443,7 +496,9 @@ function ThreadMessage({
       const data = event.data as { regardsMailHeight?: unknown; regardsMailKey?: unknown; regardsMailLink?: unknown } | null;
       const height = data?.regardsMailHeight;
       if (typeof height === "number" && Number.isFinite(height)) {
-        setFrameHeight(Math.min(Math.max(Math.ceil(height), 40), MAX_FRAME_HEIGHT));
+        const next = Math.min(Math.max(Math.ceil(height), 40), MAX_FRAME_HEIGHT);
+        queueShift(next);
+        setFrameHeight(next);
       }
       const key = data?.regardsMailKey as Record<string, unknown> | undefined;
       if (key && typeof key.key === "string") {

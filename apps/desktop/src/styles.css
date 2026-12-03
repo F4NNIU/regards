@@ -3204,6 +3204,15 @@ button.list-title:hover {
   padding: 4px 12px 40px;
 }
 
+/* Tail room after the conversation: one pane's height of empty space, so the
+   last card (and any drafts) can scroll up to the pane's top instead of
+   stopping with its end at the pane's bottom. 50px is the reader bar. */
+.reader-scroll::after {
+  content: "";
+  display: block;
+  height: calc(100vh - 50px);
+}
+
 .reader.single .reader-scroll {
   padding: 4px 72px 48px;
 }
