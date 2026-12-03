@@ -111,6 +111,31 @@ const Indent = Extension.create({
   },
 });
 
+/**
+ * The `type="cite"` a quoted message carries, kept as the editor holds it. A
+ * reader folds that quote under the reply (fold_quotes); a quote written here
+ * has no mark, and stays open. The editor's quote node keeps no attributes of
+ * its own, so without this the mark is dropped on the way in, and the message
+ * under a reply goes out unmarked.
+ */
+const Cited = Extension.create({
+  name: "cited",
+  addGlobalAttributes() {
+    return [
+      {
+        types: ["blockquote"],
+        attributes: {
+          cited: {
+            default: false,
+            parseHTML: (element: HTMLElement) => element.getAttribute("type") === "cite",
+            renderHTML: (attributes: Record<string, unknown>) => (attributes.cited ? { type: "cite" } : {}),
+          },
+        },
+      },
+    ];
+  },
+});
+
 /** Fonts and sizes offered, as the daemon lets them through (`sanitize_outgoing`); none is the reader's own. */
 const FONTS = [
   // The families are the ones styles.css gives each font in the message (`[data-font]`).
@@ -189,6 +214,7 @@ export function RichEditor({
       InlineImage,
       Colours,
       Indent,
+      Cited,
       // Simple tables: a header row, then rows; columns keep their own widths.
       Table.configure({ resizable: false }),
       TableRow,
