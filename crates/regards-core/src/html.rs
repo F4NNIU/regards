@@ -282,49 +282,299 @@ fn small_number(value: &str, least: u8, most: u8) -> Option<String> {
     (least..=most).contains(&number).then(|| number.to_string())
 }
 
+/// Tags that make a `div` a box around content rather than a line of it.
+const BOX_TAGS: &[&str] = &[
+    "address",
+    "article",
+    "aside",
+    "blockquote",
+    "center",
+    "dd",
+    "details",
+    "dl",
+    "dt",
+    "figcaption",
+    "figure",
+    "footer",
+    "form",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "header",
+    "hr",
+    "li",
+    "main",
+    "nav",
+    "ol",
+    "p",
+    "pre",
+    "section",
+    "summary",
+    "table",
+    "tbody",
+    "td",
+    "tfoot",
+    "th",
+    "thead",
+    "tr",
+    "ul",
+];
+
+/// Whether `name` is one of the boxes above.
+fn is_box(name: &str) -> bool {
+    BOX_TAGS.iter().any(|tag| name.eq_ignore_ascii_case(tag))
+}
+
+/// A tag where one starts: its whole text, its name, and its shape.
+struct Tag<'a> {
+    text: &'a str,
+    name: &'a str,
+    closing: bool,
+    self_closing: bool,
+}
+
+impl<'a> Tag<'a> {
+    /// The tag `html` starts with, if it starts with one.
+    fn at(html: &'a str) -> Option<Self> {
+        let bytes = html.as_bytes();
+        if bytes.first() != Some(&b'<') {
+            return None;
+        }
+        let closing = bytes.get(1) == Some(&b'/');
+        let from = if closing { 2 } else { 1 };
+        let mut name_to = from;
+        while bytes
+            .get(name_to)
+            .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'-')
+        {
+            name_to += 1;
+        }
+        if name_to == from {
+            return None;
+        }
+        // The tag ends at the first `>` outside a quoted value.
+        let mut quote = None;
+        let mut to = None;
+        for (index, byte) in bytes.iter().enumerate().skip(name_to) {
+            match (quote, byte) {
+                (None, b'"' | b'\'') => quote = Some(*byte),
+                (Some(open), close) if open == *close => quote = None,
+                (None, b'>') => {
+                    to = Some(index + 1);
+                    break;
+                }
+                _ => {}
+            }
+        }
+        let text = &html[..to?];
+        let self_closing = !closing && text.trim_end_matches('>').trim_end().ends_with('/');
+        Some(Tag {
+            text,
+            name: &html[from..name_to],
+            closing,
+            self_closing,
+        })
+    }
+
+    /// What follows the name: a tag's attributes, or nothing.
+    fn attributes(&self) -> &'a str {
+        if self.closing {
+            return "";
+        }
+        let end = self.text.len().saturating_sub(1);
+        let rest = &self.text[(1 + self.name.len()).min(end)..end];
+        rest.strip_suffix('/').unwrap_or(rest)
+    }
+}
+
+/// Where `needle` first appears in `html`, whatever the case.
+fn find_ignore_case(html: &str, needle: &str) -> Option<usize> {
+    html.as_bytes()
+        .windows(needle.len())
+        .position(|window| window.eq_ignore_ascii_case(needle.as_bytes()))
+}
+
+/// Where the closing tag of `name` ends, searching from `from`.
+fn closing_tag(html: &str, from: usize, name: &str) -> Option<usize> {
+    let needle = format!("</{name}");
+    let at = from + find_ignore_case(html.get(from..)?, &needle)?;
+    Some(at + html[at..].find('>')? + 1)
+}
+
 /// A message's lines shaped with `<div>` alone become paragraphs: QQ Mail
 /// writes a whole message as stacked divs (Gmail and Outlook partly so), and
 /// the sanitiser keeps no `div`, so a quote of such a message would come out
-/// as one line. A div's tag keeps what follows its name (its attributes and
-/// `>` as they were); the sanitiser then keeps of a paragraph what it may.
+/// as one line.
+///
+/// A `div` that holds lines of text is one line, and its tag becomes a
+/// paragraph's, keeping what followed its name. A `div` that holds boxes (a
+/// paragraph, a table, a list, another div) is layout: its tag is dropped and
+/// what it holds stays. Renaming those too would nest `<p>` in `<p>`, which
+/// HTML closes early, and every box would leave an empty paragraph behind: a
+/// blank line the message never had.
 fn divs_to_paragraphs(html: &str) -> String {
-    let lower = html.to_ascii_lowercase();
-    if !lower.contains("<div") {
+    if !html
+        .as_bytes()
+        .windows(4)
+        .any(|window| window.eq_ignore_ascii_case(b"<div"))
+    {
         return html.to_owned();
     }
-    let bytes = lower.as_bytes();
-    let tag_after = |head: &[u8], name: usize| {
-        head.get(name)
-            .is_some_and(|c| c.is_ascii_whitespace() || matches!(c, b'>' | b'/'))
-    };
     let mut out = String::with_capacity(html.len());
-    let (mut at, mut copied) = (0, 0);
-    while let Some(found) = lower[at..].find('<') {
+    // Of each div still open: whether it is a line of the message.
+    let mut lines: Vec<bool> = Vec::new();
+    let mut at = 0;
+    while let Some(found) = html[at..].find('<') {
         let start = at + found;
-        let head = &bytes[start..];
-        let (name, to) = if head.starts_with(b"<div") && tag_after(head, 4) {
-            (4usize, "<p")
-        } else if head.starts_with(b"</div") && tag_after(head, 5) {
-            (5usize, "</p")
-        } else {
+        let rest = &html[start..];
+        out.push_str(&html[at..start]);
+        if rest.starts_with("<!--") {
+            let end = rest.find("-->").map_or(rest.len(), |end| end + 3);
+            out.push_str(&rest[..end]);
+            at = start + end;
+            continue;
+        }
+        let Some(tag) = Tag::at(rest) else {
+            out.push('<');
             at = start + 1;
             continue;
         };
-        let end = lower[start..].find('>').map_or(lower.len(), |end| start + end + 1);
-        out.push_str(&html[copied..start]);
-        out.push_str(to);
-        out.push_str(&html[start + name..end]);
-        copied = end;
-        at = end;
+        at = start + tag.text.len();
+        if tag.name.eq_ignore_ascii_case("div") {
+            if tag.closing {
+                if lines.pop() == Some(true) {
+                    out.push_str("</p>");
+                }
+            } else if tag.self_closing {
+                out.push_str("<p");
+                out.push_str(tag.attributes());
+                out.push_str("></p>");
+            } else {
+                let line = !holds_a_box(html, at);
+                if line {
+                    out.push_str("<p");
+                    out.push_str(tag.attributes());
+                    out.push('>');
+                }
+                lines.push(line);
+            }
+            continue;
+        }
+        let verbatim = tag.name.eq_ignore_ascii_case("script") || tag.name.eq_ignore_ascii_case("style");
+        if !tag.closing && verbatim {
+            // What they hold is not markup: kept as it is, whatever it says.
+            let end = closing_tag(rest, tag.text.len(), tag.name).unwrap_or(rest.len());
+            out.push_str(&rest[..end]);
+            at = start + end;
+            continue;
+        }
+        out.push_str(tag.text);
     }
-    out.push_str(&html[copied..]);
+    out.push_str(&html[at..]);
+    // A div left open ends where the message does.
+    for line in lines.iter().rev() {
+        if *line {
+            out.push_str("</p>");
+        }
+    }
+    out
+}
+
+/// Whether what starts at `from` holds boxes, up to the end of the div being
+/// read. A div inside is a box itself, so nesting is seen at once: the
+/// content of a line is read twice at most, and that of a box hardly at all.
+fn holds_a_box(html: &str, from: usize) -> bool {
+    let mut at = from;
+    while let Some(found) = html[at..].find('<') {
+        let start = at + found;
+        let rest = &html[start..];
+        if rest.starts_with("<!--") {
+            at = start + rest.find("-->").map_or(rest.len(), |end| end + 3);
+            continue;
+        }
+        let Some(tag) = Tag::at(rest) else {
+            at = start + 1;
+            continue;
+        };
+        at = start + tag.text.len();
+        if tag.name.eq_ignore_ascii_case("div") {
+            if tag.closing {
+                return false;
+            }
+            if !tag.self_closing {
+                return true;
+            }
+            continue;
+        }
+        let verbatim = tag.name.eq_ignore_ascii_case("script") || tag.name.eq_ignore_ascii_case("style");
+        if !tag.closing && verbatim {
+            at = closing_tag(rest, tag.text.len(), tag.name).map_or(at, |end| start + end);
+            continue;
+        }
+        if !tag.closing && is_box(tag.name) {
+            return true;
+        }
+    }
+    false
+}
+
+/// A paragraph holding nothing but a `<br>` is a blank line. As an empty
+/// paragraph it is the same line, and the composer deletes it with one
+/// backspace rather than two. A break left at the very end of the message
+/// says nothing either: nothing follows it, so it goes.
+fn without_lone_breaks(html: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut at = 0;
+    while let Some(found) = html[at..].find("<p") {
+        let start = at + found;
+        let Some(tag) = Tag::at(&html[start..]) else {
+            out.push_str(&html[at..start + 1]);
+            at = start + 1;
+            continue;
+        };
+        if tag.closing || !tag.name.eq_ignore_ascii_case("p") {
+            out.push_str(&html[at..start + tag.text.len()]);
+            at = start + tag.text.len();
+            continue;
+        }
+        let body_at = start + tag.text.len();
+        let Some(len) = find_ignore_case(&html[body_at..], "</p>") else {
+            break;
+        };
+        out.push_str(&html[at..start]);
+        if matches!(html[body_at..body_at + len].trim(), "<br>" | "<br/>" | "<br />") {
+            out.push_str("<p");
+            out.push_str(tag.attributes());
+            out.push_str("></p>");
+        } else {
+            out.push_str(&html[start..body_at + len + 4]);
+        }
+        at = body_at + len + 4;
+    }
+    out.push_str(&html[at..]);
+    // A break at the very end says nothing: nothing comes after it.
+    loop {
+        let end = out.trim_end().len();
+        let cut = ["<br>", "<br/>", "<br />"]
+            .iter()
+            .find_map(|break_tag| out[..end].strip_suffix(break_tag));
+        match cut.map(str::len) {
+            Some(len) => out.truncate(len),
+            None => break,
+        }
+    }
     out
 }
 
 /// A message's HTML, to quote under a reply or a forward: as
 /// [`sanitize_outgoing`] keeps formatting, without its pictures (a forward
-/// carries them as files), and with the lines a `<div>`-shaped message keeps
-/// ([`divs_to_paragraphs`]). `None` when it has no HTML version.
+/// carries them as files), with the lines a `<div>`-shaped message keeps
+/// ([`divs_to_paragraphs`]), and with a blank line an empty paragraph rather
+/// than one holding a break ([`without_lone_breaks`]). `None` when it has no
+/// HTML version.
 pub fn quotable(raw: &[u8]) -> Option<String> {
     let message = MessageParser::default().parse(raw)?;
     let part = message.html_part(0).filter(|part| part.is_text_html())?;
@@ -340,7 +590,7 @@ pub fn quotable(raw: &[u8]) -> Option<String> {
         rest = rest[at..].find('>').map_or("", |end| &rest[at + end + 1..]);
     }
     out.push_str(rest);
-    Some(out)
+    Some(without_lone_breaks(&out))
 }
 
 /// Images left without a source (it was from the web) are taken out. The
@@ -1231,6 +1481,74 @@ Hi
         // A word that only begins like the tag is left alone.
         assert_eq!(divs_to_paragraphs("a < division b"), "a < division b");
         assert_eq!(divs_to_paragraphs("<divv>x</divv>"), "<divv>x</divv>");
+        // A `>` in a quoted value does not end the tag.
+        assert_eq!(
+            divs_to_paragraphs("<div title=\"a>b\">x</div>"),
+            "<p title=\"a>b\">x</p>"
+        );
+        // Neither does what a script holds, comments included.
+        assert_eq!(
+            divs_to_paragraphs("<script>var s = \"</div>\";</script><div>a</div>"),
+            "<script>var s = \"</div>\";</script><p>a</p>"
+        );
+        assert_eq!(
+            divs_to_paragraphs("<!-- <div>a</div> --><div>b</div>"),
+            "<!-- <div>a</div> --><p>b</p>"
+        );
+    }
+
+    #[test]
+    fn a_div_around_boxes_adds_no_line_of_its_own() {
+        // A div holding paragraphs, tables, lists or other divs is layout: its
+        // tag goes, and what it holds stays. A `<p>` inside a `<p>` would be
+        // closed early, leaving an empty paragraph — a blank line — behind.
+        assert_eq!(divs_to_paragraphs("<div><p>a</p><p>b</p></div>"), "<p>a</p><p>b</p>");
+        assert_eq!(divs_to_paragraphs("<div><div><div>a</div></div></div>"), "<p>a</p>");
+        assert_eq!(
+            divs_to_paragraphs("<div><table><tr><td>a</td></tr></table></div>"),
+            "<table><tr><td>a</td></tr></table>"
+        );
+        assert_eq!(
+            divs_to_paragraphs("<div><ul><li>a</li></ul></div>"),
+            "<ul><li>a</li></ul>"
+        );
+        // And a quote of such mail holds no empty paragraph.
+        let quoted = quotable(
+            "Content-Type: text/html\n\n<div class=\"wrap\"><div class=\"row\"><p>Hello</p><p>News</p></div></div>"
+                .as_bytes(),
+        )
+        .unwrap();
+        assert_eq!(quoted, "<p>Hello</p><p>News</p>");
+    }
+
+    #[test]
+    fn a_blank_line_in_a_quote_is_one_empty_paragraph() {
+        let quoted = |body: &str| quotable(format!("Content-Type: text/html\n\n{body}").as_bytes()).unwrap();
+        assert_eq!(
+            quoted("Karson，你好，<div><br></div><div>关于插件开发的说明。</div>"),
+            "Karson，你好，<p></p><p>关于插件开发的说明。</p>"
+        );
+        assert_eq!(
+            quoted("<div>one</div><div><br></div><div>two</div>"),
+            "<p>one</p><p></p><p>two</p>"
+        );
+        // A break that starts a line is not a blank line on its own.
+        assert_eq!(quoted("<div><br>An indented line</div>"), "<p><br>An indented line</p>");
+        // A break at the very end says nothing: nothing follows it.
+        assert_eq!(quoted("<div>the end</div><br>\n"), "<p>the end</p>");
+    }
+
+    #[test]
+    fn a_quote_is_the_same_when_sanitised_again() {
+        // The composer's autosave sanitises what the quote became, once more.
+        for body in [
+            "Karson，你好，<div><br></div><div>关于插件开发的说明。</div>",
+            "<div class=\"wrap\"><div><p>Hello</p><table><tr><td>a</td></tr></table></div></div>",
+            "<div>收到跟进<br><div><div><br>顺颂<br>商祺！</div></div><br></div>",
+        ] {
+            let quoted = quotable(format!("Content-Type: text/html\n\n{body}").as_bytes()).unwrap();
+            assert_eq!(sanitize_outgoing(&quoted), quoted);
+        }
     }
 
     #[test]

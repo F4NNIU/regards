@@ -4684,6 +4684,13 @@ button.list-title:hover {
   color: var(--muted);
 }
 
+/* A quoted message's lines are its paragraphs, and its blank lines are the
+   empty ones: a margin on each would space out what the message already
+   spaced, and one blank line would read as two. */
+.compose-body blockquote p {
+  margin: 0;
+}
+
 .compose-body a {
   color: var(--accent);
 }
