@@ -193,7 +193,8 @@ mod tests {
 
     #[test]
     fn pads_single_digit_internaldate_and_decodes_with_imap_codec() {
-        let raw = b"* 1 FETCH (UID 60401 FLAGS (\\Seen) INTERNALDATE \"1-Dec-2026 08:30:00 +0800\" RFC822.SIZE 123)\r\n";
+        let raw =
+            b"* 1 FETCH (UID 60401 FLAGS (\\Seen) INTERNALDATE \"1-Dec-2026 08:30:00 +0800\" RFC822.SIZE 123)\r\n";
         // Confirm imap-codec rejects the unpadded QQ Mail line as-is.
         assert!(ResponseCodec::default().decode(raw).is_err());
 

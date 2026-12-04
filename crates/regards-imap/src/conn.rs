@@ -164,7 +164,9 @@ impl Conn {
             self.exists = None;
             self.changed = false;
         }
-        self.client.inner_mut().enqueue_command(Command { tag: tag.clone(), body });
+        self.client
+            .inner_mut()
+            .enqueue_command(Command { tag: tag.clone(), body });
         let reply = tokio::time::timeout(COMMAND_TIMEOUT, self.finish(&tag, skip_malformed, selecting))
             .await
             .map_err(|_| ImapError::Timeout(name))
