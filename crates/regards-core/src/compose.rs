@@ -180,7 +180,13 @@ impl Outgoing {
             return Ok(self.finish(builder, draft));
         }
         let document = self.html.as_ref().map(|html| {
-            format!("<!doctype html><html><head><meta charset=\"utf-8\"></head><body>{html}</body></html>")
+            // What is kept is the author's document; what a reader elsewhere
+            // needs goes on as it is sent: no margins around the paragraphs,
+            // headings and lists (the reader's own would space every one as
+            // if a blank line stood there), and a break in each blank line
+            // (an empty block alone has no height there).
+            let body = crate::html::lone_breaks(&crate::html::without_paragraph_margins(html));
+            format!("<!doctype html><html><head><meta charset=\"utf-8\"></head><body>{body}</body></html>")
         });
         match document {
             // Images in the text: the HTML and its images together, the text beside them.
@@ -1086,6 +1092,30 @@ mod tests {
         let rendered = crate::html::render(&mime, false, None).unwrap().html;
         assert!(rendered.contains("<strong>Bob</strong>"), "{rendered}");
         assert!(String::from_utf8_lossy(&mime).contains("multipart/alternative"));
+    }
+
+    #[test]
+    fn as_it_goes_the_html_says_its_own_spacing() {
+        use mail_parser::MessageParser;
+        let mut message = outgoing();
+        message.html = Some("<p>Hi</p><p></p><p>There</p><p style=\"margin-left: 40px\">And I</p>".into());
+        let mime = message.build().unwrap();
+        let html = MessageParser::default()
+            .parse(&mime)
+            .unwrap()
+            .body_html(0)
+            .unwrap()
+            .into_owned();
+        // No margins: the reader's own would space every paragraph like a
+        // blank line does. The blank line carries its break. The indent
+        // stands beside the margin.
+        assert!(
+            html.contains(
+                "<body><p style=\"margin: 0\">Hi</p><p style=\"margin: 0\"><br></p><p style=\"margin: 0\">There</p>"
+            ),
+            "{html}"
+        );
+        assert!(html.contains("style=\"margin: 0; margin-left: 40px\""), "{html}");
     }
 
     #[test]

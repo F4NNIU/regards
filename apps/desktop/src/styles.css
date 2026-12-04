@@ -4687,7 +4687,7 @@ button.list-title:hover {
   height: 100%;
   padding: 10px 0 64px;
   font-size: 14.5px;
-  line-height: 1.6;
+  line-height: 1.45;
   outline: none;
   overflow-wrap: anywhere;
 }
@@ -4703,8 +4703,13 @@ button.list-title:hover {
   outline: 2px solid var(--accent);
 }
 
-.compose-body p {
-  margin: 0 0 0.6em;
+/* Paragraphs, headings and lists sit flush, as the sent message says
+   (without_paragraph_margins): a line apart, and a blank line is one. */
+.compose-body p,
+.compose-body h1,
+.compose-body h2,
+.compose-body h3 {
+  margin: 0;
 }
 
 .compose-body blockquote {
@@ -4717,7 +4722,7 @@ button.list-title:hover {
 /* Lists in the message: the app-wide reset above takes markers away, mail's lists have them back. */
 .compose-body ul,
 .compose-body ol {
-  margin: 0 0 0.6em;
+  margin: 0;
   padding-left: 40px;
 }
 

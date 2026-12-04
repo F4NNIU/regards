@@ -525,7 +525,7 @@ fn holds_a_box(html: &str, from: usize) -> bool {
 /// paragraph it is the same line, and the composer deletes it with one
 /// backspace rather than two. A break left at the very end of the message
 /// says nothing either: nothing follows it, so it goes.
-fn without_lone_breaks(html: &str) -> String {
+pub fn without_lone_breaks(html: &str) -> String {
     let mut out = String::with_capacity(html.len());
     let mut at = 0;
     while let Some(found) = html[at..].find("<p") {
@@ -567,6 +567,99 @@ fn without_lone_breaks(html: &str) -> String {
         }
     }
     out
+}
+
+/// The message's HTML as a reader elsewhere sees it: an empty paragraph
+/// becomes one holding a break. The composer keeps a blank line as
+/// `<p></p>`, and its own view draws the line by adding a break that is
+/// not in the document; a reader elsewhere gives an empty block no
+/// height, so the line the author left disappears. The break gives the
+/// paragraph its line, as mail programs write one. Only the HTML part
+/// carries this: the plain part keeps the blank line already ([`to_text`]
+/// reads a `</p>` as a line), and a quote strips the breaks again
+/// ([`without_lone_breaks`]), so the editor still counts one backspace.
+pub fn lone_breaks(html: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut at = 0;
+    while let Some(found) = html[at..].find("<p") {
+        let start = at + found;
+        let Some(tag) = Tag::at(&html[start..]) else {
+            out.push_str(&html[at..start + 1]);
+            at = start + 1;
+            continue;
+        };
+        if tag.closing || !tag.name.eq_ignore_ascii_case("p") {
+            out.push_str(&html[at..start + tag.text.len()]);
+            at = start + tag.text.len();
+            continue;
+        }
+        let body_at = start + tag.text.len();
+        let Some(len) = find_ignore_case(&html[body_at..], "</p>") else {
+            break;
+        };
+        out.push_str(&html[at..body_at]);
+        if html[body_at..body_at + len].trim().is_empty() {
+            // Nothing, or nothing but space: the line is the break alone.
+            out.push_str("<br>");
+        } else {
+            out.push_str(&html[body_at..body_at + len]);
+        }
+        out.push_str("</p>");
+        at = body_at + len + 4;
+    }
+    out.push_str(&html[at..]);
+    out
+}
+
+/// The space between the message's paragraphs, headings and lists: a reader
+/// elsewhere gives its own, a line's worth, so every paragraph reads as if
+/// a blank line stood around it, and a blank line ([`lone_breaks`]) as two.
+/// The message says the spacing itself: none. Lines then stand as the
+/// author left them, and what the reader's margin would have added is
+/// nothing. The indent a paragraph keeps (`indent`) is written again
+/// beside the margin, which comes first, so the step wins.
+pub fn without_paragraph_margins(html: &str) -> String {
+    const SPACED: [&str; 6] = ["p", "h1", "h2", "h3", "ul", "ol"];
+    let mut out = String::with_capacity(html.len());
+    let mut at = 0;
+    while let Some(found) = html[at..].find('<') {
+        let start = at + found;
+        out.push_str(&html[at..start]);
+        let rest = &html[start..];
+        let Some(tag) = Tag::at(rest) else {
+            out.push('<');
+            at = start + 1;
+            continue;
+        };
+        at = start + tag.text.len();
+        if tag.closing || !SPACED.iter().any(|name| tag.name.eq_ignore_ascii_case(name)) {
+            out.push_str(tag.text);
+            continue;
+        }
+        // What the sanitiser lets one of these carry is a style at most:
+        // a paragraph's indent. Rebuilt, nothing else is lost.
+        out.push('<');
+        out.push_str(tag.name);
+        match kept_indent(tag.attributes()) {
+            Some(indent) => out.push_str(&format!(" style=\"margin: 0; {indent}\"")),
+            None => out.push_str(" style=\"margin: 0\""),
+        }
+        if tag.self_closing {
+            out.push_str(&format!("></{}>", tag.name));
+        } else {
+            out.push('>');
+        }
+    }
+    out.push_str(&html[at..]);
+    out
+}
+
+/// The indent a paragraph's attributes keep, if there is one: the only
+/// style the sanitiser leaves a paragraph (`indent`).
+fn kept_indent(attributes: &str) -> Option<String> {
+    let from = find_ignore_case(attributes, "style=\"")? + "style=\"".len();
+    let to = from + attributes.get(from..)?.find('"')?;
+    indent(&attributes[from..to])
 }
 
 /// A message's HTML, to quote under a reply or a forward: as
@@ -998,6 +1091,48 @@ pub fn percent_encode(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paragraphs_headings_and_lists_go_out_without_margins() {
+        let html = sanitize_outgoing(
+            "<p>Hi</p><h2 style=\"margin-left: 80px\">A title</h2><ul><li>one</li></ul><blockquote><p>quote</p></blockquote>",
+        );
+        let sent = without_paragraph_margins(&html);
+        assert!(sent.contains("<p style=\"margin: 0\">Hi</p>"), "{sent}");
+        assert!(
+            sent.contains("<h2 style=\"margin: 0; margin-left: 80px\">A title</h2>"),
+            "{sent}"
+        );
+        assert!(sent.contains("<ul style=\"margin: 0\"><li>one</li></ul>"), "{sent}");
+        // A quote's paragraphs are tight too; the quote itself keeps the
+        // reader's own offset around it.
+        assert!(
+            sent.contains("<blockquote><p style=\"margin: 0\">quote</p></blockquote>"),
+            "{sent}"
+        );
+    }
+
+    #[test]
+    fn a_blank_line_goes_out_with_a_break_and_comes_back_without_one() {
+        let clean = sanitize_outgoing("<p>Hi</p><p></p><p>There</p>");
+        let sent = lone_breaks(&clean);
+        assert_eq!(sent, "<p>Hi</p><p><br></p><p>There</p>", "{clean}");
+        // The plain part keeps the blank line already, read before the
+        // breaks go in: a break and a paragraph close would each be a line.
+        assert_eq!(to_text(&clean), "Hi\n\nThere\n");
+        // Back for editing, the line is an empty paragraph again.
+        assert_eq!(without_lone_breaks(&sent), clean);
+    }
+
+    #[test]
+    fn lone_breaks_touch_only_empty_paragraphs() {
+        let html =
+            "<p style=\"margin-left: 40px\"></p><p>  </p><p>one<br>two</p><pre>x</pre><p><br></p><span>plain</span>";
+        assert_eq!(
+            lone_breaks(html),
+            "<p style=\"margin-left: 40px\"><br></p><p><br></p><p>one<br>two</p><pre>x</pre><p><br></p><span>plain</span>"
+        );
+    }
 
     #[test]
     fn links_lose_their_tracking_but_nothing_else() {

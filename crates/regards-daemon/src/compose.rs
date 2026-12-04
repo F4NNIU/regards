@@ -394,7 +394,10 @@ pub(crate) async fn update(state: &State, params: DraftUpdateParams) -> Result<V
     if params.html.as_ref().is_some_and(|html| html.len() > MAX_BODY) {
         return Err(RpcError::new(codes::TOO_LARGE, "the message text is too long"));
     }
-    // Formatted text is sanitised here, once, and its plain version derived from it.
+    // Formatted text is sanitised here, once, and its plain version derived
+    // from it. What is stored is the author's document; what other readers
+    // need (the margins, the breaks in blank lines) goes on as the message
+    // is built (`assemble` in regards-core).
     let (body, html) = match &params.html {
         Some(written) => {
             let clean = regards_core::html::sanitize_outgoing(written);
@@ -1381,7 +1384,11 @@ fn draft_view(draft: Draft, identity: &Identity, files: Vec<drafts::Attachment>)
         bcc: draft.bcc,
         subject: draft.subject,
         body: draft.body,
-        html: draft.html,
+        // A blank line may still be stored as one holding a break (drafts
+        // saved before the breaks moved to the message's assembly); for
+        // editing it comes off, so the line is an empty paragraph and one
+        // backspace takes it.
+        html: draft.html.map(|html| regards_core::html::without_lone_breaks(&html)),
         replying_to: draft.replying_to,
         updated_at: draft.updated_at,
         sending: draft.sending,
