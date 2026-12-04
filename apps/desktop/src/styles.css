@@ -3236,7 +3236,7 @@ button.list-title:hover {
 }
 
 .mail-card {
-  padding: 14px 16px 8px;
+  padding: 11px 16px 8px;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--bg-elev);
@@ -3357,11 +3357,19 @@ button.list-title:hover {
   display: flex;
   align-items: center;
   gap: 11px;
+  margin: -11px -16px 0;
+  padding: 11px 16px 0;
+  cursor: pointer;
 }
 
 .mail-head .icon-btn {
   margin-right: -8px;
   color: var(--muted);
+}
+
+.mail-head .icon-btn.small {
+  width: 26px;
+  height: 26px;
 }
 
 /* The details chevron sits between the recipients and the date, not at the edge. */

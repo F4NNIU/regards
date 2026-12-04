@@ -656,14 +656,17 @@ function ThreadMessage({
 
   return (
     <li className="mail-card" ref={ref}>
-      <div className="mail-head">
+      <div className="mail-head" onClick={onToggle}>
         {onSender && message.from ? (
           <button
             type="button"
             className="mail-avatar"
             title={t("About the sender")}
             aria-label={`About ${personName(message.from)}`}
-            onClick={(event) => message.from && onSender(anchorOf(event.currentTarget), message.id, message.from)}
+            onClick={(event) => {
+              event.stopPropagation();
+              message.from && onSender(anchorOf(event.currentTarget), message.id, message.from);
+            }}
           >
             <Avatar person={message.from} size="sm" />
           </button>
@@ -674,7 +677,6 @@ function ThreadMessage({
           type="button"
           className="mail-who"
           aria-expanded={true}
-          onClick={onToggle}
           title={message.from?.address ?? undefined}
         >
           <strong>{personName(message.from)}</strong>
@@ -692,13 +694,26 @@ function ThreadMessage({
             aria-controls={`mail-details-${message.id}`}
             title={details ? t("Hide details") : t("Show details")}
             aria-label={details ? t("Hide details") : t("Show details")}
-            onClick={() => setDetails(!details)}
+            onClick={(event) => {
+              event.stopPropagation();
+              setDetails(!details);
+            }}
           >
             <Icon name="chevronDown" size={12} />
           </button>
         )}
         <time className="when">{when}</time>
-        <button type="button" className="icon-btn small" title={withKey(t("More"), "commands")} aria-label={t("More")} aria-haspopup="dialog" onClick={more}>
+        <button
+          type="button"
+          className="icon-btn small"
+          title={withKey(t("More"), "commands")}
+          aria-label={t("More")}
+          aria-haspopup="dialog"
+          onClick={(event) => {
+            event.stopPropagation();
+            more();
+          }}
+        >
           <Icon name="more" size={15} />
         </button>
       </div>
