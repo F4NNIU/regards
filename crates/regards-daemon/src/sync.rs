@@ -831,6 +831,16 @@ async fn sync_mailbox_inner(
         last_seen_exists: selected.exists,
     };
 
+    // What the folder holds beyond what is stored here and what this sync
+    // fetched has to be older than the oldest stored (an old message given a
+    // label, on Gmail, lands below where the watermarks look): only the
+    // backfill goes there. Its completion marker is cleared, so the next
+    // pass does. A deletion makes the count go the other way, and a message
+    // that came while this sync worked is fetched by the next one — but the
+    // marker it clears costs that pass one search, no more.
+    let unexplained = selected.exists.saturating_sub(stored.expected + new.len() as u32);
+    let reopen_backfill = mailbox.backfilled_validity.is_some() && unexplained > 0;
+
     let records: Vec<NewMessage> = new
         .into_iter()
         .map(|m| NewMessage {
@@ -893,6 +903,9 @@ async fn sync_mailbox_inner(
             // Actions the server has not heard about yet win over its older flags (ADR-0010 §2).
             operations::reapply_pending(tx, mailbox_id, point.uid_validity)?;
             mailboxes::set_sync_point(tx, mailbox_id, point)?;
+            if reopen_backfill {
+                mailboxes::clear_backfilled(tx, mailbox_id)?;
+            }
             Ok((added, flagged, removed, junked))
         })
         .await?;
@@ -1131,6 +1144,7 @@ mod tests {
             synced_at: None,
             last_full_check_at: None,
             last_seen_exists: exists,
+            backfilled_validity: None,
         }
     }
 

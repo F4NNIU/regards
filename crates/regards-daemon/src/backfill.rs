@@ -103,6 +103,15 @@ async fn refresh_traits(
     stopped: &watch::Receiver<bool>,
 ) -> Result<usize, SyncError> {
     let id = folder.id;
+    let limit = state.limits.backfill_batch;
+    // Nothing to sort again: the folder need not even be opened.
+    let mut uids = state
+        .store
+        .read(move |conn| smart::traits_unknown(conn, id, limit))
+        .await?;
+    if uids.is_empty() {
+        return Ok(0);
+    }
     let selected = session.select(&folder.remote_name).await?;
     let validity = state
         .store
@@ -111,16 +120,8 @@ async fn refresh_traits(
     if validity != Some(i64::from(selected.uid_validity)) {
         return Ok(0);
     }
-    let limit = state.limits.backfill_batch;
     let mut refreshed = 0;
     while !*stopped.borrow() {
-        let mut uids = state
-            .store
-            .read(move |conn| smart::traits_unknown(conn, id, limit))
-            .await?;
-        if uids.is_empty() {
-            break;
-        }
         uids.sort_unstable();
         let fetched = session.fetch_headers(MessageSet::Uids(uid_set(&uids))).await?;
         let found: HashMap<u32, u32> = fetched
@@ -139,6 +140,13 @@ async fn refresh_traits(
             })
             .await?;
         tokio::time::sleep(PAUSE).await;
+        uids = state
+            .store
+            .read(move |conn| smart::traits_unknown(conn, id, limit))
+            .await?;
+        if uids.is_empty() {
+            break;
+        }
     }
     if refreshed > 0 {
         tracing::info!(mailbox = id, refreshed, "inbox sorted for the Smart Inbox");
@@ -155,6 +163,15 @@ async fn refresh_details(
     stopped: &watch::Receiver<bool>,
 ) -> Result<(), SyncError> {
     let id = folder.id;
+    let batch = crate::details::AT_SYNC as u32;
+    // Nothing without details: the folder need not even be opened.
+    let mut uids = state
+        .store
+        .read(move |conn| messages::details_unknown(conn, id, batch))
+        .await?;
+    if uids.is_empty() {
+        return Ok(());
+    }
     let selected = session.select(&folder.remote_name).await?;
     let validity = state
         .store
@@ -163,16 +180,18 @@ async fn refresh_details(
     if validity != Some(i64::from(selected.uid_validity)) {
         return Ok(());
     }
-    let batch = crate::details::AT_SYNC as u32;
     while !*stopped.borrow() {
-        let uids = state
-            .store
-            .read(move |conn| messages::details_unknown(conn, id, batch))
-            .await?;
-        if uids.is_empty() || !crate::details::fill(state, session, id, &uids).await {
+        if !crate::details::fill(state, session, id, &uids).await {
             break;
         }
         tokio::time::sleep(PAUSE).await;
+        uids = state
+            .store
+            .read(move |conn| messages::details_unknown(conn, id, batch))
+            .await?;
+        if uids.is_empty() {
+            break;
+        }
     }
     Ok(())
 }
@@ -184,6 +203,14 @@ async fn backfill_folder(
     folder: &Mailbox,
     stopped: &watch::Receiver<bool>,
 ) -> Result<usize, SyncError> {
+    // A folder whose backfill came to its end under the UIDVALIDITY it still
+    // has holds nothing below its oldest stored message: nothing to fetch,
+    // and nothing to search for. What can appear there — an old message
+    // given a label, on Gmail — shows in the folder holding more than its
+    // sync can explain, which clears the marker ([`crate::sync`]).
+    if backfilled(folder) {
+        return Ok(0);
+    }
     let selected = session.select(&folder.remote_name).await?;
     let id = folder.id;
     let (stored_validity, lowest) = state
@@ -207,6 +234,20 @@ async fn backfill_folder(
     loop {
         let batch = older(&present, below, state.limits.backfill_batch as usize);
         let Some(&oldest) = batch.first() else {
+            // The folder is complete: everything it holds below the oldest
+            // stored is fetched. Stamped, the next pass needs no search.
+            state
+                .store
+                .write(move |tx| {
+                    // A sync may have rebuilt the folder meanwhile: the
+                    // marker only counts under what it fetched under.
+                    let current = mailboxes::get(tx, id)?.and_then(|m| m.uid_validity);
+                    if current == Some(i64::from(fetched_under)) {
+                        mailboxes::set_backfilled(tx, id, i64::from(fetched_under))?;
+                    }
+                    Ok(())
+                })
+                .await?;
             return Ok(added);
         };
         // Move on whatever the server returns: expunged or unreadable messages are not retried here.
@@ -254,6 +295,14 @@ fn older(present: &[u32], lowest: u32, limit: usize) -> &[u32] {
     &present[below.saturating_sub(limit)..below]
 }
 
+/// Whether a folder's backfill is complete: it came to its end under the
+/// UIDVALIDITY the folder still has.
+fn backfilled(folder: &Mailbox) -> bool {
+    folder
+        .backfilled_validity
+        .is_some_and(|validity| folder.uid_validity == Some(validity))
+}
+
 /// A compact UID set for sorted UIDs: runs become ranges ("1:3,7,9:10").
 pub(crate) fn uid_set(uids: &[u32]) -> String {
     let mut parts = Vec::new();
@@ -294,5 +343,37 @@ mod tests {
         assert_eq!(uid_set(&[1, 2, 3, 7, 9, 10]), "1:3,7,9:10");
         assert_eq!(uid_set(&[4]), "4");
         assert_eq!(uid_set(&[]), "");
+    }
+
+    fn folder(validity: Option<i64>, backfilled: Option<i64>) -> Mailbox {
+        Mailbox {
+            id: 1,
+            account_id: "a".into(),
+            remote_name: b"INBOX".to_vec(),
+            name: "INBOX".into(),
+            delimiter: None,
+            role: None,
+            selectable: true,
+            attributes: Vec::new(),
+            uid_validity: validity,
+            uid_next: None,
+            highest_modseq: None,
+            synced_at: None,
+            last_full_check_at: None,
+            last_seen_exists: None,
+            backfilled_validity: backfilled,
+        }
+    }
+
+    #[test]
+    fn a_folder_is_backfilled_only_under_the_validity_it_finished_under() {
+        // Complete under the validity it still has.
+        assert!(backfilled(&folder(Some(7), Some(7))));
+        // Never finished, or the marker was cleared: work to do.
+        assert!(!backfilled(&folder(Some(7), None)));
+        // The folder was rebuilt since: the marker is worth nothing.
+        assert!(!backfilled(&folder(Some(8), Some(7))));
+        // A folder never synced has no marker to trust.
+        assert!(!backfilled(&folder(None, None)));
     }
 }

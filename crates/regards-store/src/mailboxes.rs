@@ -41,6 +41,10 @@ pub struct Mailbox {
     /// The folders' sweep compares this with what STATUS says now, so a
     /// folder that answers just as before is not opened at all.
     pub last_seen_exists: Option<i64>,
+    /// The UIDVALIDITY the folder's backfill came to its end under: nothing
+    /// left below its oldest stored message. `None` while the backfill has
+    /// work to do; a folder no longer under this validity is not complete.
+    pub backfilled_validity: Option<i64>,
 }
 
 /// What a reconciliation changed.
@@ -52,7 +56,8 @@ pub struct Reconciled {
 }
 
 const COLUMNS: &str = "id, account_id, remote_name, name, delimiter, role, selectable, attributes, \
-    uid_validity, uid_next, highest_modseq, synced_at, last_full_check_at, last_seen_exists";
+    uid_validity, uid_next, highest_modseq, synced_at, last_full_check_at, last_seen_exists, \
+    backfilled_validity";
 
 /// Make the stored mailboxes of `account_id` match `listed`: add new ones,
 /// update changed ones and remove those the server no longer lists. Sync
@@ -181,6 +186,22 @@ pub fn set_sync_point(tx: &Transaction<'_>, id: i64, point: SyncPoint) -> Result
     Ok(())
 }
 
+/// Mark a folder's backfill complete: it came to its end under `validity`.
+pub fn set_backfilled(tx: &Transaction<'_>, id: i64, validity: i64) -> Result<(), StoreError> {
+    tx.execute(
+        "UPDATE mailboxes SET backfilled_validity = ?2 WHERE id = ?1",
+        params![id, validity],
+    )?;
+    Ok(())
+}
+
+/// A folder's backfill has work to do again: what it holds below its oldest
+/// stored message is not known to be fetched anymore.
+pub fn clear_backfilled(tx: &Transaction<'_>, id: i64) -> Result<(), StoreError> {
+    tx.execute("UPDATE mailboxes SET backfilled_validity = NULL WHERE id = ?1", [id])?;
+    Ok(())
+}
+
 fn role_rank(role: Option<Role>) -> u8 {
     match role {
         Some(Role::Inbox) => 0,
@@ -221,6 +242,7 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<Result<Mailbox, StoreError>> {
             synced_at: row.get(11)?,
             last_full_check_at: row.get(12)?,
             last_seen_exists: row.get(13)?,
+            backfilled_validity: row.get(14)?,
         })
     })();
     Ok(mailbox)
@@ -304,6 +326,20 @@ mod tests {
             .await
             .unwrap();
 
+        // The inbox's backfill came to its end; the next reconcile keeps that.
+        let account = id.clone();
+        store
+            .write(move |tx| {
+                let inbox = list(tx, &account)?
+                    .into_iter()
+                    .find(|m| m.name == "INBOX")
+                    .map(|m| m.id)
+                    .expect("the inbox is there");
+                set_backfilled(tx, inbox, 42)
+            })
+            .await
+            .unwrap();
+
         // "Old" disappears; the archive role moves onto "Archive"; the inbox is unchanged.
         let second = vec![
             remote("INBOX", Some(Role::Inbox)),
@@ -334,6 +370,53 @@ mod tests {
             "role folders first, in a fixed order"
         );
         assert_eq!(stored[0].uid_validity, Some(42), "sync state survives a reconcile");
+        assert_eq!(
+            stored[0].backfilled_validity,
+            Some(42),
+            "and so does the backfill marker"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_folder_backfill_marker_is_set_and_cleared() {
+        let (_temp, store, id) = store_with_account().await;
+        let account = id.clone();
+        store
+            .write(move |tx| reconcile(tx, &account, &[remote("INBOX", Some(Role::Inbox))]))
+            .await
+            .unwrap();
+        let account = id.clone();
+        let inbox = store.read(move |conn| list(conn, &account)).await.unwrap().remove(0).id;
+        assert_eq!(
+            store
+                .read(move |conn| get(conn, inbox))
+                .await
+                .unwrap()
+                .unwrap()
+                .backfilled_validity,
+            None,
+            "a folder starts unbackfilled"
+        );
+        store.write(move |tx| set_backfilled(tx, inbox, 7)).await.unwrap();
+        assert_eq!(
+            store
+                .read(move |conn| get(conn, inbox))
+                .await
+                .unwrap()
+                .unwrap()
+                .backfilled_validity,
+            Some(7)
+        );
+        store.write(move |tx| clear_backfilled(tx, inbox)).await.unwrap();
+        assert_eq!(
+            store
+                .read(move |conn| get(conn, inbox))
+                .await
+                .unwrap()
+                .unwrap()
+                .backfilled_validity,
+            None
+        );
     }
 
     #[tokio::test]

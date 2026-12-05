@@ -1268,6 +1268,7 @@ mod tests {
             synced_at: None,
             last_full_check_at: None,
             last_seen_exists: None,
+            backfilled_validity: None,
         }
     }
 
