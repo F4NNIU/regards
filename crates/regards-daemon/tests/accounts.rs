@@ -13,8 +13,9 @@ use regards_daemon::Daemon;
 use regards_imap::TlsOptions;
 use regards_ipc::protocol::{
     AccountAddParams, AccountCheckFailure, AccountLoginParams, AccountRef, AccountRemoveParams, AccountSummary,
-    CheckedServer, ClientKind, ConnectionSecurity, DiscoverParams, DiscoverResult, DiscoverSource, MailboxListResult,
-    Provider, ServerCheckParams, ServerCheckResult, ServerSettings, SyncResult, codes, methods,
+    CheckedServer, ClientKind, ConnectionSecurity, DiscoverParams, DiscoverResult, DiscoverSource, FolderSyncOutcome,
+    MailboxListResult, Provider, ServerCheckParams, ServerCheckResult, ServerSettings, SyncResult, SyncStatusResult,
+    codes, methods,
 };
 use regards_ipc::{Client, ClientError, Endpoint, UiToken};
 use regards_vault::{SecretKey, SecretKind, Vault};
@@ -528,6 +529,72 @@ async fn mailboxes_are_synced_after_adding_with_roles_and_on_request() {
         desktop
             .call::<_, Value>(
                 methods::MAILBOX_LIST,
+                AccountRef {
+                    account_id: "no-such-account".into(),
+                },
+            )
+            .await,
+    );
+    assert_eq!(code, codes::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn sync_status_says_what_each_folder_cost() {
+    let pki = pki(&["localhost"]);
+    let (port, _) = fake_server(&pki, "* OK ready\r\n", PASSWORD).await;
+    let running = start(
+        TlsOptions::platform()
+            .with_extra_roots_pem(pki.ca_pem.as_bytes())
+            .unwrap(),
+    )
+    .await;
+    let mut desktop = running.desktop().await;
+    let added: AccountSummary = desktop
+        .call(methods::ACCOUNT_ADD, params("ada@example.test", port, PASSWORD))
+        .await
+        .unwrap();
+
+    let listed = synced_mailboxes(&mut desktop, &added.id).await;
+
+    let status: SyncStatusResult = desktop
+        .call(
+            methods::SYNC_STATUS,
+            AccountRef {
+                account_id: added.id.clone(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        status.sync, listed.sync,
+        "the overall state is the one the folder list shows"
+    );
+    assert!(
+        status.last_duration_ms.is_some(),
+        "the sync that just finished says how long it took"
+    );
+    // One report per selectable folder, role folders first.
+    let names: Vec<&str> = status.folders.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, ["INBOX", "Drafts", "Sent", "Spam", "Trash", "Projects/Résumé"]);
+    for folder in &status.folders {
+        assert_eq!(folder.outcome, FolderSyncOutcome::Synced, "{}", folder.name);
+        assert_eq!(folder.error, None, "{}", folder.name);
+        // The whole folder takes at least the parts it is made of.
+        assert!(
+            folder.duration_ms >= folder.select_ms + folder.search_ms + folder.fetch_ms + folder.details_ms,
+            "{}: {} < {} + {} + {} + {}",
+            folder.name,
+            folder.duration_ms,
+            folder.select_ms,
+            folder.search_ms,
+            folder.fetch_ms,
+            folder.details_ms
+        );
+    }
+    let (code, _) = rpc_error(
+        desktop
+            .call::<_, Value>(
+                methods::SYNC_STATUS,
                 AccountRef {
                     account_id: "no-such-account".into(),
                 },

@@ -73,6 +73,10 @@ pub mod methods {
     /// account, its settings, drafts, outbox, pins, snoozes and reminders
     /// stay. `ui` only.
     pub const ACCOUNT_RESYNC: &str = "account.resync";
+    /// How the last sync of an account went, folder by folder
+    /// ([`SyncStatusResult`](super::SyncStatusResult)): what each folder cost
+    /// and brought in. Agents: Read.
+    pub const SYNC_STATUS: &str = "sync.status";
     /// The mailboxes of an account and its sync state. `ui` only for now.
     pub const MAILBOX_LIST: &str = "mailbox.list";
     /// A new folder on the server, at the top or inside another. `ui` only.
@@ -1106,6 +1110,57 @@ pub struct SyncState {
     /// it waits for new mail again: new mail arrives only on a sync meanwhile.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub push_error: Option<String>,
+}
+
+/// What one folder cost the last time it was synced.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FolderSyncReport {
+    pub mailbox_id: i64,
+    pub name: String,
+    /// What the folder got.
+    pub outcome: FolderSyncOutcome,
+    /// Milliseconds in total.
+    pub duration_ms: u64,
+    /// Of which: opening the folder (`SELECT`, with its resync).
+    pub select_ms: u64,
+    /// Of which: listing every UID (the deletion check, `UID SEARCH`).
+    pub search_ms: u64,
+    /// Of which: fetching headers and flags.
+    pub fetch_ms: u64,
+    /// Of which: fetching previews and file shapes.
+    pub details_ms: u64,
+    pub messages_added: usize,
+    pub flag_changes: usize,
+    pub messages_removed: usize,
+    /// Server responses that could not be read and were skipped.
+    pub unreadable: usize,
+    /// Why the folder failed, when it did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// What happened to a folder in a sync. More kinds may come: a later sync
+/// will check a quiet folder without fetching anything.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FolderSyncOutcome {
+    #[default]
+    Synced,
+    Failed,
+}
+
+/// Result of [`methods::SYNC_STATUS`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyncStatusResult {
+    /// Where the account's sync stands.
+    pub sync: SyncState,
+    /// How long the last complete sync took, in milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_duration_ms: Option<u64>,
+    /// One entry per folder, in the order the folders were last synced (role
+    /// folders first). A folder keeps its entry until it is synced again, so
+    /// the entries of a partly finished sync stay to look at.
+    pub folders: Vec<FolderSyncReport>,
 }
 
 /// A mailbox as clients see it.

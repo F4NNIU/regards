@@ -592,6 +592,17 @@ pub(crate) const TOOLS: &[Tool] = &[
         read_only: true,
     },
     Tool {
+        name: "sync_status",
+        description: "How the last sync of an account went, folder by folder: what each folder took \
+                      (opening it, listing every UID for the deletion check, fetching headers, \
+                      fetching previews) and what it brought in. For watching a slow sync.",
+        access: Access::Read,
+        method: "sync.status",
+        params: &[ACCOUNT],
+        links: Links::None,
+        read_only: true,
+    },
+    Tool {
         name: "hold",
         description: "What became of a request that waits for the person: pending, approved (with its \
                       result), rejected, expired or failed. For a send, `repeats` says the same message \
@@ -675,6 +686,7 @@ pub(crate) fn request(tool: &Tool, args: &Map<String, Value>) -> Result<Value, S
         }),
         "memory" => json!({ "address": text("address"), "account_id": text("account_id") }),
         "pending" => json!({ "account_id": text("account_id") }),
+        "sync_status" => json!({ "account_id": text("account_id") }),
         "note" => json!({
             "account_id": text("account_id"),
             "address": text("address"),
@@ -1045,7 +1057,7 @@ mod tests {
             let name = tool.name;
             match tool.method {
                 methods::ACCOUNT_LIST => assert_eq!(request, Value::Null),
-                methods::MAILBOX_LIST => reads::<AccountRef>(name, request),
+                methods::MAILBOX_LIST | methods::SYNC_STATUS => reads::<AccountRef>(name, request),
                 methods::MESSAGE_LIST => reads::<MessageListParams>(name, request),
                 methods::SEARCH | methods::SEARCH_SERVER => reads::<SearchParams>(name, request),
                 methods::PEOPLE_SUGGEST => reads::<PeopleSuggestParams>(name, request),

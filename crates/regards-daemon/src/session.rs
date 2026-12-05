@@ -366,6 +366,11 @@ impl Session {
                 self.require_ui()?;
                 accounts::resync(&self.state, params(request)?).await
             }
+            methods::SYNC_STATUS => {
+                let params: AccountRef = params(request)?;
+                self.allow_account(Access::Read, &params.account_id).await?;
+                accounts::sync_status(&self.state, params).await
+            }
             methods::MAILBOX_LIST => {
                 let params: AccountRef = params(request)?;
                 self.allow_account(Access::Read, &params.account_id).await?;

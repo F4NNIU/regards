@@ -625,6 +625,12 @@ pub(crate) async fn mailboxes(state: &State, params: AccountRef) -> Result<Value
     }))
 }
 
+/// How the last sync went, folder by folder ([`methods::SYNC_STATUS`]).
+pub(crate) async fn sync_status(state: &State, params: AccountRef) -> Result<Value, RpcError> {
+    ensure_exists(state, &params.account_id).await?;
+    Ok(json!(state.sync.status(&params.account_id)))
+}
+
 pub(crate) async fn sync_now(state: &Arc<State>, params: AccountRef) -> Result<Value, RpcError> {
     ensure_exists(state, &params.account_id).await?;
     // Asked for mail, perhaps because the network is back: push connections

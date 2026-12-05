@@ -15,6 +15,7 @@ use regards_core::headers;
 use regards_core::mailbox::{Candidate, Role, assign_roles};
 use regards_imap::{Auth, FlagUpdate, Flags, ImapError, ImapServer, MessageSet, Selected, Session, Since};
 use regards_ipc::protocol::SyncState;
+use regards_ipc::protocol::{FolderSyncOutcome, FolderSyncReport, SyncStatusResult};
 use regards_store::StoreError;
 use regards_store::accounts;
 use regards_store::mailboxes::{self, Mailbox, Reconciled, RemoteMailbox, SyncPoint};
@@ -22,8 +23,9 @@ use regards_store::messages::{self, FlagChange, MessageFlags, NewMessage};
 use regards_store::operations;
 use regards_vault::SecretKey;
 use std::collections::{BTreeSet, HashMap};
+use std::future::Future;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Why a sync did not complete, in words for the account owner.
 #[derive(Debug, thiserror::Error)]
@@ -55,8 +57,19 @@ pub(crate) struct Summary {
 
 /// Sync progress per account, for the UI. Every change is announced on the feed.
 pub(crate) struct Tracker {
-    states: Mutex<HashMap<String, SyncState>>,
+    states: Mutex<HashMap<String, AccountSync>>,
     feed: Arc<Feed>,
+}
+
+/// What is kept about one account's sync: the state the UI sees, and what
+/// each folder cost the last time it was synced.
+#[derive(Clone, Default)]
+struct AccountSync {
+    state: SyncState,
+    /// How long the last complete sync took.
+    last_duration_ms: Option<u64>,
+    /// One entry per folder, in the order the folders were last synced.
+    folders: Vec<FolderSyncReport>,
 }
 
 impl Tracker {
@@ -68,7 +81,18 @@ impl Tracker {
     }
 
     pub(crate) fn get(&self, account_id: &str) -> SyncState {
-        self.lock().get(account_id).cloned().unwrap_or_default()
+        let state = self.lock().get(account_id).map(|held| held.state.clone());
+        state.unwrap_or_default()
+    }
+
+    /// How the last sync went, folder by folder ([`methods::SYNC_STATUS`]).
+    pub(crate) fn status(&self, account_id: &str) -> SyncStatusResult {
+        let held = self.lock().get(account_id).cloned().unwrap_or_default();
+        SyncStatusResult {
+            sync: held.state,
+            last_duration_ms: held.last_duration_ms,
+            folders: held.folders,
+        }
     }
 
     pub(crate) fn forget(&self, account_id: &str) {
@@ -76,9 +100,24 @@ impl Tracker {
         self.feed.bump();
     }
 
+    /// What one folder cost the last time it was synced: an entry per folder,
+    /// replaced each time the folder is synced.
+    fn note_folder(&self, account_id: &str, report: FolderSyncReport) {
+        let mut states = self.lock();
+        let account = states.entry(account_id.to_owned()).or_default();
+        match account
+            .folders
+            .iter_mut()
+            .find(|held| held.mailbox_id == report.mailbox_id)
+        {
+            Some(held) => *held = report,
+            None => account.folders.push(report),
+        }
+    }
+
     /// Show a problem in the account's status until the next successful sync.
     pub(crate) fn note_error(&self, account_id: &str, message: &str) {
-        self.lock().entry(account_id.to_owned()).or_default().last_error = Some(message.to_owned());
+        self.lock().entry(account_id.to_owned()).or_default().state.last_error = Some(message.to_owned());
         self.feed.bump();
     }
 
@@ -86,7 +125,7 @@ impl Tracker {
     /// a failure noted before is over.
     pub(crate) fn set_push(&self, account_id: &str, active: bool) {
         let mut states = self.lock();
-        let state = states.entry(account_id.to_owned()).or_default();
+        let state = &mut states.entry(account_id.to_owned()).or_default().state;
         state.push_active = active;
         if active {
             state.push_error = None;
@@ -98,7 +137,7 @@ impl Tracker {
     /// The push connection keeps failing: say why until it works again.
     pub(crate) fn note_push_error(&self, account_id: &str, message: &str) {
         let mut states = self.lock();
-        let state = states.entry(account_id.to_owned()).or_default();
+        let state = &mut states.entry(account_id.to_owned()).or_default().state;
         if state.push_error.as_deref() == Some(message) {
             return;
         }
@@ -111,8 +150,8 @@ impl Tracker {
     fn start(&self, account_id: &str) -> bool {
         let started = {
             let mut states = self.lock();
-            let state = states.entry(account_id.to_owned()).or_default();
-            !std::mem::replace(&mut state.running, true)
+            let account = states.entry(account_id.to_owned()).or_default();
+            !std::mem::replace(&mut account.state.running, true)
         };
         self.feed.bump();
         started
@@ -126,28 +165,29 @@ impl Tracker {
 
     /// Let it sync again, after [`Tracker::claim`].
     pub(crate) fn release(&self, account_id: &str) {
-        if let Some(state) = self.lock().get_mut(account_id) {
-            state.running = false;
+        if let Some(account) = self.lock().get_mut(account_id) {
+            account.state.running = false;
         }
         self.feed.bump();
     }
 
-    fn finish(&self, account_id: &str, outcome: &Result<Summary, SyncError>) {
+    fn finish(&self, account_id: &str, outcome: &Result<Summary, SyncError>, took: Duration) {
         let mut states = self.lock();
-        let state = states.entry(account_id.to_owned()).or_default();
-        state.running = false;
+        let account = states.entry(account_id.to_owned()).or_default();
+        account.state.running = false;
+        account.last_duration_ms = Some(ms_of(took));
         match outcome {
             Ok(_) => {
-                state.last_success_at = Some(now_ms());
-                state.last_error = None;
+                account.state.last_success_at = Some(now_ms());
+                account.state.last_error = None;
             }
-            Err(error) => state.last_error = Some(error.to_string()),
+            Err(error) => account.state.last_error = Some(error.to_string()),
         }
         drop(states);
         self.feed.bump();
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, SyncState>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, AccountSync>> {
         self.states.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 }
@@ -157,12 +197,14 @@ pub(crate) async fn sync_account(state: &State, account_id: &str) -> Option<Resu
     if !state.sync.start(account_id) {
         return None;
     }
+    let started = Instant::now();
     let outcome = run(state, account_id).await;
+    let took = started.elapsed();
     match &outcome {
-        Ok(summary) => tracing::info!(account = %account_id, ?summary, "account synced"),
+        Ok(summary) => tracing::info!(account = %account_id, ?summary, took_ms = ms_of(took), "account synced"),
         Err(error) => tracing::warn!(account = %account_id, %error, "account sync failed"),
     }
-    state.sync.finish(account_id, &outcome);
+    state.sync.finish(account_id, &outcome, took);
     if outcome.is_ok() {
         // The server answered: messages waiting out a retry go now.
         crate::sender::Outbox::retry_now(state, account_id).await;
@@ -382,10 +424,107 @@ pub(crate) struct Changes {
     pub(crate) unreadable: usize,
 }
 
+/// How long the commands of one folder's sync took, per kind of work: the
+/// server's share of [`methods::SYNC_STATUS`]'s per-folder timings.
+#[derive(Debug, Clone, Copy, Default)]
+struct Timings {
+    /// Opening the folder (`SELECT`, with its resync).
+    select: Duration,
+    /// Listing every UID (the deletion check, `UID SEARCH`).
+    search: Duration,
+    /// Fetching headers and flags.
+    fetch: Duration,
+    /// Fetching previews and file shapes.
+    details: Duration,
+}
+
+fn ms_of(took: Duration) -> u64 {
+    u64::try_from(took.as_millis()).unwrap_or(u64::MAX)
+}
+
+/// Time a command, adding its cost to `slot` whether it succeeds or not.
+async fn timed<T, E>(slot: &mut Duration, command: impl Future<Output = Result<T, E>>) -> Result<T, E> {
+    let at = Instant::now();
+    let outcome = command.await;
+    *slot += at.elapsed();
+    outcome
+}
+
 pub(crate) async fn sync_mailbox(
     state: &State,
     session: &mut Session,
     mailbox: &Mailbox,
+) -> Result<Changes, SyncError> {
+    let started = Instant::now();
+    let mut timings = Timings::default();
+    let outcome = sync_mailbox_inner(state, session, mailbox, &mut timings).await;
+    let took = started.elapsed();
+    let report = match &outcome {
+        Ok(changes) => FolderSyncReport {
+            mailbox_id: mailbox.id,
+            name: mailbox.name.clone(),
+            outcome: FolderSyncOutcome::Synced,
+            duration_ms: ms_of(took),
+            select_ms: ms_of(timings.select),
+            search_ms: ms_of(timings.search),
+            fetch_ms: ms_of(timings.fetch),
+            details_ms: ms_of(timings.details),
+            messages_added: changes.messages_added,
+            flag_changes: changes.flag_changes,
+            messages_removed: changes.messages_removed,
+            unreadable: changes.unreadable,
+            error: None,
+        },
+        Err(error) => FolderSyncReport {
+            mailbox_id: mailbox.id,
+            name: mailbox.name.clone(),
+            outcome: FolderSyncOutcome::Failed,
+            duration_ms: ms_of(took),
+            select_ms: ms_of(timings.select),
+            search_ms: ms_of(timings.search),
+            fetch_ms: ms_of(timings.fetch),
+            details_ms: ms_of(timings.details),
+            messages_added: 0,
+            flag_changes: 0,
+            messages_removed: 0,
+            unreadable: 0,
+            error: Some(error.to_string()),
+        },
+    };
+    match &outcome {
+        Ok(_) => tracing::info!(
+            mailbox = mailbox.id,
+            name = %mailbox.name,
+            took_ms = report.duration_ms,
+            select_ms = report.select_ms,
+            search_ms = report.search_ms,
+            fetch_ms = report.fetch_ms,
+            details_ms = report.details_ms,
+            added = report.messages_added,
+            flags = report.flag_changes,
+            removed = report.messages_removed,
+            "folder synced"
+        ),
+        Err(error) => tracing::warn!(
+            mailbox = mailbox.id,
+            name = %mailbox.name,
+            took_ms = report.duration_ms,
+            select_ms = report.select_ms,
+            search_ms = report.search_ms,
+            fetch_ms = report.fetch_ms,
+            %error,
+            "folder sync failed"
+        ),
+    }
+    state.sync.note_folder(&mailbox.account_id, report);
+    outcome
+}
+
+async fn sync_mailbox_inner(
+    state: &State,
+    session: &mut Session,
+    mailbox: &Mailbox,
+    timings: &mut Timings,
 ) -> Result<Changes, SyncError> {
     let mailbox_id = mailbox.id;
     let (known_uids, moving_out) = state
@@ -410,7 +549,7 @@ pub(crate) async fn sync_mailbox(
         modseq: stored.highest_modseq.unwrap_or(0),
         known: stored.known,
     };
-    let resynced = session.select_since(&mailbox.remote_name, &since).await?;
+    let resynced = timed(&mut timings.select, session.select_since(&mailbox.remote_name, &since)).await?;
     let selected = resynced.selected.clone();
     let mut plan = plan(
         &stored,
@@ -447,9 +586,11 @@ pub(crate) async fn sync_mailbox(
             let mut from = start;
             while from <= selected.exists {
                 let to = from.saturating_add(499).min(selected.exists);
-                let fetched = session
-                    .fetch_headers(MessageSet::Sequence(format!("{from}:{to}")))
-                    .await?;
+                let fetched = timed(
+                    &mut timings.fetch,
+                    session.fetch_headers(MessageSet::Sequence(format!("{from}:{to}"))),
+                )
+                .await?;
                 changes.unreadable += fetched.skipped;
                 new_unreadable += fetched.skipped;
                 new.extend(fetched.items.into_iter().filter(|m| m.uid >= plan.new_from));
@@ -461,7 +602,7 @@ pub(crate) async fn sync_mailbox(
             }
         }
         Some(set) => {
-            let fetched = session.fetch_headers(set).await?;
+            let fetched = timed(&mut timings.fetch, session.fetch_headers(set)).await?;
             changes.unreadable += fetched.skipped;
             new_unreadable += fetched.skipped;
             new = fetched
@@ -483,9 +624,11 @@ pub(crate) async fn sync_mailbox(
     let missing = selected.exists.saturating_sub(expected);
     if missing > 0 && plan.new_from > 1 && selected.exists > 0 {
         let start = selected.exists.saturating_sub(missing.min(64) + 1) + 1;
-        let fetched = session
-            .fetch_headers(MessageSet::Sequence(format!("{start}:*")))
-            .await?;
+        let fetched = timed(
+            &mut timings.fetch,
+            session.fetch_headers(MessageSet::Sequence(format!("{start}:*"))),
+        )
+        .await?;
         changes.unreadable += fetched.skipped;
         new_unreadable += fetched.skipped;
         let known: std::collections::HashSet<u32> = known_uids.iter().copied().collect();
@@ -502,15 +645,22 @@ pub(crate) async fn sync_mailbox(
 
     if let Some(check) = &plan.flags {
         let fetched = match check {
-            FlagCheck::ChangedSince(modseq) => session.fetch_flags("1:*", Some(*modseq)).await?,
-            FlagCheck::Range(low, high) => session.fetch_flags(&format!("{low}:{high}"), None).await?,
+            FlagCheck::ChangedSince(modseq) => {
+                timed(&mut timings.fetch, session.fetch_flags("1:*", Some(*modseq))).await?
+            }
+            FlagCheck::Range(low, high) => {
+                timed(&mut timings.fetch, session.fetch_flags(&format!("{low}:{high}"), None)).await?
+            }
         };
         changes.unreadable += fetched.skipped;
         flag_updates = fetched.items;
     }
 
     if plan.check_deletions {
-        let present: BTreeSet<u32> = session.uid_search_all().await?.into_iter().collect();
+        let present: BTreeSet<u32> = timed(&mut timings.search, session.uid_search_all())
+            .await?
+            .into_iter()
+            .collect();
         // Self-heal any newer UIDs on the server that were missed by an earlier
         // sync (for example, skipped unreadable responses before a parser fix).
         if let Some(&known_max) = known_uids.last() {
@@ -633,7 +783,9 @@ pub(crate) async fn sync_mailbox(
     for account in junked {
         state.queue.wake_account(&account);
     }
+    let details_at = Instant::now();
     let _ = crate::details::fill(state, session, mailbox_id, &detail_uids).await;
+    timings.details += details_at.elapsed();
     changes.messages_added = added;
     changes.flag_changes = flagged;
     changes.messages_removed = removed;
@@ -800,5 +952,65 @@ mod tests {
         // Stopping (an IDLE refresh, the account removed) is no failure.
         tracker.set_push("a", false);
         assert!(tracker.get("a").push_error.is_none());
+    }
+
+    fn folder_report(mailbox_id: i64, name: &str, took_ms: u64) -> FolderSyncReport {
+        FolderSyncReport {
+            mailbox_id,
+            name: name.into(),
+            outcome: FolderSyncOutcome::Synced,
+            duration_ms: took_ms,
+            select_ms: 1,
+            search_ms: took_ms / 2,
+            fetch_ms: 2,
+            details_ms: 0,
+            messages_added: 0,
+            flag_changes: 0,
+            messages_removed: 0,
+            unreadable: 0,
+            error: None,
+        }
+    }
+
+    #[test]
+    fn a_folder_keeps_what_its_last_sync_cost() {
+        let tracker = Tracker::new(Arc::new(Feed::new(0)));
+        tracker.note_folder("a", folder_report(1, "INBOX", 20));
+        tracker.note_folder("a", folder_report(2, "Sent", 8));
+        tracker.note_folder("a", folder_report(3, "[Gmail]/All Mail", 500));
+        // Synced again, in place: the entry is replaced, the order stays.
+        tracker.note_folder("a", folder_report(2, "Sent", 9));
+        let status = tracker.status("a");
+        assert_eq!(
+            status
+                .folders
+                .iter()
+                .map(|f| (f.mailbox_id, f.duration_ms))
+                .collect::<Vec<_>>(),
+            [(1, 20), (2, 9), (3, 500)]
+        );
+        // A folder of another account does not bleed in.
+        tracker.note_folder("b", folder_report(4, "INBOX", 3));
+        assert_eq!(tracker.status("a").folders.len(), 3);
+        assert_eq!(tracker.status("b").folders.len(), 1);
+        // The account is gone, so are its reports.
+        tracker.forget("a");
+        assert!(tracker.status("a").folders.is_empty());
+    }
+
+    #[test]
+    fn a_finished_sync_keeps_its_overall_taking() {
+        let tracker = Tracker::new(Arc::new(Feed::new(0)));
+        tracker.finish("a", &Ok(Summary::default()), Duration::from_millis(250));
+        let status = tracker.status("a");
+        assert_eq!(status.last_duration_ms, Some(250));
+        assert!(!status.sync.running);
+        assert!(status.sync.last_success_at.is_some());
+        tracker.finish("a", &Err(SyncError::NoPassword), Duration::from_millis(5));
+        let status = tracker.status("a");
+        assert_eq!(status.last_duration_ms, Some(5));
+        assert!(status.sync.last_error.as_deref().unwrap().contains("password"));
+        // An account never synced says so.
+        assert_eq!(tracker.status("b").last_duration_ms, None);
     }
 }
