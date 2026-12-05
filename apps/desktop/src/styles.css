@@ -2525,7 +2525,8 @@ button.list-title:hover {
   min-height: 56px;
 }
 
-.preview-2 .rows.tall .row .preview {
+/* With two preview lines the text itself wraps and clamps; the labels stay beside it. */
+.preview-2 .rows.tall .row .preview .preview-text {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -2730,7 +2731,7 @@ button.list-title:hover {
   font-size: 14px;
 }
 
-/* Gmail labels: quiet chips before a row's subject, and under the reader's. */
+/* Gmail labels: quiet chips after a row's subject or preview, and under the reader's. */
 .label-chip {
   display: inline-flex;
   align-items: center;
@@ -2743,6 +2744,40 @@ button.list-title:hover {
   font-size: 11.5px;
   font-weight: 600;
   vertical-align: 1px;
+  /* A long nested name gives way before the text it follows. */
+  max-width: 16ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* In a row the chips trail text, so the first one steps away from it. */
+.row .subject .label-chip,
+.row .preview .label-chip {
+  margin-left: 6px;
+}
+
+.row .subject .label-chip + .label-chip,
+.row .preview .label-chip + .label-chip {
+  margin-left: 0;
+}
+
+/* On the preview line the text yields first, while the labels stay visible. */
+.row .preview {
+  display: flex;
+  align-items: center;
+}
+
+.row .preview .preview-text {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row .preview .label-chip {
+  flex: none;
 }
 
 .reader-labels {

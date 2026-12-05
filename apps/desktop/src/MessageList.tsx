@@ -474,6 +474,11 @@ export function MessageList({
     const isPicked = picked.has(item.id);
     const actions = actionsFor([item]);
     const snoozedUntil = item.snoozed_until !== null && item.snoozed_until < SOMEDAY ? item.snoozed_until : null;
+    const labels = labelsOf?.(item) ?? [];
+    const rowLabels = labels.slice(0, 3);
+    const moreLabels = labels.length - rowLabels.length;
+    // The labels trail the subject when there's no preview line to trail.
+    const labelsInSubject = mode !== "split" || prefs.previewLines === 0;
     const button = (action: Action, size: number, className: string) => (
       <button
         key={action.id}
@@ -542,12 +547,18 @@ export function MessageList({
                 <Icon name="bellOff" size={13} />
               </span>
             )}
-            {labelsOf?.(item).map((label) => (
-              <span key={label.id} className="label-chip">
-                {label.name}
-              </span>
-            ))}
             {item.subject || t("(no subject)")}
+            {labelsInSubject &&
+              rowLabels.map((label) => (
+                <span key={label.id} className="label-chip" title={label.name}>
+                  {label.name}
+                </span>
+              ))}
+            {labelsInSubject && moreLabels > 0 && (
+              <span className="label-chip more" title={labels.map((label) => label.name).join(", ")}>
+                +{moreLabels}
+              </span>
+            )}
           </span>
           <span className="marks">
             {item.thread_size !== undefined && item.thread_size > 1 && (
@@ -575,7 +586,22 @@ export function MessageList({
           ) : (
             <span className="date">{listDate(item.received_at)}</span>
           )}
-          {mode === "split" && item.preview && !screen && <span className="preview">{item.preview}</span>}
+          {mode === "split" && !screen && (item.preview || labels.length > 0) && (
+            // The row's Gmail labels trail its preview: the text gives way, they stay.
+            <span className="preview">
+              {item.preview && <span className="preview-text">{item.preview}</span>}
+              {rowLabels.map((label) => (
+                <span key={label.id} className="label-chip" title={label.name}>
+                  {label.name}
+                </span>
+              ))}
+              {moreLabels > 0 && (
+                <span className="label-chip more" title={labels.map((label) => label.name).join(", ")}>
+                  +{moreLabels}
+                </span>
+              )}
+            </span>
+          )}
         </button>
         {screen && screener && (
           // A new sender: let them in (People), or block them (their mail goes to Junk).
