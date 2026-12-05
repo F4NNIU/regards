@@ -227,6 +227,14 @@ where
                 }
             }
             Some("LIST") => format!("{}{tag} OK List completed\r\n", script.list),
+            // Every mailbox holds nothing and has never held anything else:
+            // exactly what a sync of it stores.
+            Some("STATUS") => {
+                format!(
+                    "* STATUS INBOX (UIDVALIDITY 1 MESSAGES 0 UIDNEXT 1)\r\n\
+                     {tag} OK Status completed\r\n"
+                )
+            }
             // Every mailbox is empty: enough for a sync to run its course.
             Some("SELECT" | "EXAMINE") => format!(
                 "* 0 EXISTS\r\n* OK [UIDVALIDITY 1] UIDs valid\r\n* OK [UIDNEXT 1] Predicted next UID\r\n\

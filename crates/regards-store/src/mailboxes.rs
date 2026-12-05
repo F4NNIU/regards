@@ -37,6 +37,10 @@ pub struct Mailbox {
     /// UID of the folder listed. A folder whose counters say it is quiet is
     /// not searched again until a full check is due.
     pub last_full_check_at: Option<i64>,
+    /// How many messages the folder held at its last sync (its `EXISTS`).
+    /// The folders' sweep compares this with what STATUS says now, so a
+    /// folder that answers just as before is not opened at all.
+    pub last_seen_exists: Option<i64>,
 }
 
 /// What a reconciliation changed.
@@ -48,7 +52,7 @@ pub struct Reconciled {
 }
 
 const COLUMNS: &str = "id, account_id, remote_name, name, delimiter, role, selectable, attributes, \
-    uid_validity, uid_next, highest_modseq, synced_at, last_full_check_at";
+    uid_validity, uid_next, highest_modseq, synced_at, last_full_check_at, last_seen_exists";
 
 /// Make the stored mailboxes of `account_id` match `listed`: add new ones,
 /// update changed ones and remove those the server no longer lists. Sync
@@ -156,19 +160,22 @@ pub struct SyncPoint {
     /// Unix time in milliseconds of the last full check for deletions, or
     /// what it was before when this sync checked nothing.
     pub last_full_check_at: Option<i64>,
+    /// How many messages the folder held when this sync opened it.
+    pub last_seen_exists: u32,
 }
 
 pub fn set_sync_point(tx: &Transaction<'_>, id: i64, point: SyncPoint) -> Result<(), StoreError> {
     tx.execute(
         "UPDATE mailboxes SET uid_validity = ?2, uid_next = ?3, highest_modseq = ?4, synced_at = ?5, \
-         last_full_check_at = ?6 WHERE id = ?1",
+         last_full_check_at = ?6, last_seen_exists = ?7 WHERE id = ?1",
         params![
             id,
             point.uid_validity,
             point.uid_next,
             point.highest_modseq.map(|m| m as i64),
             point.synced_at,
-            point.last_full_check_at
+            point.last_full_check_at,
+            i64::from(point.last_seen_exists)
         ],
     )?;
     Ok(())
@@ -213,6 +220,7 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<Result<Mailbox, StoreError>> {
             highest_modseq: row.get(10)?,
             synced_at: row.get(11)?,
             last_full_check_at: row.get(12)?,
+            last_seen_exists: row.get(13)?,
         })
     })();
     Ok(mailbox)

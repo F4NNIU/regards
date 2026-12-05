@@ -14,6 +14,7 @@ use imap_types::mailbox::Mailbox;
 use imap_types::response::{Code, Data, StatusKind};
 use imap_types::search::SearchKey;
 use imap_types::sequence::{SeqOrUid, Sequence, SequenceSet};
+use imap_types::status::{StatusDataItem, StatusDataItemName};
 use std::num::{NonZeroU32, NonZeroU64};
 
 /// The headers Regards keeps for lists and threading, and those the Smart
@@ -131,6 +132,17 @@ pub struct Since {
     pub modseq: u64,
     /// The lowest and highest UID the client holds, so the server can limit its answer.
     pub known: Option<(u32, u32)>,
+}
+
+/// What STATUS said about a mailbox, without opening it. What the server does
+/// not say is `None` (HIGHESTMODSEQ without CONDSTORE, say).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Statused {
+    pub uid_validity: Option<u32>,
+    /// How many messages the mailbox holds (`EXISTS` in SELECT).
+    pub messages: Option<u32>,
+    pub uid_next: Option<u32>,
+    pub highest_modseq: Option<u64>,
 }
 
 /// What a QRESYNC SELECT reported.
@@ -332,6 +344,42 @@ impl Session {
             .run(CommandBody::search(None, Vec1::from(SearchKey::All), true))
             .await?;
         found_uids(&reply)
+    }
+
+    /// Ask the server about a mailbox without opening it: how many messages
+    /// it holds, and its UIDVALIDITY, UIDNEXT and — with CONDSTORE — its
+    /// highest modseq. These counters say whether the folder changed since
+    /// the sync that stored them, so a folder that answers just as before
+    /// need not be opened at all.
+    pub async fn status(&mut self, remote_name: &[u8]) -> Result<Statused, ImapError> {
+        let item_names = vec![
+            StatusDataItemName::UidValidity,
+            StatusDataItemName::Messages,
+            StatusDataItemName::UidNext,
+            StatusDataItemName::HighestModSeq,
+        ];
+        let reply = self
+            .conn
+            .run(CommandBody::Status {
+                mailbox: mailbox(remote_name)?,
+                item_names: item_names.into(),
+            })
+            .await?;
+        ok(&reply, "STATUS")?;
+        let mut statused = Statused::default();
+        for data in &reply.data {
+            let Data::Status { items, .. } = data else { continue };
+            for item in items.iter() {
+                match item {
+                    StatusDataItem::UidValidity(validity) => statused.uid_validity = Some(validity.get()),
+                    StatusDataItem::Messages(messages) => statused.messages = Some(*messages),
+                    StatusDataItem::UidNext(next) => statused.uid_next = Some(next.get()),
+                    StatusDataItem::HighestModSeq(modseq) => statused.highest_modseq = Some(*modseq),
+                    _ => {}
+                }
+            }
+        }
+        Ok(statused)
     }
 
     /// The UIDs in the selected mailbox that meet every term (all of them

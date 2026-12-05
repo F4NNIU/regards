@@ -9,7 +9,7 @@ use fake_imap::{PASSWORD, fake_server, pki};
 use regards_core::mailbox::Role;
 use regards_core::paths::DataDirs;
 use regards_core::secret::Secret;
-use regards_daemon::Daemon;
+use regards_daemon::{Daemon, SyncLimits};
 use regards_imap::TlsOptions;
 use regards_ipc::protocol::{
     AccountAddParams, AccountCheckFailure, AccountLoginParams, AccountRef, AccountRemoveParams, AccountSummary,
@@ -37,6 +37,10 @@ impl Drop for Running {
 }
 
 async fn start(tls: TlsOptions) -> Running {
+    start_with(tls, SyncLimits::default()).await
+}
+
+async fn start_with(tls: TlsOptions, limits: SyncLimits) -> Running {
     let temp = tempfile::tempdir().unwrap();
     let token = UiToken::generate().unwrap();
     let vault = Vault::in_memory();
@@ -45,7 +49,8 @@ async fn start(tls: TlsOptions) -> Running {
         .unwrap()
         .with_ui_token(token.clone())
         .with_vault(vault.clone())
-        .with_tls(tls);
+        .with_tls(tls)
+        .with_sync_limits(limits);
     let endpoint = daemon.endpoint().clone();
     let handle = tokio::spawn(daemon.serve(std::future::pending()));
     Running {
@@ -670,6 +675,59 @@ async fn a_synced_account_syncs_quietly_while_nothing_changed() {
         assert_eq!(folder.search_ms, 0, "{} was not searched for deletions", folder.name);
         assert_eq!(folder.fetch_ms, 0, "{} was not fetched from", folder.name);
     }
+}
+
+#[tokio::test]
+async fn the_folders_sweep_asks_status_and_leaves_unchanged_folders_alone() {
+    let pki = pki(&["localhost"]);
+    let (port, _) = fake_server(&pki, "* OK ready\r\n", PASSWORD).await;
+    let running = start_with(
+        TlsOptions::platform()
+            .with_extra_roots_pem(pki.ca_pem.as_bytes())
+            .unwrap(),
+        SyncLimits {
+            folders_every: std::time::Duration::from_secs(1),
+            ..SyncLimits::default()
+        },
+    )
+    .await;
+    let mut desktop = running.desktop().await;
+    let added: AccountSummary = desktop
+        .call(methods::ACCOUNT_ADD, params("ada@example.test", port, PASSWORD))
+        .await
+        .unwrap();
+    let first = synced_mailboxes(&mut desktop, &added.id).await;
+    assert_eq!(first.sync.last_error, None);
+
+    // The folders' sweep now runs every second. The server answers STATUS
+    // with exactly what each folder's last sync saw, so the folders are not
+    // opened: their reports stay the first sync's, while the inbox — which
+    // the push connection syncs again every sweep — says quiet.
+    tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
+
+    let status: SyncStatusResult = desktop
+        .call(
+            methods::SYNC_STATUS,
+            AccountRef {
+                account_id: added.id.clone(),
+            },
+        )
+        .await
+        .unwrap();
+    let outcomes: Vec<(&str, FolderSyncOutcome)> =
+        status.folders.iter().map(|f| (f.name.as_str(), f.outcome)).collect();
+    assert_eq!(
+        outcomes,
+        [
+            ("INBOX", FolderSyncOutcome::Quiet),
+            ("Drafts", FolderSyncOutcome::Synced),
+            ("Sent", FolderSyncOutcome::Synced),
+            ("Spam", FolderSyncOutcome::Synced),
+            ("Trash", FolderSyncOutcome::Synced),
+            ("Projects/Résumé", FolderSyncOutcome::Synced),
+        ],
+        "the unchanged folders were not opened again; the inbox was"
+    );
 }
 
 #[tokio::test]

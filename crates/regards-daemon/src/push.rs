@@ -19,6 +19,10 @@ use tokio::task::JoinHandle;
 const IDLE_REFRESH: Duration = Duration::from_secs(25 * 60);
 /// How often to sync when the server has no IDLE.
 const POLL_INTERVAL: Duration = Duration::from_secs(5 * 60);
+/// Every folder is opened for real this often, even when STATUS says nothing
+/// changed: a server whose STATUS does not say the highest modseq (no
+/// CONDSTORE to ask) hides flag changes from the cheap sweep otherwise.
+pub(crate) const FULL_SWEEP_EVERY: Duration = Duration::from_secs(30 * 60);
 /// Reconnect delays: 1 s, doubling, at most this.
 const MAX_BACKOFF: Duration = Duration::from_secs(5 * 60);
 /// Failed connections in a row before the person is told (about 7 s of trying).
@@ -184,6 +188,7 @@ async fn idle_loop(
 ) -> Result<(), SyncError> {
     let every = state.limits.folders_every;
     let mut folders_due = Instant::now() + every;
+    let mut full_due = Instant::now() + FULL_SWEEP_EVERY;
     loop {
         let stop = {
             let mut stopped = stopped.clone();
@@ -209,7 +214,16 @@ async fn idle_loop(
         if state.sync.get(account_id).running {
             continue;
         }
-        let changes = sync::sync_other_folders(state, session, account_id, Some(inbox_id)).await?;
+        // Mostly the folders are asked how many messages they hold, and only
+        // those whose answer differs from the last sync are opened; now and
+        // then every folder is opened for real, for the servers whose STATUS
+        // cannot say about flags.
+        let changes = if Instant::now() >= full_due {
+            full_due = Instant::now() + FULL_SWEEP_EVERY;
+            sync::sync_other_folders(state, session, account_id, Some(inbox_id)).await?
+        } else {
+            sync::sync_changed_folders(state, session, account_id, Some(inbox_id)).await?
+        };
         tracing::debug!(account = %account_id, ?changes, "other folders synced");
         // IDLE waits on the selected folder: the inbox again, caught up.
         sync::sync_mailbox(state, session, &inbox(state, inbox_id).await?).await?;

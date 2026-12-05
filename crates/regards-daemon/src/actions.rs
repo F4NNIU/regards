@@ -1267,6 +1267,7 @@ mod tests {
             highest_modseq: None,
             synced_at: None,
             last_full_check_at: None,
+            last_seen_exists: None,
         }
     }
 
@@ -1344,6 +1345,7 @@ mod tests {
                             highest_modseq: None,
                             synced_at: 0,
                             last_full_check_at: None,
+                            last_seen_exists: 0,
                         },
                     )?;
                 }

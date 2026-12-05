@@ -13,7 +13,7 @@ use crate::State;
 use crate::feed::Feed;
 use regards_core::headers;
 use regards_core::mailbox::{Candidate, Role, assign_roles};
-use regards_imap::{Auth, FlagUpdate, Flags, ImapError, ImapServer, MessageSet, Selected, Session, Since};
+use regards_imap::{Auth, FlagUpdate, Flags, ImapError, ImapServer, MessageSet, Selected, Session, Since, Statused};
 use regards_ipc::protocol::SyncState;
 use regards_ipc::protocol::{FolderSyncOutcome, FolderSyncReport, SyncStatusResult};
 use regards_store::StoreError;
@@ -303,6 +303,71 @@ pub(crate) async fn sync_other_folders(
         summary.flag_changes += changes.flag_changes;
         summary.messages_removed += changes.messages_removed;
         summary.unreadable += changes.unreadable;
+    }
+    Ok(summary)
+}
+
+/// Whether a folder no longer matches what the last sync saw: another
+/// UIDVALIDITY, another count of messages, another UIDNEXT, another highest
+/// modseq. What the server does not say (HIGHESTMODSEQ without CONDSTORE, say)
+/// is not held against it; what was never stored here (the count is older than
+/// some syncs, or the folder was never synced) counts as changed.
+fn status_differs(mailbox: &Mailbox, status: &Statused) -> bool {
+    let mut same = status
+        .uid_validity
+        .is_some_and(|validity| Some(i64::from(validity)) == mailbox.uid_validity)
+        && status
+            .messages
+            .is_some_and(|messages| Some(i64::from(messages)) == mailbox.last_seen_exists)
+        && status
+            .uid_next
+            .is_some_and(|next| Some(i64::from(next)) == mailbox.uid_next);
+    if same && let Some(modseq) = status.highest_modseq {
+        same = mailbox.highest_modseq == Some(i64::try_from(modseq).unwrap_or(i64::MAX));
+    }
+    !same
+}
+
+/// The folder list and every folder but `except` (the inbox push waits on) —
+/// but only the folders that changed: each is asked with STATUS how many
+/// messages it holds, and one that answers exactly what the last sync saw,
+/// with the same UIDVALIDITY, UIDNEXT and highest modseq, is not opened at
+/// all. What lands in a skipped folder while it goes unseen is caught by its
+/// counters the next time, and the folders are all opened for real now and
+/// then ([`crate::push::FULL_SWEEP_EVERY`]), so a server that says nothing
+/// useful to STATUS hides nothing forever.
+pub(crate) async fn sync_changed_folders(
+    state: &State,
+    session: &mut Session,
+    account_id: &str,
+    except: Option<i64>,
+) -> Result<Summary, SyncError> {
+    let mut summary = Summary {
+        mailboxes: sync_mailbox_list(state, session, account_id).await?,
+        ..Summary::default()
+    };
+    let id = account_id.to_owned();
+    let mailboxes = state.store.read(move |conn| mailboxes::list(conn, &id)).await?;
+    let mut unchanged = 0usize;
+    for mailbox in mailboxes.iter().filter(|m| m.selectable && Some(m.id) != except) {
+        let status = session.status(&mailbox.remote_name).await?;
+        if !status_differs(mailbox, &status) {
+            unchanged += 1;
+            continue;
+        }
+        let changes = sync_mailbox(state, session, mailbox).await?;
+        summary.messages_added += changes.messages_added;
+        summary.flag_changes += changes.flag_changes;
+        summary.messages_removed += changes.messages_removed;
+        summary.unreadable += changes.unreadable;
+    }
+    if unchanged > 0 {
+        tracing::debug!(
+            account = %account_id,
+            unchanged,
+            folders = mailboxes.len(),
+            "folders left alone, their status unchanged"
+        );
     }
     Ok(summary)
 }
@@ -763,6 +828,7 @@ async fn sync_mailbox_inner(
         } else {
             mailbox.last_full_check_at
         },
+        last_seen_exists: selected.exists,
     };
 
     let records: Vec<NewMessage> = new
@@ -1042,6 +1108,89 @@ mod tests {
         assert!(full_check_due(Some(now - FULL_CHECK_EVERY_MS), now));
         // A check stamped in the future (a clock set back) is waited out.
         assert!(!full_check_due(Some(now + 1), now));
+    }
+
+    fn synced_folder(
+        exists: Option<i64>,
+        uid_next: Option<i64>,
+        modseq: Option<i64>,
+        validity: Option<i64>,
+    ) -> Mailbox {
+        Mailbox {
+            id: 1,
+            account_id: "a".into(),
+            remote_name: b"INBOX".to_vec(),
+            name: "INBOX".into(),
+            delimiter: None,
+            role: None,
+            selectable: true,
+            attributes: Vec::new(),
+            uid_validity: validity,
+            uid_next,
+            highest_modseq: modseq,
+            synced_at: None,
+            last_full_check_at: None,
+            last_seen_exists: exists,
+        }
+    }
+
+    #[test]
+    fn a_folder_whose_status_says_what_the_last_sync_saw_is_unchanged() {
+        let folder = synced_folder(Some(100), Some(101), Some(50), Some(7));
+        // Exactly what the last sync saw: unchanged, not opened again.
+        let same = Statused {
+            uid_validity: Some(7),
+            messages: Some(100),
+            uid_next: Some(101),
+            highest_modseq: Some(50),
+        };
+        assert!(!status_differs(&folder, &same));
+        // The server does not say its modseq in STATUS (no CONDSTORE to ask):
+        // not held against it.
+        let without_modseq = Statused {
+            uid_validity: Some(7),
+            messages: Some(100),
+            uid_next: Some(101),
+            highest_modseq: None,
+        };
+        assert!(!status_differs(&folder, &without_modseq));
+        // A message more or fewer, another UIDVALIDITY, a modseq that moved
+        // (flags changed): changed, and opened.
+        let arrived = Statused {
+            uid_validity: Some(7),
+            messages: Some(101),
+            uid_next: Some(102),
+            highest_modseq: Some(50),
+        };
+        assert!(status_differs(&folder, &arrived));
+        let gone = Statused {
+            uid_validity: Some(7),
+            messages: Some(99),
+            uid_next: Some(101),
+            highest_modseq: Some(50),
+        };
+        assert!(status_differs(&folder, &gone));
+        let rebuilt = Statused {
+            uid_validity: Some(8),
+            messages: Some(100),
+            uid_next: Some(101),
+            highest_modseq: Some(50),
+        };
+        assert!(status_differs(&folder, &rebuilt));
+        let flagged = Statused {
+            uid_validity: Some(7),
+            messages: Some(100),
+            uid_next: Some(101),
+            highest_modseq: Some(51),
+        };
+        assert!(status_differs(&folder, &flagged));
+        // A server that does not say its count at all is not believed.
+        let says_nothing = Statused::default();
+        assert!(status_differs(&folder, &says_nothing));
+        // A count never stored (the folder last synced before the column was):
+        // opened once, to store it.
+        let before_the_column = synced_folder(None, Some(101), Some(50), Some(7));
+        assert!(status_differs(&before_the_column, &same));
     }
 
     #[test]
