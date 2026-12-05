@@ -577,8 +577,13 @@ async fn sync_status_says_what_each_folder_cost() {
     let names: Vec<&str> = status.folders.iter().map(|f| f.name.as_str()).collect();
     assert_eq!(names, ["INBOX", "Drafts", "Sent", "Spam", "Trash", "Projects/Résumé"]);
     for folder in &status.folders {
-        assert_eq!(folder.outcome, FolderSyncOutcome::Synced, "{}", folder.name);
+        // The inbox may have been re-checked quietly by the push connection
+        // since; every folder was fully synced, or quietly re-checked.
         assert_eq!(folder.error, None, "{}", folder.name);
+        match folder.name.as_str() {
+            "INBOX" => assert_ne!(folder.outcome, FolderSyncOutcome::Failed, "{}", folder.name),
+            _ => assert_eq!(folder.outcome, FolderSyncOutcome::Synced, "{}", folder.name),
+        }
         // The whole folder takes at least the parts it is made of.
         assert!(
             folder.duration_ms >= folder.select_ms + folder.search_ms + folder.fetch_ms + folder.details_ms,
@@ -602,6 +607,69 @@ async fn sync_status_says_what_each_folder_cost() {
             .await,
     );
     assert_eq!(code, codes::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_synced_account_syncs_quietly_while_nothing_changed() {
+    let pki = pki(&["localhost"]);
+    let (port, _) = fake_server(&pki, "* OK ready\r\n", PASSWORD).await;
+    let running = start(
+        TlsOptions::platform()
+            .with_extra_roots_pem(pki.ca_pem.as_bytes())
+            .unwrap(),
+    )
+    .await;
+    let mut desktop = running.desktop().await;
+    let added: AccountSummary = desktop
+        .call(methods::ACCOUNT_ADD, params("ada@example.test", port, PASSWORD))
+        .await
+        .unwrap();
+    let first = synced_mailboxes(&mut desktop, &added.id).await;
+    assert_eq!(first.sync.last_error, None);
+
+    // Nothing changed on the server: the next sync checks every folder and
+    // finds it quiet, without fetching or searching.
+    desktop
+        .call::<_, SyncResult>(
+            methods::ACCOUNT_SYNC,
+            AccountRef {
+                account_id: added.id.clone(),
+            },
+        )
+        .await
+        .unwrap();
+    let again = synced_mailboxes(&mut desktop, &added.id).await;
+    assert_eq!(again.sync.last_error, None);
+
+    let status: SyncStatusResult = desktop
+        .call(
+            methods::SYNC_STATUS,
+            AccountRef {
+                account_id: added.id.clone(),
+            },
+        )
+        .await
+        .unwrap();
+    let outcomes: Vec<(&str, FolderSyncOutcome)> =
+        status.folders.iter().map(|f| (f.name.as_str(), f.outcome)).collect();
+    assert_eq!(
+        outcomes,
+        [
+            ("INBOX", FolderSyncOutcome::Quiet),
+            ("Drafts", FolderSyncOutcome::Quiet),
+            ("Sent", FolderSyncOutcome::Quiet),
+            ("Spam", FolderSyncOutcome::Quiet),
+            ("Trash", FolderSyncOutcome::Quiet),
+            ("Projects/Résumé", FolderSyncOutcome::Quiet),
+        ],
+        "every folder was recognized quiet: it was not fetched from or searched"
+    );
+    for folder in &status.folders {
+        assert_eq!(folder.messages_added, 0, "{}", folder.name);
+        // Nothing was read again: no deletion search, no headers, no flags.
+        assert_eq!(folder.search_ms, 0, "{} was not searched for deletions", folder.name);
+        assert_eq!(folder.fetch_ms, 0, "{} was not fetched from", folder.name);
+    }
 }
 
 #[tokio::test]

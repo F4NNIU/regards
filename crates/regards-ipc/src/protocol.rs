@@ -1139,13 +1139,16 @@ pub struct FolderSyncReport {
     pub error: Option<String>,
 }
 
-/// What happened to a folder in a sync. More kinds may come: a later sync
-/// will check a quiet folder without fetching anything.
+/// What happened to a folder in a sync.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FolderSyncOutcome {
+    /// A full sync ran.
     #[default]
     Synced,
+    /// The folder was quiet: nothing came and nothing went, so it was not
+    /// searched for deletions.
+    Quiet,
     Failed,
 }
 

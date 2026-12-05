@@ -351,6 +351,9 @@ pub(crate) struct Stored {
     pub highest_modseq: Option<u64>,
     /// Lowest and highest stored UID.
     pub known: Option<(u32, u32)>,
+    /// How many messages the server should hold: the stored ones, less what
+    /// is moving out of the folder.
+    pub expected: u32,
 }
 
 /// How to bring a mailbox up to date.
@@ -358,6 +361,10 @@ pub(crate) struct Stored {
 pub(crate) struct Plan {
     /// UIDVALIDITY changed: every stored UID is meaningless, start over.
     pub reset: bool,
+    /// Nothing came and nothing went since the last sync: UIDNEXT did not
+    /// move and EXISTS still matches what is stored. A flag change alone
+    /// does not unset this. The deletion search may then be skipped.
+    pub quiet: bool,
     /// Headers to fetch.
     pub new: Option<MessageSet>,
     /// Keep only fetched messages with at least this UID (`n:*` returns the
@@ -380,20 +387,18 @@ pub(crate) fn plan(stored: &Stored, selected: &Selected, condstore: bool, window
     let reset = stored.uid_validity.is_some_and(|v| v != selected.uid_validity);
     let first = reset || stored.uid_validity.is_none() || stored.uid_next.is_none();
     let known = if reset { None } else { stored.known };
+    let next = stored.uid_next.unwrap_or(1);
+    let nothing_new = selected.uid_next.is_some_and(|server_next| server_next <= next);
 
     let (new, new_from) = if selected.exists == 0 {
         (None, 1)
     } else if first {
         let start = selected.exists.saturating_sub(window) + 1;
         (Some(MessageSet::Sequence(format!("{start}:*"))), 1)
+    } else if nothing_new {
+        (None, next)
     } else {
-        let next = stored.uid_next.unwrap_or(1);
-        let nothing_new = selected.uid_next.is_some_and(|server_next| server_next <= next);
-        if nothing_new {
-            (None, next)
-        } else {
-            (Some(MessageSet::Uids(format!("{next}:*"))), next)
-        }
+        (Some(MessageSet::Uids(format!("{next}:*"))), next)
     };
 
     let flags = match (first, known) {
@@ -406,8 +411,16 @@ pub(crate) fn plan(stored: &Stored, selected: &Selected, condstore: bool, window
         },
     };
 
+    // A quiet folder holds exactly what it held: no new UID was appended
+    // (UIDNEXT did not move) and none was expunged (an expunge lowers
+    // EXISTS, which still matches the count kept here). What one message
+    // went and another came cannot hide: the coming one moves UIDNEXT.
+    // An empty folder that stays empty is quiet too.
+    let quiet = !first && nothing_new && selected.exists == stored.expected;
+
     Plan {
         reset,
+        quiet,
         new,
         new_from,
         flags,
@@ -422,6 +435,18 @@ pub(crate) struct Changes {
     pub(crate) flag_changes: usize,
     pub(crate) messages_removed: usize,
     pub(crate) unreadable: usize,
+    /// The folder was quiet, and the deletion search was skipped for it.
+    pub(crate) quiet: bool,
+}
+
+/// A quiet folder is searched for deletions again this often, whatever its
+/// counters say: a server that does not keep its word is not trusted longer.
+const FULL_CHECK_EVERY_MS: i64 = 24 * 60 * 60 * 1000;
+
+/// Whether a full check for deletions is due: none has run yet, or the last
+/// one is `FULL_CHECK_EVERY_MS` old.
+fn full_check_due(last: Option<i64>, now: i64) -> bool {
+    last.is_none_or(|at| now.saturating_sub(at) >= FULL_CHECK_EVERY_MS)
 }
 
 /// How long the commands of one folder's sync took, per kind of work: the
@@ -463,7 +488,11 @@ pub(crate) async fn sync_mailbox(
         Ok(changes) => FolderSyncReport {
             mailbox_id: mailbox.id,
             name: mailbox.name.clone(),
-            outcome: FolderSyncOutcome::Synced,
+            outcome: if changes.quiet {
+                FolderSyncOutcome::Quiet
+            } else {
+                FolderSyncOutcome::Synced
+            },
             duration_ms: ms_of(took),
             select_ms: ms_of(timings.select),
             search_ms: ms_of(timings.search),
@@ -492,6 +521,15 @@ pub(crate) async fn sync_mailbox(
         },
     };
     match &outcome {
+        // A quiet folder syncs again and again (the folders' sweep, the inbox
+        // on every push): what it says is worth little, so it speaks quietly.
+        Ok(changes) if changes.quiet => tracing::debug!(
+            mailbox = mailbox.id,
+            name = %mailbox.name,
+            took_ms = report.duration_ms,
+            select_ms = report.select_ms,
+            "folder quiet, nothing to fetch"
+        ),
         Ok(_) => tracing::info!(
             mailbox = mailbox.id,
             name = %mailbox.name,
@@ -536,11 +574,13 @@ async fn sync_mailbox_inner(
             ))
         })
         .await?;
+    let expected = (known_uids.len() as u32).saturating_sub(moving_out);
     let stored = Stored {
         uid_validity: mailbox.uid_validity.map(|v| v as u32),
         uid_next: mailbox.uid_next.map(|v| v as u32),
         highest_modseq: mailbox.highest_modseq.map(|v| v as u64),
         known: known_uids.first().copied().zip(known_uids.last().copied()),
+        expected,
     };
     // With QRESYNC the SELECT itself says what changed and vanished since the
     // last sync; otherwise (or on a first sync) it is a plain SELECT.
@@ -557,6 +597,11 @@ async fn sync_mailbox_inner(
         session.has_capability("CONDSTORE"),
         state.limits.initial_window,
     );
+    // A quiet folder need not be searched for deletions — nothing can have
+    // gone — unless a full check is due again.
+    if plan.quiet && !full_check_due(mailbox.last_full_check_at, now_ms()) {
+        plan.check_deletions = false;
+    }
     let mut changes = Changes {
         unreadable: resynced.skipped,
         ..Changes::default()
@@ -619,9 +664,7 @@ async fn sync_mailbox_inner(
     // silent while the folder holds more than we fetched. When its EXISTS has
     // grown past what we know, fetch its newest messages by sequence, so what
     // is missing lands.
-    let known = known_uids.len() as u32;
-    let expected = known.saturating_sub(moving_out);
-    let missing = selected.exists.saturating_sub(expected);
+    let missing = selected.exists.saturating_sub(stored.expected);
     if missing > 0 && plan.new_from > 1 && selected.exists > 0 {
         let start = selected.exists.saturating_sub(missing.min(64) + 1) + 1;
         let fetched = timed(
@@ -702,6 +745,9 @@ async fn sync_mailbox_inner(
     } else {
         selected.uid_next.or(highest_uid.map(|uid| uid + 1))
     };
+    // A first look at the folder stores what it holds, so nothing kept here
+    // can be missing: it counts as a full check. So does a search that ran.
+    let full_checked = plan.check_deletions || plan.reset || stored.uid_validity.is_none();
     let point = SyncPoint {
         uid_validity: selected.uid_validity,
         uid_next,
@@ -712,6 +758,11 @@ async fn sync_mailbox_inner(
             stored.highest_modseq
         }),
         synced_at: now_ms(),
+        last_full_check_at: if full_checked {
+            Some(now_ms())
+        } else {
+            mailbox.last_full_check_at
+        },
     };
 
     let records: Vec<NewMessage> = new
@@ -789,6 +840,7 @@ async fn sync_mailbox_inner(
     changes.messages_added = added;
     changes.flag_changes = flagged;
     changes.messages_removed = removed;
+    changes.quiet = plan.quiet && !plan.check_deletions;
     if changes.unreadable > 0 {
         tracing::warn!(
             mailbox = mailbox_id,
@@ -875,6 +927,7 @@ mod tests {
         uid_next: None,
         highest_modseq: None,
         known: None,
+        expected: 0,
     };
 
     #[test]
@@ -897,12 +950,14 @@ mod tests {
             uid_next: Some(101),
             highest_modseq: Some(50),
             known: Some((1, 100)),
+            expected: 100,
         };
         let with_condstore = plan(&stored, &selected(7, 105, Some(60), 104), true, 2000);
         assert_eq!(with_condstore.new, Some(MessageSet::Uids("101:*".into())));
         assert_eq!(with_condstore.new_from, 101);
         assert_eq!(with_condstore.flags, Some(FlagCheck::ChangedSince(50)));
         assert!(with_condstore.check_deletions);
+        assert!(!with_condstore.quiet, "four messages came, so the folder is not quiet");
 
         // Without CONDSTORE (Infomaniak before login), flags are re-read for the stored range.
         let without = plan(&stored, &selected(7, 105, None, 104), false, 2000);
@@ -916,6 +971,7 @@ mod tests {
             uid_next: Some(101),
             highest_modseq: Some(50),
             known: Some((1, 100)),
+            expected: 100,
         };
         let plan = plan(&stored, &selected(7, 101, Some(50), 100), true, 2000);
         assert_eq!((plan.new, plan.flags), (None, None));
@@ -923,6 +979,69 @@ mod tests {
             plan.check_deletions,
             "expunges do not always change HIGHESTMODSEQ visibly"
         );
+        assert!(plan.quiet, "nothing came and nothing went: the search may be skipped");
+    }
+
+    #[test]
+    fn a_quiet_folder_is_not_searched_for_deletions_but_flags_still_are() {
+        let stored = Stored {
+            uid_validity: Some(7),
+            uid_next: Some(101),
+            highest_modseq: Some(50),
+            known: Some((1, 100)),
+            expected: 100,
+        };
+        // The counters say the folder is quiet: UIDNEXT did not move, EXISTS
+        // still matches what is stored.
+        let quiet = plan(&stored, &selected(7, 101, Some(50), 100), true, 2000);
+        assert!(quiet.quiet);
+
+        // A flag changed meanwhile (read in webmail): the folder stays quiet —
+        // a flag change neither appends nor expunges — but its flags are fetched.
+        let flagged = plan(&stored, &selected(7, 101, Some(60), 100), true, 2000);
+        assert!(flagged.quiet);
+        assert_eq!(flagged.flags, Some(FlagCheck::ChangedSince(50)));
+        assert!(
+            flagged.check_deletions,
+            "the plan says so; the sync skips it while a check is fresh"
+        );
+
+        // Without CONDSTORE the flags of the stored range are re-read, quietly too.
+        let ranged = plan(&stored, &selected(7, 101, None, 100), false, 2000);
+        assert!(ranged.quiet);
+        assert_eq!(ranged.flags, Some(FlagCheck::Range(1, 100)));
+
+        // A new message moves UIDNEXT: not quiet, a deletion could hide behind it.
+        let with_new = plan(&stored, &selected(7, 102, Some(60), 100), true, 2000);
+        assert!(!with_new.quiet);
+
+        // A message expunged lowers EXISTS below what is stored: not quiet.
+        let with_gone = plan(&stored, &selected(7, 101, Some(50), 99), true, 2000);
+        assert!(!with_gone.quiet);
+
+        // A server that reports no UIDNEXT is not believed quiet.
+        let shy = plan(
+            &stored,
+            &Selected {
+                uid_validity: 7,
+                uid_next: None,
+                highest_modseq: Some(50),
+                exists: 100,
+            },
+            true,
+            2000,
+        );
+        assert!(!shy.quiet);
+    }
+
+    #[test]
+    fn a_full_check_of_a_quiet_folder_is_due_again_after_a_day() {
+        let now = 10 * FULL_CHECK_EVERY_MS;
+        assert!(full_check_due(None, now), "never checked");
+        assert!(!full_check_due(Some(now - FULL_CHECK_EVERY_MS + 1), now));
+        assert!(full_check_due(Some(now - FULL_CHECK_EVERY_MS), now));
+        // A check stamped in the future (a clock set back) is waited out.
+        assert!(!full_check_due(Some(now + 1), now));
     }
 
     #[test]
@@ -932,6 +1051,7 @@ mod tests {
             uid_next: Some(101),
             highest_modseq: Some(50),
             known: Some((1, 100)),
+            expected: 100,
         };
         let plan = plan(&stored, &selected(8, 4, Some(3), 3), true, 2000);
         assert!(plan.reset);
