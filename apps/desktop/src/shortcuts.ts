@@ -208,6 +208,7 @@ export type CommandId =
   | "sendDone"
   | "attach"
   | "template"
+  | "pasteText"
   | "discard"
   | "toFrom"
   | "toSubject"
@@ -269,6 +270,7 @@ export const COMMANDS: Command[] = [
   { id: "sendDone", label: t("Send, and the conversation is Done"), icon: "send", part: "writing", keys: both("Mod+Shift+Enter"), typing: true },
   { id: "attach", label: t("Attach files"), icon: "paperclip", part: "writing", keys: both("Mod+Shift+A"), typing: true },
   { id: "template", label: t("Insert a template"), icon: "text", part: "writing", keys: both("Mod+Shift+T"), typing: true },
+  { id: "pasteText", label: t("Paste as plain text"), icon: "text", part: "writing", keys: both("Mod+Shift+V"), typing: true },
   { id: "discard", label: t("Discard the draft"), icon: "trash", part: "writing", keys: both("Mod+Shift+\\"), typing: true },
   { id: "toFrom", label: t("Go to From"), icon: "user", part: "writing", keys: both("Mod+1"), typing: true },
   { id: "toSubject", label: t("Go to Subject"), icon: "text", part: "writing", keys: both("Mod+2"), typing: true },
@@ -482,6 +484,7 @@ function writing(): Line[] {
     { action: t("Send, and the conversation is Done"), ids: ["sendDone"] },
     { action: t("Attach files, in the composer"), ids: ["attach"] },
     { action: t("Insert a template, in the composer"), ids: ["template"] },
+    { action: t("Paste as plain text, in the composer"), ids: ["pasteText"] },
     { action: t("Discard the draft, in the composer"), ids: ["discard"] },
     { action: t("Go to From, Subject, To, Cc, Bcc, the text"), ids: ["toFrom", "toSubject", "toTo", "toCc", "toBcc", "toText"] },
     { action: t("Zoom in, zoom out, actual size"), ids: ["zoomIn", "zoomOut", "zoomReset"] },

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { zoomStep } from "./prefs";
-import { characterKey, composing, compositionEnd, placeName } from "./shortcuts";
+import { COMMANDS, characterKey, composing, compositionEnd, keyName, placeName, refusedKey } from "./shortcuts";
 
 describe("single-key shortcuts", () => {
   it("are one character, shifted or not", () => {
@@ -55,6 +55,23 @@ describe("keys of an input method", () => {
     expect(composing(press(false, 13))).toBe(true);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(composing(press(false, 13))).toBe(false);
+  });
+});
+
+describe("the plain paste's key", () => {
+  it("is Ctrl/Command, Shift and V", () => {
+    // Named as the app names the platform's key (shortcuts.ts): ⌘ on a Mac.
+    const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+    const event = { key: "V", shiftKey: true, metaKey: mac, ctrlKey: !mac, getModifierState: () => false };
+    expect(keyName(event as unknown as KeyboardEvent)).toBe("Mod+Shift+V");
+  });
+
+  it("is the composer's, and cannot be taken from the text's own keys", () => {
+    expect(COMMANDS.find((command) => command.id === "pasteText")?.keys).toEqual({
+      standard: ["Mod+Shift+V"],
+      classic: ["Mod+Shift+V"],
+    });
+    expect(refusedKey("pasteText", ["Mod+Shift+V"])).toBe(null);
   });
 });
 
