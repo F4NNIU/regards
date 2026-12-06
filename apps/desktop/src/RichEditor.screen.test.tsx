@@ -2,13 +2,19 @@
 // A message quoted under a reply keeps its mark while the editor holds it.
 import type { Editor } from "@tiptap/core";
 import { cleanup, render, waitFor } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { RichEditor } from "./RichEditor";
 import { pastePlainly } from "./paste";
 
-afterEach(cleanup);
+const { invoke } = vi.hoisted(() => ({ invoke: vi.fn(() => Promise.resolve(undefined)) }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
-const editorOf = async (initial: string): Promise<Editor> => {
+afterEach(() => {
+  cleanup();
+  invoke.mockClear();
+});
+
+const editorOf = async (initial: string, disabled = false): Promise<Editor> => {
   let found: Editor | undefined;
   render(
     <RichEditor
@@ -18,7 +24,7 @@ const editorOf = async (initial: string): Promise<Editor> => {
       onEditor={(editor) => {
         found = editor;
       }}
-      disabled={false}
+      disabled={disabled}
       autofocus={false}
     />,
   );
@@ -68,4 +74,31 @@ it("puts a line pasted in the middle of a sentence in that sentence", async () =
   editor.commands.setTextSelection(4);
   pastePlainly(editor, " and more");
   expect(editor.getHTML()).toBe("<p>Fir and morest</p>");
+});
+
+/** A right-click on the text, as the page sees it. */
+const rightClick = (editor: Editor): MouseEvent => {
+  const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+  editor.view.dom.dispatchEvent(event);
+  return event;
+};
+
+it("offers the text's own menu when right-clicked, instead of the page's", async () => {
+  const editor = await editorOf("<p>First</p>");
+  const event = rightClick(editor);
+  expect(event.defaultPrevented).toBe(true);
+  expect(invoke).toHaveBeenCalledWith("editor_menu");
+});
+
+it("takes the focus on a right-click, so the menu's paste lands in the text", async () => {
+  const editor = await editorOf("<p>First</p>");
+  rightClick(editor);
+  expect(document.activeElement).toBe(editor.view.dom);
+});
+
+it("leaves the browser's menu over a text that cannot be written in", async () => {
+  const editor = await editorOf("<p>First</p>", true);
+  const event = rightClick(editor);
+  expect(event.defaultPrevented).toBe(false);
+  expect(invoke).not.toHaveBeenCalled();
 });

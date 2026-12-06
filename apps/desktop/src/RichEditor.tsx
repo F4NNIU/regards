@@ -8,6 +8,7 @@ import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { IMAGE_TYPES } from "./images";
+import { showEditorMenu } from "./editorMenu";
 import { pasteFromClipboard } from "./paste";
 import { commandOf, composing, compositionEnd } from "./shortcuts";
 // ProseMirror's base styles as files: the app's CSP allows no injected <style>.
@@ -204,6 +205,9 @@ export function RichEditor({
   // The editor, for its own keys: they reach it before it is in a variable (see
   // handleKeyDown), and the plain paste needs its commands (paste.ts).
   const self = useRef<Editor | null>(null);
+  // This text's right-click menu is open: its plain paste is meant for it even
+  // if the page says it has no focus, as a page can while a system menu is up.
+  const menuOpen = useRef(false);
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
@@ -231,6 +235,22 @@ export function RichEditor({
     editable: !disabled,
     autofocus: autofocus ? "start" : false,
     editorProps: {
+      handleDOMEvents: {
+        // The text's right-click menu is the system's, from Rust (menu.rs): an
+        // HTML one cannot cut or paste. The text takes the focus first — on
+        // Windows a right-click does not give it — so the system's paste lands
+        // here, and not in the field the cursor was in before.
+        contextmenu: (view, event) => {
+          if (!view.editable) return false;
+          event.preventDefault();
+          view.focus();
+          menuOpen.current = true;
+          void showEditorMenu().then(() => {
+            menuOpen.current = false;
+          });
+          return true;
+        },
+      },
       // Send's keys (Cmd/Ctrl+Enter, with Shift and Done, unless changed) and
       // the plain paste's (Cmd/Ctrl+Shift+V) before the editor's own: a line
       // break would otherwise take Cmd/Ctrl+Enter.
@@ -290,8 +310,9 @@ export function RichEditor({
     void listen("paste-plain", () => {
       // As a menu does for a text view, the one that has the focus: the key is
       // taken whatever field the cursor is in, and the subject is not the text.
+      // Its own right-click menu asks for this text in particular.
       const editor = self.current;
-      if (editor?.view.hasFocus()) void pasteFromClipboard(editor);
+      if (editor && (editor.view.hasFocus() || menuOpen.current)) void pasteFromClipboard(editor);
     })
       .then((unlisten) => {
         stop = unlisten;
