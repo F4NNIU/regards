@@ -2186,6 +2186,7 @@ fn main() {
             links::link_take,
             clipboard::clipboard_text,
             menu::menu_paste_key,
+            menu::editor_menu,
             drops::draft_attach_dropped,
             background_get,
             background_set,
