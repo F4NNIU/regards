@@ -3239,13 +3239,15 @@ button.list-title:hover {
   padding: 4px 12px 40px;
 }
 
-/* Tail room after the conversation: one pane's height of empty space, so the
-   last card (and any drafts) can scroll up to the pane's top instead of
-   stopping with its end at the pane's bottom. 50px is the reader bar. */
+/* Tail room after the conversation: enough empty space that the last card
+   (and any drafts) still scrolls well up the pane, but short enough that the
+   end of the scroll always keeps card content on screen — a whole pane of
+   blank read as a layout bug. At the very bottom about 200px of the last
+   card stays in view (50px reader bar + 40px bottom padding + 200px). */
 .reader-scroll::after {
   content: "";
   display: block;
-  height: calc(100vh - 50px);
+  height: calc(100vh - 290px);
 }
 
 .reader.single .reader-scroll {
