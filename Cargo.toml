@@ -43,13 +43,15 @@ futures-util = { version = "0.3", default-features = false, features = ["sink", 
 getrandom = "0.4"
 # DNS for finding an address's mail servers (MX, SRV); the system's resolvers.
 hickory-resolver = { version = "=0.26.3", default-features = false, features = ["system-config", "tokio"] }
+# Local Chinese word segmentation for the mail search index; no text leaves the device.
+jieba-rs = "0.11"
 keyring-core = "1"
 libc = "0.2"
 mail-builder = { version = "1", default-features = false }
 mail-parser = { version = "0.11", default-features = false, features = ["full_encoding"] }
 # The settings file a mail provider publishes (Thunderbird's autoconfig format).
 quick-xml = "0.42"
-rusqlite = { version = "0.41", features = ["bundled"] }
+rusqlite = { version = "0.41", features = ["bundled", "functions"] }
 # Pinned: 2.7.0 (2026-11-10) is the release for rusqlite 0.41, taken for RUSTSEC-2026-0459.
 rusqlite_migration = "=2.7.0"
 rcgen = "0.14"

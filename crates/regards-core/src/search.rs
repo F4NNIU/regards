@@ -11,8 +11,12 @@
 //!   filter; with a clock ([`parse_at`]), so do "today", "last week" and
 //!   the like, in local days.
 //! - Anything else with a colon is searched as words.
+//! - Chinese text is segmented with a local dictionary before it reaches FTS5.
 //!
 //! What is typed never reaches FTS5's own syntax: every word is quoted.
+
+use jieba_rs::Jieba;
+use std::sync::OnceLock;
 
 /// What a search asks for.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -167,13 +171,15 @@ fn parse_with(input: &str, clock: Option<Clock>) -> Query {
     for (index, token) in tokens.into_iter().enumerate() {
         match token {
             Token::Phrase { text, negated, field } => {
-                let words: Vec<String> = text.split_whitespace().map(str::to_owned).collect();
+                // Keep what was typed for a server search; FTS5 gets segmented words.
+                let raw = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                let words = pieces(&text);
                 if !words.is_empty() {
                     if !cc_left_out(field, negated) {
                         parts.push(term(field, &format!("\"{}\"", escape(&words.join(" "))), negated));
                     }
                     query.terms.push(Term {
-                        text: words.join(" "),
+                        text: raw,
                         field,
                         negated,
                         prefix: false,
@@ -197,7 +203,9 @@ fn parse_with(input: &str, clock: Option<Clock>) -> Query {
                     prefix: typing && !negated,
                 });
                 for piece in pieces(&text).into_iter().filter(|_| !cc_left_out(field, negated)) {
-                    let prefix = if typing && piece.chars().nth(1).is_some() {
+                    // One Latin letter would match nearly everything; one Han
+                    // character is a word in its own right and useful while typing.
+                    let prefix = if typing && (piece.chars().nth(1).is_some() || piece.chars().any(is_han)) {
                         "*"
                     } else {
                         ""
@@ -364,9 +372,55 @@ fn tokens(input: &str) -> Vec<Token> {
     found
 }
 
-/// A word as the index splits it: `ada@example.org` is "ada", "example", "org".
-fn pieces(word: &str) -> Vec<String> {
-    word.split(|c: char| !c.is_alphanumeric())
+/// Whether `c` is a Han ideograph: the runs we segment for Chinese search.
+pub fn is_han(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0x20000..=0x2FA1F
+    )
+}
+
+fn jieba() -> &'static Jieba {
+    static JIEBA: OnceLock<Jieba> = OnceLock::new();
+    // Loaded on first use, so starting the app never waits for the dictionary.
+    JIEBA.get_or_init(Jieba::new)
+}
+
+/// Text as FTS5 should see it: Han runs become space-separated words; everything
+/// else is left alone so addresses, file names and Latin prefixes keep working.
+pub fn segment_for_fts(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + text.len() / 4);
+    let mut chars = text.char_indices().peekable();
+    while let Some((start, c)) = chars.next() {
+        if !is_han(c) {
+            out.push(c);
+            continue;
+        }
+        let mut end = start + c.len_utf8();
+        while let Some(&(next, next_c)) = chars.peek() {
+            if !is_han(next_c) {
+                break;
+            }
+            end = next + next_c.len_utf8();
+            chars.next();
+        }
+        for word in jieba().cut(&text[start..end], true) {
+            if out.chars().next_back().is_some_and(|last| !last.is_whitespace()) {
+                out.push(' ');
+            }
+            out.push_str(word.word);
+        }
+        // Keep a following Latin word or digit from joining the last Han token.
+        out.push(' ');
+    }
+    out
+}
+
+/// A word as the index splits it: `ada@example.org` is "ada", "example", "org",
+/// and `中文分词` is "中文", "分词".
+pub fn pieces(word: &str) -> Vec<String> {
+    segment_for_fts(word)
+        .split(|c: char| !c.is_alphanumeric())
         .filter(|piece| !piece.is_empty())
         .map(str::to_lowercase)
         .collect()
@@ -611,6 +665,17 @@ mod tests {
         );
         assert_eq!(parse("plan -only").excluded, None, "left out of the words");
         assert_eq!(text("   "), None);
+    }
+
+    #[test]
+    fn chinese_words_are_segmented_before_fts5() {
+        assert_eq!(segment_for_fts("中文分词"), "中文 分词 ");
+        assert_eq!(text("中文分词"), Some(r#""中文"* "分词"*"#.into()));
+        assert_eq!(text("中文 分词"), Some(r#""中文" "分词"*"#.into()));
+        assert_eq!(text(r#""中文分词""#), Some(r#""中文 分词""#.into()));
+        assert_eq!(parse(r#""中文分词""#).terms[0].text, "中文分词");
+        assert_eq!(text("中文email"), Some(r#""中文"* "email"*"#.into()));
+        assert_eq!(text("分"), Some(r#""分"*"#.into()), "one Han char is a useful prefix");
     }
 
     #[test]

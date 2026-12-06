@@ -11,6 +11,7 @@ publish.workspace = true
 ammonia.workspace = true
 dirs.workspace = true
 getrandom.workspace = true
+jieba-rs.workspace = true
 mail-builder.workspace = true
 mail-parser.workspace = true
 quick-xml.workspace = true

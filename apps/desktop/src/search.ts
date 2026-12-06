@@ -5,7 +5,8 @@ import type { MessageCursor, MessageSummary } from "./accounts";
  * Search (plan §5.10), Gmail-style:
  *
  * - **Words** match the subject, the people and the text; the last one also
- *   as the start of a word, so results come while typing.
+ *   as the start of a word, so results come while typing. Chinese text is
+ *   split into words locally, so a word inside a sentence is found.
  * - `"a phrase"` matches as written; `-word` leaves out.
  * - `from:` `to:` `subject:` look in one place (`from:"Lena Müller"`);
  *   `cc:` only among those copied.
