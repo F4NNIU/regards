@@ -7,6 +7,7 @@ import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { IMAGE_TYPES } from "./images";
+import { pasteFromClipboard } from "./paste";
 import { commandOf, composing, compositionEnd } from "./shortcuts";
 // ProseMirror's base styles as files: the app's CSP allows no injected <style>.
 import "prosemirror-view/style/prosemirror.css";
@@ -199,6 +200,9 @@ export function RichEditor({
   send.current = onSend;
   const images = useRef(onImages);
   images.current = onImages;
+  // The editor, for its own keys: they reach it before it is in a variable (see
+  // handleKeyDown), and the plain paste needs its commands (paste.ts).
+  const self = useRef<Editor | null>(null);
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
@@ -226,11 +230,17 @@ export function RichEditor({
     editable: !disabled,
     autofocus: autofocus ? "start" : false,
     editorProps: {
-      // Send's keys (Cmd/Ctrl+Enter, with Shift and Done, unless changed) before the
-      // editor's own: a line break would otherwise take Cmd/Ctrl+Enter.
+      // Send's keys (Cmd/Ctrl+Enter, with Shift and Done, unless changed) and
+      // the plain paste's (Cmd/Ctrl+Shift+V) before the editor's own: a line
+      // break would otherwise take Cmd/Ctrl+Enter.
       handleKeyDown: (_view, event) => {
-        const command = commandOf(event, ["send", "sendDone"]);
+        if (composing(event)) return false;
+        const command = commandOf(event, ["pasteText", "send", "sendDone"]);
         if (command === null) return false;
+        if (command === "pasteText") {
+          if (self.current) void pasteFromClipboard(self.current);
+          return true;
+        }
         send.current(command === "sendDone");
         return true;
       },
@@ -245,6 +255,7 @@ export function RichEditor({
     },
     onUpdate: ({ editor }) => onChange(editor.getHTML()),
   });
+  self.current = editor;
   const active = useEditorState({
     editor,
     selector: ({ editor }) => ({

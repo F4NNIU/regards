@@ -15,6 +15,7 @@ mod agent_apps;
 mod applog;
 mod background;
 mod badge;
+mod clipboard;
 mod command_line;
 mod compose_window;
 mod drops;
@@ -2104,6 +2105,9 @@ fn main() {
         ))
         // Used from Rust only, as above.
         .plugin(tauri_plugin_notification::init())
+        // The clipboard's text for the composer's plain-text paste, used from
+        // Rust only as above (see [`clipboard`]).
+        .plugin(tauri_plugin_clipboard_manager::init())
         // Installs a later version when the person asks (updates.rs). Used from
         // Rust only, as above; it asks nothing of the network by itself.
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -2175,6 +2179,7 @@ fn main() {
             app_quit,
             erase_everything,
             links::link_take,
+            clipboard::clipboard_text,
             drops::draft_attach_dropped,
             background_get,
             background_set,

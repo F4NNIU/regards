@@ -4,6 +4,7 @@ import type { Editor } from "@tiptap/core";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 import { RichEditor } from "./RichEditor";
+import { pastePlainly } from "./paste";
 
 afterEach(cleanup);
 
@@ -44,4 +45,27 @@ it("leaves a quote written here without the mark, for it to stay open", async ()
   editor.commands.toggleBlockquote();
   expect(editor.getHTML()).toContain("<blockquote>");
   expect(editor.getHTML()).not.toContain('type="cite"');
+});
+
+it("takes a pasted text as text: its lines kept, its markup not read", async () => {
+  const editor = await editorOf("<p>First</p>");
+  pastePlainly(editor, "Second <b>not bold</b>\nand a line under it\n\nAnother paragraph");
+  const html = editor.getHTML();
+  expect(html).toContain("Second &lt;b&gt;not bold&lt;/b&gt;<br>and a line under it");
+  expect(html).toContain("<p>Another paragraph</p>");
+  expect(html).not.toContain("<strong>");
+  expect(html).not.toContain("<b>");
+});
+
+it("does nothing when the text held no text at all", async () => {
+  const editor = await editorOf("<p>First</p>");
+  pastePlainly(editor, "\n \n");
+  expect(editor.getHTML()).toBe("<p>First</p>");
+});
+
+it("puts a line pasted in the middle of a sentence in that sentence", async () => {
+  const editor = await editorOf("<p>First</p>");
+  editor.commands.setTextSelection(4);
+  pastePlainly(editor, " and more");
+  expect(editor.getHTML()).toBe("<p>Fir and morest</p>");
 });
