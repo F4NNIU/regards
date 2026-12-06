@@ -331,8 +331,11 @@ impl Background {
 /// The window's language, for what the shell writes itself: the tray,
 /// notifications and dialogs.
 #[tauri::command]
-pub(crate) fn set_language(background: State<'_, Background>, language: String) -> Result<(), String> {
-    background.set_language(&language)
+pub(crate) fn set_language(app: AppHandle, background: State<'_, Background>, language: String) -> Result<(), String> {
+    background.set_language(&language)?;
+    // The Edit menu's item is worded by the shell too (menu.rs).
+    crate::menu::retitle(&app);
+    Ok(())
 }
 
 /// The tray icon and its menu; start at login in line with the setting; the

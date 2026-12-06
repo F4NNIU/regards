@@ -1,4 +1,5 @@
 import { type Editor, Extension } from "@tiptap/core";
+import { listen } from "@tauri-apps/api/event";
 import { Icon } from "./icons";
 import Image from "@tiptap/extension-image";
 import { Table, TableCell, TableHeader, TableRow } from "@tiptap/extension-table";
@@ -282,6 +283,22 @@ export function RichEditor({
   useEffect(() => {
     if (editor) onEditor?.(editor);
   }, [editor, onEditor]);
+  // The Edit menu (macOS) takes ⌘⇧V itself for the plain paste: the word comes
+  // from Rust (menu.rs), and the page never sees that key.
+  useEffect(() => {
+    let stop: (() => void) | null = null;
+    void listen("paste-plain", () => {
+      // As a menu does for a text view, the one that has the focus: the key is
+      // taken whatever field the cursor is in, and the subject is not the text.
+      const editor = self.current;
+      if (editor?.view.hasFocus()) void pasteFromClipboard(editor);
+    })
+      .then((unlisten) => {
+        stop = unlisten;
+      })
+      .catch(() => undefined);
+    return () => stop?.();
+  }, []);
 
   if (!editor) return null;
   const chain = () => editor.chain().focus();

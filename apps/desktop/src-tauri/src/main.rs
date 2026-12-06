@@ -22,6 +22,7 @@ mod drops;
 mod lang;
 mod links;
 mod mail_frame;
+mod menu;
 mod notify;
 mod snap;
 mod support;
@@ -2128,6 +2129,8 @@ fn main() {
         .manage(badge::Badge::default())
         .manage(background::Background::load(DataDirs::resolve().ok().as_ref()))
         .register_asynchronous_uri_scheme_protocol(mail_frame::SCHEME, mail_frame::handle)
+        // The app menu's items (the tray's have their own, in background.rs).
+        .on_menu_event(menu::on_event)
         .setup(|app| {
             support::apply(app.handle());
             tauri::async_runtime::spawn(forward_changes(app.handle().clone()));
@@ -2135,6 +2138,8 @@ fn main() {
             tauri::async_runtime::spawn(updates::run(app.handle().clone()));
             tauri::async_runtime::spawn(badge::run(app.handle().clone()));
             background::setup(app)?;
+            // The Edit menu's plain paste, where there is a menu bar (menu.rs).
+            menu::install(app.handle())?;
             // Installers register the scheme; a development build does it itself.
             #[cfg(all(debug_assertions, any(windows, target_os = "linux")))]
             let _ = app.deep_link().register_all();
@@ -2180,6 +2185,7 @@ fn main() {
             erase_everything,
             links::link_take,
             clipboard::clipboard_text,
+            menu::menu_paste_key,
             drops::draft_attach_dropped,
             background_get,
             background_set,

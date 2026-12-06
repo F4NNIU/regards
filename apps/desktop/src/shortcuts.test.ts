@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { zoomStep } from "./prefs";
-import { COMMANDS, characterKey, composing, compositionEnd, keyName, placeName, refusedKey } from "./shortcuts";
+import { COMMANDS, characterKey, composing, compositionEnd, keyName, menuKey, placeName, refusedKey } from "./shortcuts";
 
 describe("single-key shortcuts", () => {
   it("are one character, shifted or not", () => {
@@ -72,6 +72,26 @@ describe("the plain paste's key", () => {
       classic: ["Mod+Shift+V"],
     });
     expect(refusedKey("pasteText", ["Mod+Shift+V"])).toBe(null);
+  });
+});
+
+describe("a key for a system menu", () => {
+  it("names Ctrl/Command and the key as the menu does", () => {
+    expect(menuKey("Mod+Shift+V")).toBe("CmdOrCtrl+Shift+V");
+    expect(menuKey("Mod+v")).toBe("CmdOrCtrl+V");
+    expect(menuKey("Mod+Alt+7")).toBe("CmdOrCtrl+Alt+7");
+    expect(menuKey("Mod+Shift+ArrowUp")).toBe("CmdOrCtrl+Shift+Up");
+    expect(menuKey("Mod+Shift+ ")).toBe("CmdOrCtrl+Shift+Space");
+  });
+
+  it("is none where a menu cannot take the key", () => {
+    // A bare key there would take that key away from the text.
+    expect(menuKey("v")).toBe(null);
+    expect(menuKey(undefined)).toBe(null);
+    // A symbol only the page reads, and modifiers a menu does not know.
+    expect(menuKey("Mod+Shift+\\")).toBe(null);
+    expect(menuKey("Mod+Shift+?")).toBe(null);
+    expect(menuKey("Mod+Hyper+V")).toBe(null);
   });
 });
 

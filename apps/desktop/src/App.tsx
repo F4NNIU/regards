@@ -108,7 +108,7 @@ import { useLabels } from "./labels";
 import { useOnline } from "./online";
 import { type Template, type Written, listTemplates, saveWritten } from "./templates";
 import { type AssistantJob, AssistantDialog, useAssistantKind } from "./AssistantDialog";
-import { commandHint, commandOf, firstKey, keyText, useShortcuts } from "./shortcuts";
+import { commandHint, commandOf, firstKey, keyText, menuKey, useShortcuts } from "./shortcuts";
 import { type DragPayload, Sidebar } from "./Sidebar";
 import { useSidebarPrefs } from "./sidebar-prefs";
 import { type TimeOption, presets, reminderPresets, sendPresets, snoozeAlert, snoozeMessages, timeHint, timeOptionEntry } from "./snooze";
@@ -329,6 +329,12 @@ export function App() {
   useEffect(() => {
     document.documentElement.style.setProperty("zoom", appPrefs.zoom === 1 ? "" : String(appPrefs.zoom));
   }, [appPrefs.zoom]);
+  // The Edit menu's plain paste (macOS) shows the key chosen here, and answers to
+  // it: the keys live in this window, so Rust is told them (menu.rs). Silent when
+  // there is no such menu, or no key a menu can take: the page handles the key.
+  useEffect(() => {
+    invoke("menu_paste_key", { accelerator: menuKey(firstKey("pasteText")) }).catch(() => undefined);
+  }, [appPrefs.keySet, appPrefs.myKeys]);
   // Zoom from anywhere, a field included: Ctrl + / Ctrl − / Ctrl 0 (Cmd on a Mac), or the keys chosen instead.
   useEffect(() => {
     const keys = (event: globalThis.KeyboardEvent) => {

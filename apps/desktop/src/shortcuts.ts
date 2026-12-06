@@ -147,6 +147,46 @@ const localKeys = (text: string) =>
 /** Keys shown by a sign or a shorter name. */
 const SHOWN: Record<string, string> = { " ": "Space", ArrowDown: "↓", ArrowUp: "↑", ArrowRight: "→", ArrowLeft: "←", Escape: "Esc" };
 
+/** The modifiers of a system menu's key, by the name used here. */
+const MENU_MODIFIERS: Record<string, string> = { Mod: "CmdOrCtrl", Shift: "Shift", Alt: "Alt" };
+
+/** The keys a system menu can carry, by the name used here. */
+const MENU_KEYS: Record<string, string> = {
+  " ": "Space",
+  ArrowDown: "Down",
+  ArrowLeft: "Left",
+  ArrowRight: "Right",
+  ArrowUp: "Up",
+  Backspace: "Backspace",
+  Delete: "Delete",
+  Enter: "Enter",
+  Escape: "Escape",
+  Tab: "Tab",
+};
+
+/**
+ * A key as a system menu names it, for the Edit menu's plain paste: "Mod+Shift+V"
+ * is "CmdOrCtrl+Shift+V". Null when a menu cannot take it — no key, no Ctrl/⌘
+ * (a bare key there would take that key from the text), or a symbol only the
+ * page reads — and the page answers the key alone.
+ */
+export function menuKey(name: string | undefined): string | null {
+  if (name === undefined) return null;
+  const parts = name.split("+");
+  const key = parts.pop() ?? "";
+  // A menu item needs Ctrl/⌘: a bare key there would take that key from the text.
+  if (!parts.includes("Mod")) return null;
+  const modifiers: string[] = [];
+  for (const part of parts) {
+    const modifier = MENU_MODIFIERS[part];
+    if (modifier === undefined) return null;
+    modifiers.push(modifier);
+  }
+  const held = /^[a-z]$/i.test(key) ? key.toUpperCase() : /^\d$/.test(key) ? key : MENU_KEYS[key];
+  if (held === undefined) return null;
+  return [...modifiers, held].join("+");
+}
+
 /**
  * A key name as shown to people: "Mod" is Ctrl, or ⌘ on macOS, with a capital
  * letter ("Ctrl+K"); arrows as arrows; in French, Maj, Suppr and the like.

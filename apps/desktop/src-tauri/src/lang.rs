@@ -72,6 +72,8 @@ const FR: &[(&str, &str)] = &[
         "It stays in the menu bar so snoozed mail comes back and scheduled messages go. Quit it from the menu bar icon.",
         "Il reste dans la barre des menus pour que les messages reportés reviennent et que les envois programmés partent. Quittez-le depuis son icône.",
     ),
+    // The app menu (macOS): the Edit menu's plain paste.
+    ("Paste and Match Style", "Coller et adapter le style"),
     // Quitting with work waiting.
     ("Quit Regards?", "Quitter Regards\u{202f}?"),
     ("Quit", "Quitter"),
