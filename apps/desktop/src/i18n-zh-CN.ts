@@ -1321,6 +1321,8 @@ export const ZH_CN: Record<string, Entry> = {
   "Password changed: it syncs again.": "密码已更改：重新开始同步。",
   "Password, if it changed": "密码（如果已更改）",
   "Passwords and sign-ins, mail, drafts, the Outbox, settings and logs. Your mail on the servers stays.": "密码和登录信息、邮件、草稿、发件箱、设置和日志。服务器上的邮件不受影响。",
+  "Paste as plain text": "以纯文本粘贴",
+  "Paste as plain text, in the composer": "以纯文本粘贴，在撰写器中",
   "Paste it in Claude Code. Its suggestion shows at the top of this page for you to approve.": "粘贴到 Claude Code 中。其建议会显示在本页顶部，供你批准。",
   "Paste the request and send it.": "粘贴请求并发送。",
   "Path": "Path",
