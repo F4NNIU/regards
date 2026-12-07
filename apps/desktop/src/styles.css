@@ -4357,8 +4357,25 @@ button.list-title:hover {
   padding: 4px 0;
 }
 
-/* Someone in the field: the name, the address on hover. */
+/* A chip is being dragged over this field: it takes it. Nothing that changes
+   the line's height — the chips would move under the pointer. */
+.address-input.drop-target {
+  border-radius: 6px;
+  background: var(--hover);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+/* A chip is in the air: nothing on the page is text to select, or a thing to drop on. */
+body.dragging-recipient {
+  cursor: grabbing;
+  user-select: none;
+}
+
+/* Someone in the field: the name, the address on hover. Held, it goes with the
+   pointer: the browser is kept out of it here, since a prevented pointerdown
+   would take the click and the double click with it. */
 .address-chip {
+  position: relative;
   display: inline-flex;
   align-items: center;
   max-width: 100%;
@@ -4368,6 +4385,50 @@ button.list-title:hover {
   color: var(--text);
   font-size: 13px;
   line-height: 24px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* Being dragged: still in its place, so the chips after it do not shift under
+   the pointer, and out of the way of what is under the pointer. */
+.address-chip.dragging {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+/* The copy that follows the pointer. Placed and moved by transform alone. */
+.address-chip.ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 100;
+  max-width: 260px;
+  opacity: 0.95;
+  box-shadow: var(--shadow-md);
+  pointer-events: none;
+  will-change: transform;
+}
+
+/* Where the chip would land. */
+.address-chip.drop-before::before,
+.address-chip.drop-after::after {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  content: "";
+}
+
+.address-chip.drop-before::before {
+  left: -3px;
+}
+
+.address-chip.drop-after::after {
+  right: -3px;
 }
 
 .address-chip:focus-within {
@@ -4390,7 +4451,7 @@ button.list-title:hover {
   font: inherit;
   text-overflow: ellipsis;
   white-space: nowrap;
-  cursor: default;
+  cursor: grab;
 }
 
 .address-chip-name:focus {

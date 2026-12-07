@@ -816,11 +816,13 @@ export function Composer({
               placeholder={t("Subject")}
               aria-label={t("Subject")}
             />
-            {/* Not a label: a label may hold one control, and this line also has the Cc Bcc button. */}
-            <div className="address-line">
+            {/* Not a label: a label may hold one control, and this line also has the Cc Bcc button.
+                Not a place to drag the window by either, if the header ever comes to hold these. */}
+            <div className="address-line" data-tauri-drag-region="false">
               <span onClick={() => toField.current?.focus()}>{t("To")}</span>
               <AddressInput
                 inputRef={toField}
+                field="to"
                 label={t("To")}
                 value={fields.to}
                 onChange={(to) => change("to")({ target: { value: to } })}
@@ -837,10 +839,11 @@ export function Composer({
             {copies && (
               <>
                 {/* Not labels either: the chips are controls too. */}
-                <div className="address-line">
+                <div className="address-line" data-tauri-drag-region="false">
                   <span onClick={() => ccField.current?.focus()}>{t("Cc")}</span>
                   <AddressInput
                     inputRef={ccField}
+                    field="cc"
                     label={t("Cc")}
                     value={fields.cc}
                     onChange={(cc) => change("cc")({ target: { value: cc } })}
@@ -848,10 +851,11 @@ export function Composer({
                     besides={`${fields.to}, ${fields.bcc}`}
                   />
                 </div>
-                <div className="address-line">
+                <div className="address-line" data-tauri-drag-region="false">
                   <span onClick={() => bccField.current?.focus()}>{t("Bcc")}</span>
                   <AddressInput
                     inputRef={bccField}
+                    field="bcc"
                     label={t("Bcc")}
                     value={fields.bcc}
                     onChange={(bcc) => change("bcc")({ target: { value: bcc } })}
