@@ -170,11 +170,22 @@ pub fn update(tx: &Transaction<'_>, id: i64, edit: &Edit<'_>, now: i64) -> Resul
 /// A forward stays in its original's conversation: it carries the
 /// original's References (set when it is made) for as long as its subject
 /// is the one it was made with. Changed, the forward starts a conversation
-/// of its own (`update`). Mail programs group a forward with its original
-/// this way (Gmail, Thunderbird, Apple Mail); In-Reply-To stays a reply's.
+/// of its own (`update`). Mail programs that group by References show it
+/// beside its original; In-Reply-To stays a reply's.
 pub fn thread_forward(tx: &Transaction<'_>, id: i64) -> Result<(), StoreError> {
     tx.execute("UPDATE drafts SET forward_thread = 1 WHERE id = ?1", [id])?;
     Ok(())
+}
+
+/// Whether the draft is a forward still in its original's conversation
+/// (`thread_forward`), to make it so again when its deletion is undone.
+pub fn is_threaded_forward(conn: &Connection, id: i64) -> Result<bool, StoreError> {
+    let threaded = conn
+        .query_row("SELECT forward_thread FROM drafts WHERE id = ?1", [id], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    Ok(threaded == Some(1))
 }
 
 const COLUMNS: &str = "d.id, d.account_id, d.to_json, d.cc_json, d.bcc_json, d.subject, d.body, d.in_reply_to, \
@@ -590,12 +601,19 @@ mod tests {
             store.read(move |conn| get(conn, id)).await.unwrap().unwrap().references
         }
 
+        async fn threaded(store: &Store, id: i64) -> bool {
+            store.read(move |conn| is_threaded_forward(conn, id)).await.unwrap()
+        }
+
         // Written in, the subject as it was made: still in the conversation.
         save(&store, forward, "Fwd: Plans").await;
         assert_eq!(references(&store, forward).await, ["first@x", "plans@x"]);
+        assert!(threaded(&store, forward).await);
+        assert!(!threaded(&store, reply).await);
         // Another subject: a conversation of its own, for good.
         save(&store, forward, "The garden plans").await;
         assert!(references(&store, forward).await.is_empty());
+        assert!(!threaded(&store, forward).await);
         save(&store, forward, "Fwd: Plans").await;
         assert!(references(&store, forward).await.is_empty());
         // A reply keeps its place whatever its subject.
