@@ -963,7 +963,9 @@ function CheckLine({
   const what =
     found.reason === "tls"
       ? t("No secure connection on port {port}", { port })
-      : found.reason === "not_imap"
+      : found.reason === "no_common_encryption"
+        ? t("The server on port {port} offers only encryption Regards doesn't support", { port })
+        : found.reason === "not_imap"
         ? server === "imap"
           ? t("What answers on port {port} isn't a server for receiving mail", { port })
           : t("What answers on port {port} isn't a server for sending mail", { port })
@@ -1113,6 +1115,16 @@ function Recover({
           <Choice main icon="settings" title={t("Check the servers")} detail={sending ? t("Try the other encryption setting.") : t("A name or port may be off.")} onClick={() => onServers(check.server)} />
           <Choice icon="refresh" title={t("Try again")} detail={t("On a public network, a second try may work.")} onClick={onRetry} />
         </>
+      );
+      break;
+    case "no_common_encryption":
+      // Not the certificate: the server offers only kinds Regards does not use (TLS 1.2 with DHE, or older).
+      title = sending
+        ? t("The sending server uses a kind of encryption Regards doesn't support")
+        : t("{where} uses a kind of encryption Regards doesn't support", { where });
+      lead = t("The server offers only older kinds of encryption, which Regards doesn't use. Your provider may have another server name for mail apps.");
+      choices = (
+        <Choice main icon="settings" title={t("Check the servers")} detail={t("Another server name or port may work.")} onClick={() => onServers(check.server)} />
       );
       break;
     case "connect":

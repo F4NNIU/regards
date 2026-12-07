@@ -2996,6 +2996,9 @@ pub enum AccountCheckFailure {
     Connect,
     /// The server's certificate was not accepted.
     Tls,
+    /// The server offers no encryption Regards can use (older kinds only,
+    /// such as TLS 1.2 with DHE key exchange).
+    NoCommonEncryption,
     Timeout,
     /// Something other than an IMAP server answered (receiving only).
     NotImap,
