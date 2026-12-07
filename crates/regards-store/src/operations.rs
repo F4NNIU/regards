@@ -476,7 +476,7 @@ mod tests {
             [3, 2]
         );
 
-        // Without COPYUID the row goes; the next sync of the target brings it back.
+        // Without COPYUID, and no Message-ID to find it by, the row goes; the next sync of the target brings it back.
         store
             .write(move |tx| {
                 messages::set_moving_to(tx, inbox, &[3], Some(archive))?;
@@ -488,6 +488,113 @@ mod tests {
             ids(store.read(move |c| messages::list(c, inbox, 10, None)).await.unwrap()),
             [2]
         );
+    }
+
+    #[tokio::test]
+    async fn a_move_without_copyuid_waits_in_its_target_until_the_target_s_sync_brings_it() {
+        let (_temp, store, account, inbox) = store_with_messages().await;
+        let archive = store
+            .write(move |tx| {
+                let mut listed: Vec<RemoteMailbox> = mailboxes::list(tx, &account)?
+                    .into_iter()
+                    .map(|m| RemoteMailbox {
+                        remote_name: m.remote_name,
+                        name: m.name,
+                        delimiter: m.delimiter,
+                        role: m.role,
+                        selectable: true,
+                        attributes: vec![],
+                    })
+                    .collect();
+                listed.push(RemoteMailbox {
+                    remote_name: b"Archive".to_vec(),
+                    name: "Archive".into(),
+                    delimiter: None,
+                    role: Some(Role::Archive),
+                    selectable: true,
+                    attributes: vec![],
+                });
+                mailboxes::reconcile(tx, &account, &listed)?;
+                tx.execute(
+                    "UPDATE messages SET message_id_header = 'one@x' WHERE mailbox_id = ?1 AND uid = 1",
+                    [inbox],
+                )?;
+                tx.execute(
+                    "UPDATE messages SET message_id_header = 'two@x' WHERE mailbox_id = ?1 AND uid = 2",
+                    [inbox],
+                )?;
+                Ok(mailboxes::list(tx, &account)?
+                    .into_iter()
+                    .find(|m| m.name == "Archive")
+                    .unwrap()
+                    .id)
+            })
+            .await
+            .unwrap()
+            .value;
+        let arrived = |uid: u32, message_id: &str| NewMessage {
+            uid,
+            modseq: None,
+            flags: MessageFlags::default(),
+            received_at: Some(i64::from(uid)),
+            size: None,
+            headers: Headers {
+                message_id: Some(message_id.into()),
+                ..Headers::default()
+            },
+        };
+        let shown = |mailbox: i64| {
+            let store = store.clone();
+            async move {
+                store
+                    .read(move |c| messages::list(c, mailbox, 10, None))
+                    .await
+                    .unwrap()
+                    .into_iter()
+                    .map(|m| (m.uid, m.moving_to.is_some()))
+                    .collect::<Vec<_>>()
+            }
+        };
+
+        // The server moved message 2 without saying its new UID: it stays shown in Archive.
+        store
+            .write(move |tx| {
+                messages::set_moving_to(tx, inbox, &[2], Some(archive))?;
+                messages::complete_move(tx, inbox, archive, &[2], None)
+            })
+            .await
+            .unwrap();
+        assert_eq!(shown(archive).await, [(2, true)]);
+        let waiting = store.read(move |c| messages::list(c, archive, 10, None)).await.unwrap()[0].id;
+        assert!(store.read(move |c| messages::awaits_target(c, waiting)).await.unwrap());
+        // The inbox's sync sees UID 2 gone from it: the message stays, as it is in Archive now.
+        let removed = store
+            .write(move |tx| messages::delete_uids(tx, inbox, &[2]))
+            .await
+            .unwrap()
+            .value;
+        assert_eq!(removed, 0);
+        assert_eq!(shown(archive).await, [(2, true)]);
+        // Archive's sync brings it, as UID 50: it takes the waiting one's place.
+        let two = arrived(50, "two@x");
+        store
+            .write(move |tx| messages::upsert(tx, archive, &[two]))
+            .await
+            .unwrap();
+        assert_eq!(shown(archive).await, [(50, false)]);
+
+        // A sync of Archive already fetched message 1 there: the moved row goes at once.
+        let one = arrived(60, "one@x");
+        store
+            .write(move |tx| {
+                messages::upsert(tx, archive, &[one])?;
+                messages::set_moving_to(tx, inbox, &[1], Some(archive))?;
+                messages::complete_move(tx, inbox, archive, &[1], None)
+            })
+            .await
+            .unwrap();
+        assert_eq!(shown(archive).await, [(60, false), (50, false)]);
+        assert_eq!(shown(inbox).await, [(3, false)]);
     }
 
     #[tokio::test]

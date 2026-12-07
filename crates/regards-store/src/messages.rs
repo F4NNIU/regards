@@ -96,6 +96,14 @@ pub fn upsert(tx: &Transaction<'_>, mailbox_id: i64, messages: &[NewMessage]) ->
          RETURNING id",
     )?;
     let own = crate::smart::own_addresses(tx, &account_id)?;
+    // Messages moved here without a new UID wait here for this sync (`complete_move`).
+    let awaited: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM messages WHERE moving_to = ?1 AND awaits_target = 1)",
+        [mailbox_id],
+        |r| r.get(0),
+    )?;
+    let mut arrived = tx
+        .prepare_cached("DELETE FROM messages WHERE moving_to = ?1 AND awaits_target = 1 AND message_id_header = ?2")?;
     for message in messages {
         let headers = &message.headers;
         let received_at = message.received_at.or(headers.date).unwrap_or(0);
@@ -130,6 +138,9 @@ pub fn upsert(tx: &Transaction<'_>, mailbox_id: i64, messages: &[NewMessage]) ->
         crate::threads::assign(tx, &account_id, row, headers.message_id.as_deref(), &references)?;
         if let Some(message_id) = headers.message_id.as_deref() {
             crate::labels::synced(tx, mailbox_id, message_id)?;
+            if awaited {
+                arrived.execute(params![mailbox_id, message_id])?;
+            }
         }
         // Mail from the account itself: everyone it went to is someone it writes to.
         let from = headers.from.as_ref().and_then(|p| p.address.as_deref());
@@ -308,9 +319,12 @@ pub fn shown_uids(conn: &Connection, mailbox_id: i64) -> Result<Vec<u32>, StoreE
     Ok(uids)
 }
 
-/// Remove the given UIDs; returns how many were removed.
+/// Remove the given UIDs; returns how many were removed. A message the
+/// server moved away, waiting for its target's sync ([`complete_move`]),
+/// stays: its UID is gone from this folder because it is elsewhere now.
 pub fn delete_uids(tx: &Transaction<'_>, mailbox_id: i64, uids: &[u32]) -> Result<usize, StoreError> {
-    let mut statement = tx.prepare_cached("DELETE FROM messages WHERE mailbox_id = ?1 AND uid = ?2")?;
+    let mut statement =
+        tx.prepare_cached("DELETE FROM messages WHERE mailbox_id = ?1 AND uid = ?2 AND awaits_target = 0")?;
     let mut removed = 0;
     for uid in uids {
         removed += statement.execute(params![mailbox_id, uid])?;
@@ -334,7 +348,12 @@ pub fn set_moving_to(
 
 /// The server moved `uids` from `source` to `target`. With the new UIDs
 /// (COPYUID) the rows move in place and keep their ids, so undo still finds
-/// them; without, they are removed and the next sync of `target` brings them.
+/// them. Without, the server has not said where they are now: each stays
+/// shown in `target`, waiting, until the target's sync brings it ([`upsert`],
+/// by its Message-ID). A slow or missed sync then leaves it shown where it
+/// was put, not lost (#353). One the target already has, or without a
+/// Message-ID to find it by, is removed, and the next sync of `target`
+/// brings it.
 pub fn complete_move(
     tx: &Transaction<'_>,
     source: i64,
@@ -351,12 +370,31 @@ pub fn complete_move(
         }
     }
     // Whatever did not move in place (no COPYUID, or a sync already fetched it there).
-    let mut statement =
-        tx.prepare_cached("DELETE FROM messages WHERE mailbox_id = ?1 AND uid = ?2 AND moving_to = ?3")?;
+    let mut gone = tx.prepare_cached(
+        "DELETE FROM messages WHERE mailbox_id = ?1 AND uid = ?2 AND moving_to = ?3 \
+         AND (message_id_header IS NULL OR EXISTS (SELECT 1 FROM messages t \
+         WHERE t.mailbox_id = ?3 AND t.message_id_header = messages.message_id_header AND t.moving_to IS NULL))",
+    )?;
+    let mut waiting = tx.prepare_cached(
+        "UPDATE messages SET awaits_target = 1 WHERE mailbox_id = ?1 AND uid = ?2 AND moving_to = ?3",
+    )?;
     for uid in uids {
-        statement.execute(params![source, uid, target])?;
+        gone.execute(params![source, uid, target])?;
+        waiting.execute(params![source, uid, target])?;
     }
     Ok(())
+}
+
+/// Whether message `id` was moved by the server without a new UID and waits
+/// for its target's sync ([`complete_move`]): there is nothing left of it in
+/// its folder to act on.
+pub fn awaits_target(conn: &Connection, id: i64) -> Result<bool, StoreError> {
+    let waits = conn
+        .query_row("SELECT awaits_target FROM messages WHERE id = ?1", [id], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    Ok(waits == Some(1))
 }
 
 /// Remove every message of a mailbox, for example after a UIDVALIDITY change.

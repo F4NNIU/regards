@@ -1071,6 +1071,12 @@ fn plan_moves(tx: &rusqlite::Transaction<'_>, requests: &[(i64, i64)], now: i64)
         if shown_in == *target {
             continue;
         }
+        // Moved by the server without a new UID: nothing to move until its target's sync brings it.
+        if messages::awaits_target(tx, *id)? {
+            return Err(StoreError::Conflict(
+                "This message is still being moved. Try again in a moment.".into(),
+            ));
+        }
         inverse.push((*id, shown_in));
         moved += 1;
         accounts.insert(source.account_id.clone());
@@ -1391,7 +1397,7 @@ mod tests {
         assert_eq!(moved, [(message, "a@x".to_owned(), archive)]);
 
         // The server moves it and gives no new UID (no COPYUID): the row
-        // goes, and the next sync of the archive brings it as a new one.
+        // waits in the archive until the archive's sync brings it as a new one.
         let renumbered = store
             .write(move |tx| {
                 assert_eq!(
@@ -1400,18 +1406,18 @@ mod tests {
                     "while it is still here"
                 );
                 messages::complete_move(tx, inbox, archive, &[1], None)?;
-                assert_eq!(message_now(tx, message, &moved)?, None, "not synced back yet");
-                // Its id is given to the next message stored: that one is not it.
-                messages::upsert(tx, inbox, &[seen_on_server(2, "b@x")])?;
-                assert_eq!(
-                    messages::by_uids(tx, inbox, &[2])?[0].id,
-                    message,
-                    "the id, given again"
-                );
-                assert_eq!(message_now(tx, message, &moved)?, None, "another message");
+                assert_eq!(message_now(tx, message, &moved)?, Some(message), "waiting there");
+                // Nothing of it is left in the inbox to move back yet.
+                assert!(matches!(
+                    plan_moves(tx, &[(message, inbox)], 15),
+                    Err(StoreError::Conflict(_))
+                ));
                 messages::upsert(tx, archive, &[seen_on_server(7, "a@x")])?;
                 let renumbered = messages::by_uids(tx, archive, &[7])?[0].id;
                 assert_ne!(renumbered, message);
+                assert_eq!(message_now(tx, message, &moved)?, Some(renumbered));
+                // Another message stored meanwhile is not it.
+                messages::upsert(tx, inbox, &[seen_on_server(2, "b@x")])?;
                 assert_eq!(message_now(tx, message, &moved)?, Some(renumbered));
 
                 // Undo then moves that one back to the inbox.
