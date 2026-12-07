@@ -1145,6 +1145,22 @@ mod tests {
     }
 
     #[test]
+    fn a_forward_has_references_but_no_in_reply_to() {
+        let forward = Outgoing {
+            in_reply_to: None,
+            references: vec!["root@example.test".into(), "parent@example.test".into()],
+            ..outgoing()
+        };
+        let mime = forward.build().unwrap();
+        let text = String::from_utf8_lossy(&mime);
+        assert!(text.contains("References:"), "the header is written: {text}");
+        assert!(!text.to_lowercase().contains("in-reply-to"), "{text}");
+        let parsed = crate::headers::parse(&mime);
+        assert_eq!(parsed.references, ["root@example.test", "parent@example.test"]);
+        assert!(parsed.in_reply_to.is_empty());
+    }
+
+    #[test]
     fn replies_go_to_the_right_people() {
         let ada = person(Some("Ada"), "ada@example.test");
         let bob = person(Some("Bob"), "bob@example.test");

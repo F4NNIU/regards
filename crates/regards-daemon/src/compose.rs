@@ -193,6 +193,13 @@ pub(crate) async fn unsubscribe_draft(
         .map(|committed| committed.value)
 }
 
+/// A forward's References: the parent's chain, then the parent itself.
+/// No In-Reply-To: a forward is not a reply, and `drafts::answering` would
+/// otherwise show the draft among the original's reply drafts.
+fn forward_references(original: &headers::Headers) -> Vec<String> {
+    compose::reply_references(&original.references, original.message_id.as_deref())
+}
+
 /// A forward: the original's text and headers below, nobody addressed yet.
 pub(crate) async fn forward(state: &State, params: DraftForwardParams) -> Result<Value, RpcError> {
     let offset = params
@@ -207,6 +214,7 @@ pub(crate) async fn forward(state: &State, params: DraftForwardParams) -> Result
         .map_err(crate::session::internal)?
         .ok_or_else(|| RpcError::new(codes::NOT_FOUND, "the message's account no longer exists"))?;
     let original = headers::parse(&source);
+    let references = forward_references(&original);
     let formatted = regards_core::html::quotable(&source);
     // The original's files go too.
     let (text, files) = text_and_files(state, source).await?;
@@ -244,6 +252,7 @@ pub(crate) async fn forward(state: &State, params: DraftForwardParams) -> Result
                 body: format!("{above}{forwarded}"),
                 identity_id: stored(&identity),
                 html,
+                references,
                 ..Content::default()
             };
             let id = drafts::create(tx, &account_id, &content, now)?;
@@ -1554,5 +1563,38 @@ mod tests {
             .unwrap();
         assert_eq!(found.0, forwarded);
         assert_eq!(found.1.email, "me@qq.test");
+    }
+
+    #[test]
+    fn a_forward_carries_the_parent_chain_without_answering_it() {
+        let original = headers::parse(
+            b"Message-ID: <parent@example.test>\r\n\
+              References: <root@example.test> <parent@example.test>\r\n\r\n",
+        );
+        assert_eq!(
+            forward_references(&original),
+            ["root@example.test", "parent@example.test"],
+            "a parent already in the chain is not added twice"
+        );
+
+        let original = headers::parse(b"Message-ID: <parent@example.test>\r\n\r\n");
+        assert_eq!(forward_references(&original), ["parent@example.test"]);
+
+        let original = headers::parse(b"References: <root@example.test>\r\n\r\n");
+        assert_eq!(forward_references(&original), ["root@example.test"]);
+
+        let original = headers::parse(b"Subject: no threading\r\n\r\n");
+        assert!(forward_references(&original).is_empty());
+
+        let long: Vec<String> = (0..30).map(|n| format!("m{n}@example.test")).collect();
+        let original = headers::Headers {
+            references: long,
+            message_id: Some("parent@example.test".into()),
+            ..headers::Headers::default()
+        };
+        let kept = forward_references(&original);
+        assert_eq!(kept.len(), 20);
+        assert_eq!(kept[0], "m0@example.test");
+        assert_eq!(kept.last().unwrap(), "parent@example.test");
     }
 }
