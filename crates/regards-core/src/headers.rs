@@ -48,7 +48,7 @@ pub fn parse(raw: &[u8]) -> Headers {
         to: people(message.to()),
         cc: people(message.cc()),
         date: message.date().map(|date| date.to_timestamp().saturating_mul(1000)),
-        message_id: message.message_id().map(str::to_owned),
+        message_id: message.message_id().filter(|id| is_message_id(id)).map(str::to_owned),
         in_reply_to: ids(message.in_reply_to()),
         references: ids(message.references()),
         reply_to: people(message.reply_to()),
@@ -80,10 +80,28 @@ fn people(address: Option<&Address<'_>>) -> Vec<Person> {
 }
 
 fn ids(value: &HeaderValue<'_>) -> Vec<String> {
-    match value.as_text_list() {
+    let ids: Vec<String> = match value.as_text_list() {
         Some(list) => list.iter().map(|id| id.to_string()).collect(),
         None => value.as_text().map(|id| vec![id.to_owned()]).unwrap_or_default(),
-    }
+    };
+    ids.into_iter().filter(|id| is_message_id(id)).collect()
+}
+
+/// The longest Message-ID kept: far beyond any real one, short enough for a header line.
+pub const MAX_MESSAGE_ID: usize = 500;
+
+/// Whether `id` (a Message-ID without its angle brackets) can go back into
+/// a header as it is: one run of visible characters. Replies and forwards
+/// copy the IDs of the mail they answer into In-Reply-To and References;
+/// one with a line break or another control character, a space or an angle
+/// bracket could start a header of its own there (a Reply-To, say), so it
+/// is dropped, as is one too long for a line.
+pub fn is_message_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= MAX_MESSAGE_ID
+        && !id
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || c == '<' || c == '>')
 }
 
 /// Single line, no control characters.
@@ -94,6 +112,25 @@ fn clean(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn message_ids_that_could_start_a_header_of_their_own_are_dropped() {
+        let raw = b"From: a@example.test\r\nSubject: s\r\n\
+            Message-ID: <x@y\rReply-To: attacker@evil.test\rX: z>\r\n\
+            In-Reply-To: <parent@example.test>\r\n\
+            References: <root@example.test> <r1@y\rBcc: leak@evil.test> <last@example.test>\r\n\r\n";
+        let headers = parse(raw);
+        assert_eq!(headers.message_id, None);
+        assert_eq!(headers.in_reply_to, ["parent@example.test"]);
+        assert_eq!(headers.references, ["root@example.test", "last@example.test"]);
+
+        assert!(is_message_id("CAF=x+y_z.1@mail.gmail.com"));
+        assert!(is_message_id("élodie.1@exemple.test"));
+        for bad in ["", "a b@c", "a\r@c", "a\n@c", "a\t@c", "a\0@c", "a<b@c", "a>b@c"] {
+            assert!(!is_message_id(bad), "{bad:?}");
+        }
+        assert!(!is_message_id(&"x".repeat(MAX_MESSAGE_ID + 1)));
+    }
 
     #[test]
     fn decodes_encoded_words_charsets_and_addresses() {
