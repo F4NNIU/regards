@@ -174,6 +174,13 @@ describe("a drag", () => {
     expect(document.body.classList.contains("dragging-recipient")).toBe(false);
   });
 
+  it("ends when the window goes away under the pointer", () => {
+    const { calls } = drag();
+    window.dispatchEvent(new Event("blur"));
+    expect(calls.ends).toBe(1);
+    expect(calls.drops).toEqual([]);
+  });
+
   it("is called off by Escape, which goes no further", () => {
     const { calls } = drag();
     const inner = document.createElement("input");

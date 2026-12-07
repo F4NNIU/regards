@@ -155,7 +155,10 @@ export function recipientDragSession({
     dispose();
   };
   /** The window went away under the pointer: the mouse-up will never come. */
-  const blur = () => dispose();
+  const blur = (event: FocusEvent) => {
+    // The window's own, not a field's inside it: those blur as the drag begins.
+    if (!(event.target instanceof Element)) dispose();
+  };
 
   function dispose() {
     if (disposed) return;
