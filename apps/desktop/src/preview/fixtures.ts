@@ -65,6 +65,7 @@ const prizes = person("Prize Desk", "win@prizes.example");
 const grace = person("Grace Liu", "grace.liu@example.com");
 const omar = person("Omar Haddad", "omar.haddad@example.com");
 const ines = person("Inès Moreau", "ines.moreau@example.com");
+const wei = person("陈伟", "wei.chen@example.net");
 
 function account(id: string, me: Person, created: number): AccountSummary {
   const host = me.address?.split("@")[1] ?? "example.org";
@@ -191,6 +192,35 @@ const SPECS: Spec[] = [
     text: "Perfect, Saturdays work for us too. I'll bring the seedlings for the north beds and the spare hose.\n\nShall we put the rota on the shed door so the others can add themselves?\n\nLena",
     seen: false,
     thread: "garden",
+  },
+  // A conversation in Chinese, whose subject has picked up prefixes on the way:
+  // replying to the last one cleans it to "Re: Fwd: 民宿预订确认".
+  {
+    mailbox: 1,
+    ago: 30 * HOUR,
+    from: wei,
+    subject: "民宿预订确认",
+    text: "上次说的那家民宿我问过了，十月四号到六号还有一间双人间，一晚四百八，含早餐。\n\n要订的话我今天下午就回他们。押金刷卡还是转账，你定。\n\n陈伟",
+    seen: true,
+    thread: "stay",
+  },
+  {
+    mailbox: 3,
+    ago: 26 * HOUR,
+    from: ME,
+    to: [wei],
+    subject: "Re: 民宿预订确认",
+    text: "先订下来吧，押金刷卡方便。双人间应该够了，不用再加一间。\n\nSam",
+    thread: "stay",
+  },
+  {
+    mailbox: 1,
+    ago: 18 * MINUTE,
+    from: wei,
+    subject: "Fw:回复：民宿预订确认",
+    text: "他们回信了，把确认单转给你。周五早上八点那班车我也买好了，车站见。\n\n---------- Forwarded message ----------\nFrom: 山间民宿 <stay@mountain-inn.example>\nDate: 2026-10-02 09:14\nSubject: 回复：民宿预订确认\n\n您好，双人间已为您留到周四，押金到店刷卡即可。\n\n陈伟",
+    seen: false,
+    thread: "stay",
   },
   // The garden thread, longer: 20 messages in all, to show a real conversation.
   { mailbox: 1, ago: 46 * HOUR, from: lena, subject: "Re: Garden plot schedule", text: "First week done! The lettuce came up overnight. Who is taking watering this Wednesday?\n\nLena", seen: true, thread: "garden" },
