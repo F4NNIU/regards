@@ -201,7 +201,13 @@ fn forward_references(original: &headers::Headers) -> Vec<String> {
 }
 
 /// A forward: the original's text and headers below, nobody addressed yet.
-pub(crate) async fn forward(state: &State, params: DraftForwardParams) -> Result<Value, RpcError> {
+/// `scope` is the accounts the forward may go out from (`None`: all of
+/// them); an agent's is theirs (ADR-0012).
+pub(crate) async fn forward(
+    state: &State,
+    params: DraftForwardParams,
+    scope: Option<Vec<String>>,
+) -> Result<Value, RpcError> {
     let offset = params
         .utc_offset_minutes
         .filter(|offset| (-14 * 60..=14 * 60).contains(offset));
@@ -215,6 +221,8 @@ pub(crate) async fn forward(state: &State, params: DraftForwardParams) -> Result
         .ok_or_else(|| RpcError::new(codes::NOT_FOUND, "the message's account no longer exists"))?;
     let original = headers::parse(&source);
     let references = forward_references(&original);
+    let written_to = original.written_to();
+    let written_by: Option<String> = original.from.as_ref().and_then(|who| who.address.clone());
     let formatted = regards_core::html::quotable(&source);
     // The original's files go too.
     let (text, files) = text_and_files(state, source).await?;
@@ -233,7 +241,9 @@ pub(crate) async fn forward(state: &State, params: DraftForwardParams) -> Result
         .write(move |tx| {
             let account =
                 accounts::get(tx, &account_id)?.ok_or_else(|| StoreError::Conflict("no such account".into()))?;
-            let identity = identity_of(tx, &account, None)?;
+            let addresses: Vec<&str> = written_to.iter().map(String::as_str).collect();
+            let (account_id, identity) =
+                forward_from(tx, &account, &addresses, written_by.as_deref(), scope.as_deref())?;
             let above = compose::signature_block(&identity.signature);
             // Formatted mail is forwarded formatted; the plain text goes with it.
             let html = formatted.map(|original_html| {
@@ -1268,20 +1278,33 @@ pub(crate) fn outgoing_from(
 }
 
 /// Who a reply to a message in `account`'s mail goes out from: the identity
-/// the message was written to. That is usually one of the account's own (its
-/// default when none of its addresses was written to), but mail forwarded
-/// from another account into this one was written to that other account's
-/// address: then the reply goes out from there, when the caller may write in
-/// that account (`scope`, `None`: all of them). The account the draft goes
-/// under comes with the identity.
+/// the message was written to ([`written_to_from`]), else the account's
+/// default.
 fn reply_from(
     conn: &rusqlite::Connection,
     account: &accounts::Account,
     addresses: &[&str],
     scope: Option<&[String]>,
 ) -> Result<(String, Identity), StoreError> {
+    if let Some(found) = written_to_from(conn, account, addresses, scope)? {
+        return Ok(found);
+    }
+    Ok((account.id.clone(), identity_of(conn, account, None)?))
+}
+
+/// Who mail written to one of `addresses`, sitting in `account`'s mail, goes
+/// out from: the identity of the address, in the account or (mail forwarded
+/// in from another account was written to its address) any other the caller
+/// may write in (`scope`, `None`: all of them). The account the draft goes
+/// under comes with the identity.
+fn written_to_from(
+    conn: &rusqlite::Connection,
+    account: &accounts::Account,
+    addresses: &[&str],
+    scope: Option<&[String]>,
+) -> Result<Option<(String, Identity)>, StoreError> {
     if let Some(found) = identities::for_addresses(conn, &account.id, addresses)? {
-        return Ok((account.id.clone(), found));
+        return Ok(Some((account.id.clone(), found)));
     }
     let cross = identities::for_address_any_account(conn, addresses)?
         .filter(|found| found.account_id != account.id && scope.is_none_or(|scope| scope.contains(&found.account_id)));
@@ -1290,10 +1313,36 @@ fn reply_from(
             let other = accounts::get(conn, &found.account_id)?.ok_or_else(|| {
                 StoreError::Conflict("the account the message was written to no longer exists".into())
             })?;
-            Ok((other.id, found))
+            Ok(Some((other.id, found)))
         }
-        None => Ok((account.id.clone(), identity_of(conn, account, None)?)),
+        None => Ok(None),
     }
+}
+
+/// Who a forward of a message in `account`'s mail goes out from. As a reply:
+/// from the address the original was written to ([`written_to_from`]), so
+/// mail forwarded in from another account is passed on from there. A forward
+/// of the person's own mail (`written_by`: the original's From) goes from
+/// the identity that wrote it: none of their addresses was written to, and
+/// the one that wrote the mail is the face to pass it on with. Otherwise the
+/// account's default.
+fn forward_from(
+    conn: &rusqlite::Connection,
+    account: &accounts::Account,
+    addresses: &[&str],
+    written_by: Option<&str>,
+    scope: Option<&[String]>,
+) -> Result<(String, Identity), StoreError> {
+    if let Some(found) = written_to_from(conn, account, addresses, scope)? {
+        return Ok(found);
+    }
+    if let Some(address) = written_by
+        && let Some(found) = identities::for_address_any_account(conn, &[address])?
+            .filter(|found| scope.is_none_or(|scope| scope.contains(&found.account_id)))
+    {
+        return Ok((found.account_id.clone(), found));
+    }
+    Ok((account.id.clone(), identity_of(conn, account, None)?))
 }
 
 /// Who a draft of `account` goes out from: identity `id` if it is one of the
@@ -1563,6 +1612,93 @@ mod tests {
             .unwrap();
         assert_eq!(found.0, forwarded);
         assert_eq!(found.1.email, "me@qq.test");
+    }
+
+    #[tokio::test]
+    async fn a_forward_passes_on_from_the_address_written_to() {
+        let (_temp, store, inbox, forwarded) = forwarded_accounts().await;
+
+        // Mail forwarded in from the other account is passed on from the
+        // address it was written to, though the mailbox is another's.
+        let found = store
+            .read({
+                let inbox = inbox.clone();
+                move |conn| {
+                    let account = accounts::get(conn, &inbox).unwrap().unwrap();
+                    forward_from(conn, &account, &["me@QQ.test"], None, None)
+                }
+            })
+            .await
+            .unwrap();
+        assert_eq!(found.0, forwarded, "the draft goes under the account written to");
+        assert_eq!(found.1.email, "me@qq.test");
+
+        // An agent without access to that account forwards from the mailbox's.
+        let found = store
+            .read({
+                let inbox = inbox.clone();
+                move |conn| {
+                    let account = accounts::get(conn, &inbox).unwrap().unwrap();
+                    forward_from(conn, &account, &["me@QQ.test"], None, Some(&[inbox]))
+                }
+            })
+            .await
+            .unwrap();
+        assert_eq!(found.0, inbox, "the draft stays under the mailbox's account");
+        assert_eq!(found.1.email, "ada@example.test", "its default identity");
+    }
+
+    #[tokio::test]
+    async fn a_forward_of_the_persons_own_mail_goes_from_its_writer() {
+        let (_temp, store, inbox, forwarded) = forwarded_accounts().await;
+
+        // Written by the mailbox's own identity, to somebody else's address.
+        let found = store
+            .read({
+                let inbox = inbox.clone();
+                move |conn| {
+                    let account = accounts::get(conn, &inbox).unwrap().unwrap();
+                    forward_from(conn, &account, &["client@example.test"], Some("ada@example.test"), None)
+                }
+            })
+            .await
+            .unwrap();
+        assert_eq!(found.0, inbox);
+        assert_eq!(found.1.email, "ada@example.test");
+
+        // Written from the other account's address: it goes out from there.
+        let found = store
+            .read({
+                let inbox = inbox.clone();
+                move |conn| {
+                    let account = accounts::get(conn, &inbox).unwrap().unwrap();
+                    forward_from(conn, &account, &["client@example.test"], Some("me@qq.test"), None)
+                }
+            })
+            .await
+            .unwrap();
+        assert_eq!(found.0, forwarded);
+        assert_eq!(found.1.email, "me@qq.test");
+
+        // Neither written to nor written by one of theirs: the mailbox's default.
+        let found = store
+            .read({
+                let inbox = inbox.clone();
+                move |conn| {
+                    let account = accounts::get(conn, &inbox).unwrap().unwrap();
+                    forward_from(
+                        conn,
+                        &account,
+                        &["client@example.test"],
+                        Some("nobody@example.test"),
+                        None,
+                    )
+                }
+            })
+            .await
+            .unwrap();
+        assert_eq!(found.0, inbox);
+        assert_eq!(found.1.email, "ada@example.test");
     }
 
     #[test]

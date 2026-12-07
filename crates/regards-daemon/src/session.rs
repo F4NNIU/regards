@@ -474,7 +474,11 @@ impl Session {
             methods::DRAFT_FORWARD => {
                 let params: DraftForwardParams = params(request)?;
                 self.allow_message(Access::Triage, params.id).await?;
-                let result = compose::forward(&self.state, params).await?;
+                // The forward goes out from the address the original was
+                // written to, which may be another account's; an agent's
+                // accounts bound where it may (ADR-0012).
+                let scope = self.scope(Access::Triage, None).await?;
+                let result = compose::forward(&self.state, params, scope).await?;
                 let of = context::Of::draft_in(&result);
                 Ok(self.with_context(result, of).await)
             }
