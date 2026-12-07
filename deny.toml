@@ -24,16 +24,20 @@ ignore = [
     # (a SEARCH date, regards-imap) is to hand them its type. Remove this entry
     # when they move to another date library.
     { id = "RUSTSEC-2026-0543", reason = "unmaintained, no vulnerability; required by imap-types and imap-codec, which have no release without it" },
-    # The two below have a fix, but one younger than our two-week rule for new
-    # versions; the owner chose on 2026-11-24 to wait, as Regards is not exposed.
-    # url: only `Url::origin()` overflows, on nested `blob:` URLs; neither Regards
-    # nor Tauri or wry calls it. From 2026-12-04: `cargo update -p url` (>= 2.5.9)
-    # and remove this entry.
-    { id = "RUSTSEC-2026-0592", reason = "Url::origin() is not called; fix url 2.5.9 is from 2026-11-20, take it from 2026-12-04" },
-    # cookie: only programs that fork and then write private cookies; Regards
-    # neither forks nor uses private cookies (cookie comes with Tauri and wry).
-    # From 2026-12-07: `cargo update -p cookie` (>= 0.18.3) and remove this entry.
-    { id = "RUSTSEC-2026-0594", reason = "no fork, no private cookies; fix cookie 0.18.3 is from 2026-11-23, take it from 2026-12-07" },
+    # The entries below have a fix, but one younger than our two-week rule for new
+    # versions; as on 2026-11-24 (url, cookie: taken on 2026-12-07), we wait,
+    # Regards not being exposed.
+    # serde_json: both need the `raw_value` feature, which only Tauri turns on, for
+    # its IPC with our own window; the daemon (regards-cli, built on its own) has
+    # serde_json without it. From 2026-12-21: `cargo update -p serde_json` (>= 1.0.157) and
+    # remove these two entries.
+    { id = "RUSTSEC-2026-0649", reason = "raw_value only in Tauri's IPC with our own window; fix serde_json 1.0.157 is from 2026-12-07, take it from 2026-12-21" },
+    { id = "RUSTSEC-2026-0650", reason = "raw_value only in Tauri's IPC with our own window; fix serde_json 1.0.157 is from 2026-12-07, take it from 2026-12-21" },
+    # pin-project-lite: every release before 0.2.19 (2026-12-02) is yanked, as its
+    # macro accepted some unsound code; a check on how crates are written (tokio,
+    # hyper and others), not something input reaches. From 2026-12-16:
+    # `cargo update -p pin-project-lite` (>= 0.2.19) and remove this entry.
+    { crate = "pin-project-lite@0.2.17", reason = "yanked for a macro check, not a vulnerability; 0.2.19 is from 2026-12-02, take it from 2026-12-16" },
 ]
 
 [licenses]
