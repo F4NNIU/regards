@@ -247,9 +247,12 @@ pub(crate) async fn forward(state: &State, params: DraftForwardParams) -> Result
                 body: format!("{above}{forwarded}"),
                 identity_id: stored(&identity),
                 html,
+                // In the original's conversation, until its subject is changed.
+                references: compose::reply_references(&original.references, original.message_id.as_deref()),
                 ..Content::default()
             };
             let id = drafts::create(tx, &account_id, &content, now)?;
+            drafts::thread_forward(tx, id)?;
             for (hash, name, mime, size) in &files {
                 drafts::attach(tx, id, hash, name, mime, *size)?;
             }

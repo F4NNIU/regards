@@ -157,6 +157,23 @@ pub fn update(tx: &Transaction<'_>, id: i64, edit: &Edit<'_>, now: i64) -> Resul
          html = ?8 WHERE id = ?1",
         params![id, json(to), json(cc), json(bcc), subject, body, now, html],
     )?;
+    // A forward given another subject leaves its original's conversation.
+    if subject != draft.subject {
+        tx.execute(
+            "UPDATE drafts SET references_json = '[]', forward_thread = 0 WHERE id = ?1 AND forward_thread = 1",
+            [id],
+        )?;
+    }
+    Ok(())
+}
+
+/// A forward stays in its original's conversation: it carries the
+/// original's References (set when it is made) for as long as its subject
+/// is the one it was made with. Changed, the forward starts a conversation
+/// of its own (`update`). Mail programs group a forward with its original
+/// this way (Gmail, Thunderbird, Apple Mail); In-Reply-To stays a reply's.
+pub fn thread_forward(tx: &Transaction<'_>, id: i64) -> Result<(), StoreError> {
+    tx.execute("UPDATE drafts SET forward_thread = 1 WHERE id = ?1", [id])?;
     Ok(())
 }
 
@@ -512,5 +529,77 @@ mod tests {
             found, expected,
             "this account's replies to the conversation, oldest first"
         );
+    }
+
+    #[tokio::test]
+    async fn a_forward_leaves_its_original_s_conversation_once_its_subject_is_changed() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store::open(&DataDirs::at(temp.path())).await.unwrap();
+        let (forward, reply) = store
+            .write(|tx| {
+                let server = Server {
+                    host: "h".into(),
+                    port: 993,
+                    security: Security::Tls,
+                };
+                accounts::insert(
+                    tx,
+                    NewAccount {
+                        id: "a1".into(),
+                        display_name: "Ada".into(),
+                        email: "ada@example.test".into(),
+                        auth_kind: AuthKind::Password,
+                        username: "ada".into(),
+                        secret_key: "k".into(),
+                        imap: server.clone(),
+                        smtp: server,
+                        imap_capabilities: vec![],
+                    },
+                )?;
+                let threaded = |subject: &str, in_reply_to: Option<&str>| Content {
+                    subject: subject.into(),
+                    in_reply_to: in_reply_to.map(Into::into),
+                    references: vec!["first@x".into(), "plans@x".into()],
+                    ..Content::default()
+                };
+                let forward = create(tx, "a1", &threaded("Fwd: Plans", None), 1_000)?;
+                thread_forward(tx, forward)?;
+                let reply = create(tx, "a1", &threaded("Re: Plans", Some("plans@x")), 1_000)?;
+                Ok((forward, reply))
+            })
+            .await
+            .unwrap()
+            .value;
+        async fn save(store: &Store, id: i64, subject: &'static str) {
+            store
+                .write(move |tx| {
+                    let edit = Edit {
+                        to: &[],
+                        cc: &[],
+                        bcc: &[],
+                        subject,
+                        body: "words",
+                        html: None,
+                    };
+                    update(tx, id, &edit, 2_000)
+                })
+                .await
+                .unwrap();
+        }
+        async fn references(store: &Store, id: i64) -> Vec<String> {
+            store.read(move |conn| get(conn, id)).await.unwrap().unwrap().references
+        }
+
+        // Written in, the subject as it was made: still in the conversation.
+        save(&store, forward, "Fwd: Plans").await;
+        assert_eq!(references(&store, forward).await, ["first@x", "plans@x"]);
+        // Another subject: a conversation of its own, for good.
+        save(&store, forward, "The garden plans").await;
+        assert!(references(&store, forward).await.is_empty());
+        save(&store, forward, "Fwd: Plans").await;
+        assert!(references(&store, forward).await.is_empty());
+        // A reply keeps its place whatever its subject.
+        save(&store, reply, "Plans, again").await;
+        assert_eq!(references(&store, reply).await, ["first@x", "plans@x"]);
     }
 }
