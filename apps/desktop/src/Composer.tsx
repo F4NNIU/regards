@@ -535,6 +535,8 @@ export function Composer({
       onFilesDropped((dropped) => {
         if (gone) return;
         setDragging(false);
+        // A drag the webview made itself (a chip, a selection): no file in it.
+        if (dropped.files.length === 0) return;
         if (frozen) {
           setError(t("This message is being sent. Undo it first to attach files."));
           return;
