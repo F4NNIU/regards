@@ -23,20 +23,25 @@ export function SendToast({
   const [shownAt] = useState(Date.now());
   const scheduled = queued.send_at !== null && queued.send_at > shownAt;
 
-  useEffect(() => {
-    const tick = window.setInterval(() => setNow(Date.now()), 250);
-    return () => window.clearInterval(tick);
-  }, []);
-
   const left = scheduled
     ? Math.ceil((shownAt + SCHEDULED_SHOW_MS - now) / 1000)
     : Math.ceil((queued.undo_until - now) / 1000);
+  // Whether the countdown is over, not the seconds: they go on below zero,
+  // and a timer reset with each of them would never get to close the toast.
+  const over = left <= 0;
+
   useEffect(() => {
-    if (left <= 0 && !error) {
+    if (over) return;
+    const tick = window.setInterval(() => setNow(Date.now()), 250);
+    return () => window.clearInterval(tick);
+  }, [over]);
+
+  useEffect(() => {
+    if (over && !error) {
       const timer = window.setTimeout(onDone, scheduled ? 0 : 1500);
       return () => window.clearTimeout(timer);
     }
-  }, [left, error, onDone, scheduled]);
+  }, [over, error, onDone, scheduled]);
 
   const undo = async () => {
     try {
