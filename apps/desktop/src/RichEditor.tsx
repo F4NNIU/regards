@@ -7,7 +7,7 @@ import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { IMAGE_TYPES } from "./images";
-import { commandOf } from "./shortcuts";
+import { commandOf, pressedNames } from "./shortcuts";
 // ProseMirror's base styles as files: the app's CSP allows no injected <style>.
 import "prosemirror-view/style/prosemirror.css";
 import "prosemirror-gapcursor/style/gapcursor.css";
@@ -111,6 +111,29 @@ const Indent = Extension.create({
   },
 });
 
+/** How long the system has to paste after Cmd/Ctrl+Shift+V before the editor does it itself. */
+export const PLAIN_PASTE_WAIT_MS = 50;
+
+/**
+ * Cmd/Ctrl+Shift+V pastes as plain text: the words take the message's own
+ * style, not the fonts and colours of where they were copied (#349). Where
+ * the system pastes on those keys (Windows), the editor already takes the
+ * text alone while Shift is held, so it is left to do so. Where nothing
+ * comes (macOS), the clipboard's text is read and pasted the same way.
+ */
+function pasteAsPlainText(view: Editor["view"], pasted: { current: boolean }) {
+  pasted.current = false;
+  window.setTimeout(() => {
+    if (pasted.current || view.isDestroyed) return;
+    navigator.clipboard
+      ?.readText()
+      .then((text) => {
+        if (text && !view.isDestroyed) view.pasteText(text);
+      })
+      .catch(() => {});
+  }, PLAIN_PASTE_WAIT_MS);
+}
+
 /** Fonts and sizes offered, as the daemon lets them through (`sanitize_outgoing`); none is the reader's own. */
 const FONTS = [
   // The families are the ones styles.css gives each font in the message (`[data-font]`).
@@ -174,6 +197,8 @@ export function RichEditor({
   send.current = onSend;
   const images = useRef(onImages);
   images.current = onImages;
+  // Whether the system pasted since Cmd/Ctrl+Shift+V was pressed (see pasteAsPlainText).
+  const pasted = useRef(false);
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
@@ -202,7 +227,11 @@ export function RichEditor({
     editorProps: {
       // Send's keys (Cmd/Ctrl+Enter, with Shift and Done, unless changed) before the
       // editor's own: a line break would otherwise take Cmd/Ctrl+Enter.
-      handleKeyDown: (_view, event) => {
+      handleKeyDown: (view, event) => {
+        if (pressedNames(event).includes("Mod+Shift+V")) {
+          pasteAsPlainText(view, pasted);
+          return false;
+        }
         const command = commandOf(event, ["send", "sendDone"]);
         if (command === null) return false;
         send.current(command === "sendDone");
@@ -211,6 +240,7 @@ export function RichEditor({
       attributes: { class: "compose-body", "aria-label": t("Message"), role: "textbox", "aria-multiline": "true" },
       // Pasted images are stored first: the editor shows them once they are.
       handlePaste: (_view, event) => {
+        pasted.current = true;
         const files = [...(event.clipboardData?.files ?? [])].filter((file) => IMAGE_TYPES.includes(file.type));
         if (files.length === 0 || !images.current) return false;
         images.current(files);
