@@ -1,0 +1,119 @@
+// @vitest-environment jsdom
+// A message card in a conversation: its head folds it (#364) except on its
+// own controls, and a chevron shows its From/To/Cc/Date (#346).
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { MessageDetail, MessageSummary, ThreadEntry } from "./accounts";
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(() => Promise.resolve(null)) }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(() => Promise.resolve(() => {})) }));
+// Light or dark: jsdom answers neither.
+window.matchMedia ??= ((query: string) => ({
+  matches: false,
+  media: query,
+  addEventListener: () => {},
+  removeEventListener: () => {},
+})) as unknown as typeof window.matchMedia;
+const { ThreadMessage } = await import("./ReadingPane");
+
+afterEach(cleanup);
+
+const message: MessageSummary = {
+  id: 7,
+  mailbox_id: 1,
+  uid: 7,
+  subject: "Lunch?",
+  from: { name: "Ada Lovelace", address: "ada@example.org" },
+  to: [{ name: "Bob", address: "bob@example.org" }],
+  received_at: Date.UTC(2026, 11, 3, 11),
+  sent_at: Date.UTC(2026, 11, 3, 11),
+  seen: true,
+  flagged: false,
+  answered: false,
+  size: 100,
+  pinned: false,
+  aside: false,
+  snoozed_until: null,
+  remind_at: null,
+  reminded: false,
+  listed_at: Date.UTC(2026, 11, 3, 11),
+} as MessageSummary;
+const detail: MessageDetail = {
+  message,
+  mailbox_id: 1,
+  to: message.to,
+  cc: [],
+  text: "Shall we?",
+  has_html: false,
+  remote_images: 0,
+  attachments: [],
+};
+const entry: ThreadEntry = { message, mailbox_id: 1, mailbox_name: "Inbox", mailbox_role: "inbox" };
+
+const card = ({ onToggle }: { onToggle: (() => void) | null }) => {
+  const onSender = vi.fn();
+  const onPalette = vi.fn();
+  const { container } = render(
+    <ThreadMessage
+      entry={entry}
+      accountId="a"
+      detail={{ state: "ready", detail }}
+      expanded
+      otherFolder={false}
+      onToggle={onToggle}
+      actionsFor={() => []}
+      onPalette={onPalette}
+      onSender={onSender}
+    />,
+  );
+  return { container, onSender, onPalette };
+};
+
+describe("an open card in a conversation of several", () => {
+  it("folds from anywhere on its head, its time too", () => {
+    const onToggle = vi.fn();
+    const { container } = card({ onToggle });
+    fireEvent.click(container.querySelector(".mail-head time") as HTMLElement);
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    fireEvent.click(container.querySelector(".mail-head") as HTMLElement);
+    expect(onToggle).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole("button", { name: /^Ada Lovelace/ }));
+    expect(onToggle).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not fold from its own controls", () => {
+    const onToggle = vi.fn();
+    const { onSender, onPalette } = card({ onToggle });
+    fireEvent.click(screen.getByRole("button", { name: "About Ada Lovelace" }));
+    expect(onSender).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(onPalette).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Show details" }));
+    expect(onToggle).not.toHaveBeenCalled();
+  });
+
+  it("shows and hides its details with the chevron", () => {
+    const { container } = card({ onToggle: vi.fn() });
+    const chevron = screen.getByRole("button", { name: "Show details" });
+    expect(chevron.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(chevron);
+    const details = container.querySelector("dl.mail-details");
+    expect(details?.id).toBe("mail-details-7");
+    expect(chevron.getAttribute("aria-controls")).toBe("mail-details-7");
+    expect(screen.getByRole("button", { name: "Hide details" }).getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Hide details" }));
+    expect(container.querySelector("dl.mail-details")).toBeNull();
+  });
+});
+
+describe("the only message of a conversation", () => {
+  it("has no fold: its sender's name is not a button, and the chevron shows the details", () => {
+    const { container } = card({ onToggle: null });
+    expect(screen.queryByRole("button", { name: /^Ada Lovelace/ })).toBeNull();
+    expect(container.querySelector(".mail-head.foldable")).toBeNull();
+    fireEvent.click(container.querySelector(".mail-who") as HTMLElement);
+    expect(container.querySelector("dl.mail-details")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show details" }));
+    expect(container.querySelector("dl.mail-details")).not.toBeNull();
+  });
+});

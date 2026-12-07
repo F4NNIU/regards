@@ -3201,6 +3201,8 @@ button.list-title:hover {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  /* The pane keeps the reader in place itself (steadyScroll.ts): WebKit has no anchoring, Chromium's would correct twice. */
+  overflow-anchor: none;
   padding: 4px 12px 40px;
 }
 
@@ -3227,7 +3229,7 @@ button.list-title:hover {
 }
 
 .mail-card {
-  padding: 14px 16px 8px;
+  padding: 0 16px 8px;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--bg-elev);
@@ -3303,7 +3305,8 @@ button.list-title:hover {
   gap: 11px;
   width: 100%;
   min-width: 0;
-  padding: 11px 16px;
+  min-height: 48px;
+  padding: 0 16px;
 }
 
 /* A folded message: who, then the start of what they wrote. */
@@ -3344,10 +3347,20 @@ button.list-title:hover {
   white-space: nowrap;
 }
 
+/*
+ * An open card's head is as tall as a folded card's line, its avatar in the
+ * same place: opening or folding a card does not move it (#364). Anywhere on
+ * it but its controls folds the card again.
+ */
 .mail-head {
   display: flex;
   align-items: center;
   gap: 11px;
+  min-height: 48px;
+}
+
+.mail-head.foldable {
+  cursor: pointer;
 }
 
 .mail-head .icon-btn {
@@ -3355,10 +3368,27 @@ button.list-title:hover {
   color: var(--muted);
 }
 
+.mail-head .when {
+  margin-left: auto;
+}
+
+/* From, To, Cc and Date under the head: the chevron after the recipients, turned when shown (#346). */
+.mail-head .details-toggle {
+  margin: 0 0 0 -6px;
+}
+
+.details-toggle .icon {
+  transition: transform 0.15s ease;
+}
+
+.details-toggle.open .icon {
+  transform: rotate(180deg);
+}
+
 /* Sender in bold, then "to" and the recipients in the accent colour, on one line. */
 .mail-who {
   display: flex;
-  flex: 1;
+  flex: 0 1 auto;
   align-items: baseline;
   gap: 6px;
   min-width: 0;
@@ -3410,7 +3440,7 @@ button.list-title:hover {
 }
 
 .mail-body {
-  padding-top: 12px;
+  padding-top: 6px;
 }
 
 .notice {
