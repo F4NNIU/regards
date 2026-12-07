@@ -2,6 +2,7 @@ import {
   type ClipboardEvent,
   type KeyboardEvent,
   type MutableRefObject,
+  type PointerEvent as ReactPointerEvent,
   type Ref,
   useEffect,
   useId,
@@ -14,7 +15,9 @@ import { forgetPerson, formatRecipients, invalidAddresses, parseRecipients, sugg
 import { Icon } from "./icons";
 import { usePrefs } from "./prefs";
 import { fieldText, isAddress, marked, pastedList, splitTyped, typingStart, withAdded } from "./recipients";
+import { RECIPIENT_ORDER, recipientKey, type RecipientDrag, type RecipientField } from "./recipientMoves";
 import { composing, compositionEnd } from "./shortcuts";
+import type { RecipientDragState } from "./useRecipientDrag";
 import { t } from "./i18n";
 
 /**
@@ -33,6 +36,9 @@ import { t } from "./i18n";
  * - A pasted list (by commas, lines or tabs) becomes chips; so does what is
  *   typed when the field is left, so nothing typed is lost.
  * - Shift+Delete on a suggestion, or its ×, stops suggesting that person.
+ * - A chip dragged past 5px goes with the pointer, into any of the three
+ *   fields (the composer holds that); Ctrl/Cmd+Left and Right move the chip
+ *   one field that way, To and Bcc being the ends.
  *
  * `value` stays text (`Name <address>, …`, then what is being typed): what
  * the composer saves and sends.
@@ -45,6 +51,11 @@ export function AddressInput({
   label,
   placeholder,
   besides = "",
+  field,
+  activeDrag = null,
+  movable = true,
+  onDragBegin,
+  onMove,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -55,13 +66,23 @@ export function AddressInput({
   placeholder?: string;
   /** The other address fields' text: their people are not suggested here. */
   besides?: string;
+  /** Which field this is: To, Cc or Bcc. */
+  field: RecipientField;
+  /** The chip being dragged just now, and where it would go. */
+  activeDrag?: RecipientDragState | null;
+  /** Whether a chip may be picked up: not while the message is going. */
+  movable?: boolean;
+  /** A chip was picked up and moved past the threshold: follow the pointer with it. */
+  onDragBegin?: (drag: RecipientDrag, chip: HTMLElement, at: PointerEvent) => void;
+  /** The keyboard moved a chip to another field. */
+  onMove?: (drag: RecipientDrag, to: RecipientField) => void;
 }) {
   const [typed, setTyped] = useState("");
   const [open, setOpen] = useState(false);
   const [suggestions, setSuggestions] = useState<Person[]>([]);
   const [active, setActive] = useState(0);
   const listId = useId();
-  const field = useRef<HTMLInputElement | null>(null);
+  const entry = useRef<HTMLInputElement | null>(null);
   const chips = useRef<(HTMLButtonElement | null)[]>([]);
   // Settings › Composer › Suggest people: off, nothing is suggested.
   const suggesting = usePrefs().suggestPeople;
@@ -148,7 +169,7 @@ export function AddressInput({
       formatRecipients([people[at]]),
     );
     setOpen(false);
-    field.current?.focus();
+    entry.current?.focus();
   };
 
   const keys = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -215,18 +236,59 @@ export function AddressInput({
     const whole = isAddress(last) || /<[^<>]+>/.test(last);
     write(withAdded(people, [...added, ...(whole ? parseRecipients(last) : [])]), whole ? "" : rest.trimStart());
   };
+  /**
+   * A chip goes with the pointer once it has moved more than 5px: below that
+   * it is a click, or the first half of the double click that edits it.
+   *
+   * Nothing is prevented here: a prevented pointerdown takes the click with
+   * it, and the × and the double click with that. The browser is kept out of
+   * it by CSS (`user-select`, `-webkit-user-drag`) instead.
+   */
+  const pickUp = (person: Person, event: ReactPointerEvent<HTMLSpanElement>) => {
+    if (!movable || event.button !== 0 || !event.isPrimary) return;
+    // The × removes the chip: it does not pick it up.
+    if ((event.target as HTMLElement).closest(".address-chip-remove")) return;
+    const chip = event.currentTarget;
+    const pointerId = event.pointerId;
+    const start = { x: event.clientX, y: event.clientY };
+    let started = false;
+    function stop() {
+      window.removeEventListener("pointermove", moved);
+      window.removeEventListener("pointerup", stop);
+      window.removeEventListener("pointercancel", stop);
+    }
+    function moved(held: PointerEvent) {
+      if (held.pointerId !== pointerId || started) return;
+      if (Math.hypot(held.clientX - start.x, held.clientY - start.y) <= 5) return;
+      started = true;
+      stop();
+      onDragBegin?.({ from: field, identity: recipientKey(person) }, chip, held);
+    }
+    window.addEventListener("pointermove", moved);
+    window.addEventListener("pointerup", stop);
+    window.addEventListener("pointercancel", stop);
+  };
+
   const chipKeys = (at: number) => (event: KeyboardEvent<HTMLButtonElement>) => {
+    const mod = event.metaKey || event.ctrlKey;
+    if (mod && !event.altKey && !event.shiftKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+      event.preventDefault();
+      const to = RECIPIENT_ORDER[RECIPIENT_ORDER.indexOf(field) + (event.key === "ArrowLeft" ? -1 : 1)];
+      // To and Bcc are the ends: a chip there stays there.
+      if (to) onMove?.({ from: field, identity: recipientKey(people[at]) }, to);
+      return;
+    }
     if (event.key === "Backspace" || event.key === "Delete") {
       event.preventDefault();
       remove(at);
-      field.current?.focus();
+      entry.current?.focus();
     } else if (event.key === "ArrowLeft") {
       event.preventDefault();
       chips.current[Math.max(0, at - 1)]?.focus();
     } else if (event.key === "ArrowRight") {
       event.preventDefault();
       if (at < people.length - 1) chips.current[at + 1]?.focus();
-      else field.current?.focus();
+      else entry.current?.focus();
     } else if (event.key === "Enter" || event.key === "F2") {
       event.preventDefault();
       edit(at);
@@ -235,22 +297,43 @@ export function AddressInput({
   const highlight = (text: string) =>
     marked(text, query).map((piece, at) => (piece.mark ? <mark key={at}>{piece.text}</mark> : piece.text));
 
+  const dropping = activeDrag?.drop?.field === field;
+
   return (
     <span
-      className={shown ? "address-input suggesting" : "address-input"}
+      className={["address-input", shown && "suggesting", dropping && "drop-target"].filter(Boolean).join(" ")}
+      data-recipient-field={field}
       // A click beside the chips goes to the typing.
       onMouseDown={(event) => {
         if (event.target !== event.currentTarget) return;
         event.preventDefault();
-        field.current?.focus();
+        entry.current?.focus();
       }}
     >
       {people.map((person, at) => {
         const named = person.name || person.address || "";
         const wrong = invalidAddresses([person]).length > 0;
         const full = formatRecipients([person]);
+        const identity = recipientKey(person);
+        const held = activeDrag?.drag.from === field && activeDrag.drag.identity === identity;
+        // Where a chip let go now would land: a line before that chip, or past the last one.
+        const drop = activeDrag?.drop?.field === field ? activeDrag.drop.index : null;
         return (
-          <span key={`${at}-${person.address}`} className={wrong ? "address-chip invalid" : "address-chip"}>
+          <span
+            key={`${at}-${person.address}`}
+            className={[
+              "address-chip",
+              wrong && "invalid",
+              held && "dragging",
+              drop === at && "drop-before",
+              drop === people.length && at === people.length - 1 && "drop-after",
+            ]
+              .filter(Boolean)
+              .join(" ")}
+            data-chip-index={at}
+            data-recipient-key={identity}
+            onPointerDown={(event) => pickUp(person, event)}
+          >
             <button
               type="button"
               tabIndex={-1}
@@ -285,7 +368,7 @@ export function AddressInput({
       })}
       <input
         ref={(node) => {
-          field.current = node;
+          entry.current = node;
           if (typeof inputRef === "function") inputRef(node);
           else if (inputRef) (inputRef as MutableRefObject<HTMLInputElement | null>).current = node;
         }}

@@ -65,13 +65,23 @@ fn name(path: &std::path::Path) -> String {
         .unwrap_or_default()
 }
 
+/// Whether a drag carries files at all.
+///
+/// Wry reports the webview's own drags too — a chip dragged between address
+/// fields, a selection, a link — as a drag with no path in it. Those are not
+/// files to attach, and the composer must not say "Drop to attach" for them.
+fn has_files(paths: &[PathBuf]) -> bool {
+    !paths.is_empty()
+}
+
 /// Tell the UI files are being dragged over the window (`files_drag`), and
 /// what was dropped (`files_dropped`): that window only, as each composer
 /// window takes the files dropped on it.
 pub(crate) fn on_window(window: &Window, event: &DragDropEvent) {
     match event {
-        DragDropEvent::Enter { .. } => {
-            let _ = window.emit_to(window.label(), "files_drag", serde_json::json!({ "over": true }));
+        DragDropEvent::Enter { paths, .. } => {
+            let over = has_files(paths);
+            let _ = window.emit_to(window.label(), "files_drag", serde_json::json!({ "over": over }));
         }
         DragDropEvent::Leave => {
             let _ = window.emit_to(window.label(), "files_drag", serde_json::json!({ "over": false }));
@@ -79,6 +89,10 @@ pub(crate) fn on_window(window: &Window, event: &DragDropEvent) {
         DragDropEvent::Drop { paths, position } => {
             let at = position.to_logical::<f64>(window.scale_factor().unwrap_or(1.0));
             let _ = window.emit_to(window.label(), "files_drag", serde_json::json!({ "over": false }));
+            // The webview's own drag: there is no file to attach.
+            if !has_files(paths) {
+                return;
+            }
             let files: Vec<DroppedFile> = paths
                 .iter()
                 .map(|path| DroppedFile {
@@ -162,5 +176,12 @@ mod tests {
         assert!(!is_image(std::path::Path::new("/tmp/report.pdf")));
         assert!(!is_image(std::path::Path::new("/tmp/folder")));
         assert_eq!(name(std::path::Path::new("/tmp/report.pdf")), "report.pdf");
+    }
+
+    #[test]
+    fn only_a_drag_with_paths_carries_files() {
+        // A chip dragged between address fields, or a selection: no path at all.
+        assert!(!has_files(&[]));
+        assert!(has_files(&[PathBuf::from("/tmp/report.pdf")]));
     }
 }

@@ -46,6 +46,8 @@ import { type Template, type Written, useTemplateOnDraft } from "./templates";
 import { fileKind, fileSize, laterDate } from "./format";
 import { Icon } from "./icons";
 import { type Anchor, anchorOf, Menu, type MenuEntry, type MenuRequest } from "./Menu";
+import { moveRecipient, recipientKey, type RecipientDrag, type RecipientField } from "./recipientMoves";
+import { useRecipientDrag } from "./useRecipientDrag";
 import { getPrefs } from "./prefs";
 import { type CommandId, commandOf, composing, compositionEnd, useShortcuts, withKey } from "./shortcuts";
 import { t } from "./i18n";
@@ -118,6 +120,8 @@ export function Composer({
   const [fromMenu, setFromMenu] = useState<MenuRequest | null>(null);
   const [fields, setFields] = useState<Fields | null>(null);
   const [copies, setCopies] = useState(false);
+  /** Where a chip just went, said out loud for those who cannot see it go. */
+  const [moved, setMoved] = useState("");
   const [status, setStatus] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
   // What the daemon asked about before sending (send again to go anyway), and what was asked already.
@@ -531,6 +535,8 @@ export function Composer({
       onFilesDropped((dropped) => {
         if (gone) return;
         setDragging(false);
+        // A drag the webview made itself (a chip, a selection): no file in it.
+        if (dropped.files.length === 0) return;
         if (frozen) {
           setError(t("This message is being sent. Undo it first to attach files."));
           return;
@@ -661,6 +667,49 @@ export function Composer({
 
   const locked = Boolean(draft?.sending) || busy;
   const hasRecipients = fields ? `${fields.to}${fields.cc}${fields.bcc}`.trim().length > 0 : false;
+
+  /** A field as the words say it: To, Cc or Bcc. */
+  const fieldName = (field: RecipientField) => t(field === "to" ? "To" : field === "cc" ? "Cc" : "Bcc");
+  /** Who a chip is, as it is written there. */
+  const who = (drag: RecipientDrag) =>
+    parseRecipients(fields?.[drag.from] ?? "").find((person) => recipientKey(person) === drag.identity)?.name ||
+    drag.identity;
+
+  /**
+   * A chip went to another field: the three fields' text, written anew, in one
+   * go — and nothing at all when it went back where it was.
+   */
+  const move = (drag: RecipientDrag, to: RecipientField, index?: number) => {
+    if (!fields) return;
+    const next = moveRecipient(fields, drag, to, index);
+    if (!next) return;
+    setWarnings([]);
+    setFields({ ...fields, to: next.to, cc: next.cc, bcc: next.bcc });
+    setMoved(t("{person} moved to {field}.", { person: who(drag), field: fieldName(to) }));
+  };
+  const dragChip = useRecipientDrag({
+    movable: !locked,
+    onDrop: (drag, drop) => move(drag, drop.field, drop.index),
+  });
+  /** A chip is picked up: every field is in sight, so it has somewhere to go. */
+  const pickUpChip = (drag: RecipientDrag, chip: HTMLElement, at: PointerEvent) => {
+    setCopies(true);
+    dragChip.begin(drag, chip, at);
+  };
+  /** A chip moved a field with the keyboard: shown, moved, and the focus goes with it. */
+  const moveByKey = (drag: RecipientDrag, to: RecipientField) => {
+    // The field it goes to may be folded away: a chip must not land out of sight.
+    setCopies(true);
+    move(drag, to);
+    // The chip it was has gone with the render: the focus goes to the same person
+    // where it now is, or the keyboard is left with nothing.
+    window.requestAnimationFrame(() => {
+      const root = document.querySelector(`[data-recipient-field="${to}"]`);
+      const chips = [...(root?.querySelectorAll<HTMLElement>("[data-recipient-key]") ?? [])];
+      chips.find((chip) => chip.dataset.recipientKey === drag.identity)?.querySelector<HTMLElement>(".address-chip-name")?.focus();
+    });
+  };
+
   // Images in the text are shown there, not as files.
   const files = draft?.attachments.filter((file) => !file.content_id) ?? [];
   const total = files.reduce((sum, file) => sum + file.size, 0);
@@ -832,17 +881,23 @@ export function Composer({
               placeholder={t("Subject")}
               aria-label={t("Subject")}
             />
-            {/* Not a label: a label may hold one control, and this line also has the Cc Bcc button. */}
-            <div className="address-line">
+            {/* Not a label: a label may hold one control, and this line also has the Cc Bcc button.
+                Not a place to drag the window by either, if the header ever comes to hold these. */}
+            <div className="address-line" data-tauri-drag-region="false">
               <span onClick={() => toField.current?.focus()}>{t("To")}</span>
               <AddressInput
                 inputRef={toField}
+                field="to"
                 label={t("To")}
                 value={fields.to}
                 onChange={(to) => change("to")({ target: { value: to } })}
                 accountId={accountId ?? null}
                 besides={`${fields.cc}, ${fields.bcc}`}
                 placeholder={t("name@example.org, …")}
+                activeDrag={dragChip.active}
+                movable={!locked}
+                onDragBegin={pickUpChip}
+                onMove={moveByKey}
               />
               {!copies && (
                 <button type="button" className="link" onClick={() => setCopies(true)}>
@@ -853,30 +908,44 @@ export function Composer({
             {copies && (
               <>
                 {/* Not labels either: the chips are controls too. */}
-                <div className="address-line">
+                <div className="address-line" data-tauri-drag-region="false">
                   <span onClick={() => ccField.current?.focus()}>{t("Cc")}</span>
                   <AddressInput
                     inputRef={ccField}
+                    field="cc"
                     label={t("Cc")}
                     value={fields.cc}
                     onChange={(cc) => change("cc")({ target: { value: cc } })}
                     accountId={accountId ?? null}
                     besides={`${fields.to}, ${fields.bcc}`}
+                    activeDrag={dragChip.active}
+                    movable={!locked}
+                    onDragBegin={pickUpChip}
+                    onMove={moveByKey}
                   />
                 </div>
-                <div className="address-line">
+                <div className="address-line" data-tauri-drag-region="false">
                   <span onClick={() => bccField.current?.focus()}>{t("Bcc")}</span>
                   <AddressInput
                     inputRef={bccField}
+                    field="bcc"
                     label={t("Bcc")}
                     value={fields.bcc}
                     onChange={(bcc) => change("bcc")({ target: { value: bcc } })}
                     accountId={accountId ?? null}
                     besides={`${fields.to}, ${fields.cc}`}
+                    activeDrag={dragChip.active}
+                    movable={!locked}
+                    onDragBegin={pickUpChip}
+                    onMove={moveByKey}
                   />
                 </div>
               </>
             )}
+            {/* Where a chip went, for those who cannot see it go. */}
+            <span className="sr-only" aria-live="polite">
+              {moved}
+            </span>
             <Suspense fallback={<p className="muted small">{t("Opening the editor…")}</p>}>
               <RichEditor
                 key={editorKey}
