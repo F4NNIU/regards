@@ -111,6 +111,30 @@ const Indent = Extension.create({
   },
 });
 
+/**
+ * The quoted message under a reply keeps its `type="cite"`: it marks quoted
+ * history, which readers fold (here, Apple Mail, Thunderbird). The editor's
+ * quote had no such attribute, so the mark was gone once the text was
+ * changed. A quote made with the Quote button has none, as before.
+ */
+export const Cited = Extension.create({
+  name: "cited",
+  addGlobalAttributes() {
+    return [
+      {
+        types: ["blockquote"],
+        attributes: {
+          cite: {
+            default: false,
+            parseHTML: (element: HTMLElement) => element.getAttribute("type")?.toLowerCase() === "cite",
+            renderHTML: (attributes: Record<string, unknown>) => (attributes.cite ? { type: "cite" } : {}),
+          },
+        },
+      },
+    ];
+  },
+});
+
 /** Fonts and sizes offered, as the daemon lets them through (`sanitize_outgoing`); none is the reader's own. */
 const FONTS = [
   // The families are the ones styles.css gives each font in the message (`[data-font]`).
@@ -189,6 +213,7 @@ export function RichEditor({
       InlineImage,
       Colours,
       Indent,
+      Cited,
       // Simple tables: a header row, then rows; columns keep their own widths.
       Table.configure({ resizable: false }),
       TableRow,
