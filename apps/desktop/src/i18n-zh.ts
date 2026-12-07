@@ -1059,6 +1059,7 @@ export const ZH: Record<string, Entry> = {
   "{notes} about {people} go, in every account. This can't be undone.": "所有账户中关于 {people} 的 {notes}都将删除。此操作无法撤销。",
   "{person}, not an address. Backspace removes it, Enter edits it.": "{person}，不是有效地址。按 Backspace 移除，按 Enter 编辑。",
   "{person}. Backspace removes it, Enter edits it.": "{person}。按 Backspace 移除，按 Enter 编辑。",
+  "{person} moved to {field}.": "已把 {person} 移到{field}。",
   "{port} with {security}": "{port}（{security}）",
   "{problem}. Copy the request instead, and paste it in {app}.": "{problem}。请改为复制请求，并粘贴到 {app} 中。",
   "{provider} · you sign in in your browser": "{provider} · 在浏览器中登录",
