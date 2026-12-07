@@ -12,6 +12,7 @@ import { commandOf } from "./shortcuts";
 import "prosemirror-view/style/prosemirror.css";
 import "prosemirror-gapcursor/style/gapcursor.css";
 import { t } from "./i18n";
+import { composing } from "./ime";
 import { Select } from "./SettingsControls";
 
 /** An image in the text, shown from its bytes, marked with its Content-ID (images.ts). */
@@ -404,6 +405,7 @@ export function RichEditor({
               aria-label={t("Link address")}
               onChange={(event) => setLinking(event.target.value)}
               onKeyDown={(event) => {
+                if (composing(event)) return;
                 if (event.key === "Enter") {
                   event.preventDefault();
                   applyLink();

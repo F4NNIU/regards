@@ -22,6 +22,7 @@ import { SEARCH_CHIPS, hasTerm, toggleTerm } from "./search";
 import { useShortcuts, withKey } from "./shortcuts";
 import { DRAG_TYPE, type DragPayload } from "./Sidebar";
 import { t, tn } from "./i18n";
+import { composing } from "./ime";
 import { Select } from "./SettingsControls";
 
 /** "Someday" in the daemon: no time to come back (regards_store::marks::SOMEDAY). */
@@ -1044,6 +1045,7 @@ function SearchBar({
           spellCheck={false}
           onChange={(event) => onQuery(event.target.value)}
           onKeyDown={(event) => {
+            if (composing(event)) return;
             if (event.key === "Escape") {
               event.preventDefault();
               event.stopPropagation();

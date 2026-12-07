@@ -15,6 +15,7 @@ import { Icon } from "./icons";
 import { usePrefs } from "./prefs";
 import { fieldText, isAddress, marked, pastedList, splitTyped, typingStart, withAdded } from "./recipients";
 import { t } from "./i18n";
+import { composing } from "./ime";
 
 /**
  * A To, Cc or Bcc field: its people as chips, then what is being typed, with
@@ -151,6 +152,7 @@ export function AddressInput({
   };
 
   const keys = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (composing(event)) return;
     const tab = event.key === "Tab" && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
     if (shown) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {

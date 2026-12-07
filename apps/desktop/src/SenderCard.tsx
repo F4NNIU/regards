@@ -11,6 +11,7 @@ import { useShortcuts } from "./shortcuts";
 import { type Explanation, type Policy, SECTION_LABELS, blockSender, blockableDomain, explain, reasonText, setSender, setSenderQuiet } from "./smart";
 import { useDialogFocus } from "./dialogFocus";
 import { t, tn } from "./i18n";
+import { composing } from "./ime";
 import { Select } from "./SettingsControls";
 
 /** Where a sender's mail goes: sorted by Regards, or always one section. */
@@ -380,6 +381,7 @@ function SenderNotes({
                     value={editing.text}
                     onChange={(event) => setEditing({ id: note.id, text: event.target.value })}
                     onKeyDown={(event) => {
+                      if (composing(event)) return;
                       if (event.key === "Enter") save();
                       if (event.key === "Escape") {
                         event.stopPropagation();
@@ -455,6 +457,7 @@ function SenderNotes({
           value={adding}
           onChange={(event) => setAdding(event.target.value)}
           onKeyDown={(event) => {
+            if (composing(event)) return;
             if (event.key === "Enter") add();
           }}
         />
