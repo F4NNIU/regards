@@ -29,6 +29,8 @@ const SOMEDAY = 32_503_680_000_000;
 
 /** When the list is this close to its end, the next page is fetched. */
 const PREFETCH_PX = 800;
+/** Gmail labels a row shows before its subject; more are counted ("+2"), named on hover. */
+const ROW_LABELS = 2;
 
 /** The top of a list: its name on two lines (with a menu when it has one), and buttons on the right. */
 export function ListHeader({
@@ -474,6 +476,7 @@ export function MessageList({
     const isPicked = picked.has(item.id);
     const actions = actionsFor([item]);
     const snoozedUntil = item.snoozed_until !== null && item.snoozed_until < SOMEDAY ? item.snoozed_until : null;
+    const labels = labelsOf?.(item) ?? [];
     const button = (action: Action, size: number, className: string) => (
       <button
         key={action.id}
@@ -535,19 +538,39 @@ export function MessageList({
             <Avatar person={correspondent(item, own)} size="sm" colour={accountColour(prefs, item.accountId)} />
           </span>
           <span className="from">{who(item, own)}</span>
-          <span className="subject">
+          <span className={labels.length > 0 ? "subject with-labels" : "subject"}>
             {item.pinned && <Icon name="pinFilled" size={13} className="pinned" />}
             {item.muted && (
               <span className="muted-mark" title={t("Muted: new mail here tells of nothing")}>
                 <Icon name="bellOff" size={13} />
               </span>
             )}
-            {labelsOf?.(item).map((label) => (
-              <span key={label.id} className="label-chip">
-                {label.name}
-              </span>
-            ))}
-            {item.subject || t("(no subject)")}
+            {labels.length > 0 ? (
+              <>
+                {/* The labels give way to the subject: two at most, then how many more, each name cut short if need be. */}
+                <span className="label-chips">
+                  {labels.slice(0, ROW_LABELS).map((label) => (
+                    <span key={label.id} className="label-chip" title={label.name}>
+                      {label.name}
+                    </span>
+                  ))}
+                  {labels.length > ROW_LABELS && (
+                    <span
+                      className="label-chip more"
+                      title={labels
+                        .slice(ROW_LABELS)
+                        .map((label) => label.name)
+                        .join(", ")}
+                    >
+                      +{labels.length - ROW_LABELS}
+                    </span>
+                  )}
+                </span>
+                <span className="subject-text">{item.subject || t("(no subject)")}</span>
+              </>
+            ) : (
+              item.subject || t("(no subject)")
+            )}
           </span>
           <span className="marks">
             {item.thread_size !== undefined && item.thread_size > 1 && (
