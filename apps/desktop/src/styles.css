@@ -4339,6 +4339,12 @@ body.dragging-recipient {
   user-select: none;
 }
 
+/* The cursor over the fields says so too: these set one of their own. */
+body.dragging-recipient .address-input,
+body.dragging-recipient .address-chip-name {
+  cursor: grabbing;
+}
+
 /* Someone in the field: the name, the address on hover. Held, it goes with the
    pointer: the browser is kept out of it here, since a prevented pointerdown
    would take the click and the double click with it. */

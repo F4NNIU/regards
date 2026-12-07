@@ -268,6 +268,7 @@ export function AddressInput({
     window.addEventListener("pointerup", stop);
     window.addEventListener("pointercancel", stop);
   };
+
   const chipKeys = (at: number) => (event: KeyboardEvent<HTMLButtonElement>) => {
     const mod = event.metaKey || event.ctrlKey;
     if (mod && !event.altKey && !event.shiftKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
