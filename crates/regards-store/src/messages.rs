@@ -397,6 +397,20 @@ pub fn awaits_target(conn: &Connection, id: i64) -> Result<bool, StoreError> {
     Ok(waits == Some(1))
 }
 
+/// The Message-IDs of the messages moved to `mailbox_id` without a new UID
+/// that still wait for its sync ([`complete_move`]): what that sync looks
+/// for, since the server may never count them as new there (#353).
+pub fn awaited_in(conn: &Connection, mailbox_id: i64) -> Result<Vec<String>, StoreError> {
+    let mut statement = conn.prepare_cached(
+        "SELECT DISTINCT message_id_header FROM messages \
+         WHERE moving_to = ?1 AND awaits_target = 1 AND message_id_header IS NOT NULL",
+    )?;
+    let ids = statement
+        .query_map([mailbox_id], |row| row.get(0))?
+        .collect::<Result<Vec<String>, _>>()?;
+    Ok(ids)
+}
+
 /// Remove every message of a mailbox, for example after a UIDVALIDITY change.
 pub fn clear(tx: &Transaction<'_>, mailbox_id: i64) -> Result<usize, StoreError> {
     Ok(tx.execute("DELETE FROM messages WHERE mailbox_id = ?1", [mailbox_id])?)

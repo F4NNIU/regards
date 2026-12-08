@@ -1047,6 +1047,7 @@ fn plan_moves(tx: &rusqlite::Transaction<'_>, requests: &[(i64, i64)], now: i64)
     let mut groups: BTreeMap<(i64, i64), BTreeSet<u32>> = BTreeMap::new();
     let mut inverse = Vec::new();
     let mut moved = 0;
+    let mut waiting = 0;
     let mut accounts = BTreeSet::new();
     for (id, target) in requests {
         let message = messages::get(tx, *id)?
@@ -1071,11 +1072,11 @@ fn plan_moves(tx: &rusqlite::Transaction<'_>, requests: &[(i64, i64)], now: i64)
         if shown_in == *target {
             continue;
         }
-        // Moved by the server without a new UID: nothing to move until its target's sync brings it.
+        // Moved by the server without a new UID: nothing to move until its
+        // target's sync brings it. The others of a batch go on without it.
         if messages::awaits_target(tx, *id)? {
-            return Err(StoreError::Conflict(
-                "This message is still being moved. Try again in a moment.".into(),
-            ));
+            waiting += 1;
+            continue;
         }
         inverse.push((*id, shown_in));
         moved += 1;
@@ -1092,6 +1093,11 @@ fn plan_moves(tx: &rusqlite::Transaction<'_>, requests: &[(i64, i64)], now: i64)
             .entry((message.mailbox_id, *target))
             .or_default()
             .insert(message.uid);
+    }
+    if moved == 0 && waiting > 0 {
+        return Err(StoreError::Conflict(
+            "This message is still being moved. Try again in a moment.".into(),
+        ));
     }
     for ((source, target), uids) in groups {
         let mailbox =
@@ -1375,6 +1381,30 @@ mod tests {
                 ..regards_core::headers::Headers::default()
             },
         }
+    }
+
+    #[tokio::test]
+    async fn a_batch_moves_on_without_a_message_still_being_moved() {
+        let temp = tempfile::tempdir().unwrap();
+        let (store, inbox, archive, message) = inbox_and_archive(&temp).await;
+        store
+            .write(move |tx| {
+                // Moved to the archive without a new UID: it waits there.
+                plan_moves(tx, &[(message, archive)], 10)?;
+                messages::complete_move(tx, inbox, archive, &[1], None)?;
+                messages::upsert(tx, archive, &[seen_on_server(3, "c@x")])?;
+                let other = messages::by_uids(tx, archive, &[3])?[0].id;
+
+                // Both selected and moved back: the other one goes, the waiting one stays.
+                let (count, inverse, _) = plan_moves(tx, &[(message, inbox), (other, inbox)], 20)?;
+                assert_eq!(count, 1);
+                assert_eq!(inverse, [(other, archive)]);
+                assert_eq!(messages::get(tx, other)?.unwrap().moving_to, Some(inbox));
+                assert!(messages::awaits_target(tx, message)?);
+                Ok(())
+            })
+            .await
+            .unwrap();
     }
 
     #[tokio::test]

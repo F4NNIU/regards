@@ -567,6 +567,18 @@ mod tests {
         assert_eq!(shown(archive).await, [(2, true)]);
         let waiting = store.read(move |c| messages::list(c, archive, 10, None)).await.unwrap()[0].id;
         assert!(store.read(move |c| messages::awaits_target(c, waiting)).await.unwrap());
+        // What Archive's sync looks for by Message-ID; the inbox awaits nothing.
+        assert_eq!(
+            store.read(move |c| messages::awaited_in(c, archive)).await.unwrap(),
+            ["two@x"]
+        );
+        assert!(
+            store
+                .read(move |c| messages::awaited_in(c, inbox))
+                .await
+                .unwrap()
+                .is_empty()
+        );
         // The inbox's sync sees UID 2 gone from it: the message stays, as it is in Archive now.
         let removed = store
             .write(move |tx| messages::delete_uids(tx, inbox, &[2]))
@@ -582,6 +594,13 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(shown(archive).await, [(50, false)]);
+        assert!(
+            store
+                .read(move |c| messages::awaited_in(c, archive))
+                .await
+                .unwrap()
+                .is_empty()
+        );
 
         // A sync of Archive already fetched message 1 there: the moved row goes at once.
         let one = arrived(60, "one@x");

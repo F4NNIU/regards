@@ -13,7 +13,9 @@ use crate::State;
 use crate::feed::Feed;
 use regards_core::headers;
 use regards_core::mailbox::{Candidate, Role, assign_roles};
-use regards_imap::{Auth, FlagUpdate, Flags, ImapError, ImapServer, MessageSet, Selected, Session, Since};
+use regards_imap::{
+    Auth, FetchedHeaders, FlagUpdate, Flags, ImapError, ImapServer, MessageSet, SearchTerm, Selected, Session, Since,
+};
 use regards_ipc::protocol::SyncState;
 use regards_store::StoreError;
 use regards_store::accounts;
@@ -382,6 +384,10 @@ pub(crate) struct Changes {
     pub(crate) unreadable: usize,
 }
 
+/// How many messages moved here without a new UID one sync looks for: one
+/// UID SEARCH each. More wait for the next sync.
+const MOVED_LOOKUPS: usize = 50;
+
 pub(crate) async fn sync_mailbox(
     state: &State,
     session: &mut Session,
@@ -438,6 +444,42 @@ pub(crate) async fn sync_mailbox(
             .collect::<Vec<_>>();
     }
 
+    // Messages moved here without a new UID (no COPYUID) wait for this sync,
+    // but the server may never count them as new here (#353): look for them
+    // by Message-ID. They were moved, not received: they are no news, end no
+    // snooze and do not go to Junk.
+    let mut moved_here = Vec::new();
+    if !plan.reset {
+        let awaited = state
+            .store
+            .read(move |conn| messages::awaited_in(conn, mailbox_id))
+            .await?;
+        let mut found = BTreeSet::new();
+        for id in awaited.into_iter().take(MOVED_LOOKUPS) {
+            match session.uid_search(&[SearchTerm::MessageId(id)]).await {
+                // Of several copies, which one was moved cannot be told.
+                Ok(uids) if uids.len() == 1 => {
+                    found.insert(uids[0]);
+                }
+                Ok(_) => {}
+                // No HEADER search here, or an ID it cannot take: it waits on.
+                Err(ImapError::Protocol(_)) => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        for m in &new {
+            found.remove(&m.uid);
+        }
+        if !found.is_empty() {
+            let uids: Vec<u32> = found.into_iter().collect();
+            let fetched = session
+                .fetch_headers(MessageSet::Uids(crate::backfill::uid_set(&uids)))
+                .await?;
+            changes.unreadable += fetched.skipped;
+            moved_here = fetched.items;
+        }
+    }
+
     if let Some(check) = &plan.flags {
         let fetched = match check {
             FlagCheck::ChangedSince(modseq) => session.fetch_flags("1:*", Some(*modseq)).await?,
@@ -467,7 +509,12 @@ pub(crate) async fn sync_mailbox(
         .filter_map(|m| m.modseq)
         .chain(flag_updates.iter().filter_map(|u| u.modseq))
         .max();
-    let highest_uid = new.iter().map(|m| m.uid).chain(known_uids.last().copied()).max();
+    let highest_uid = new
+        .iter()
+        .chain(&moved_here)
+        .map(|m| m.uid)
+        .chain(known_uids.last().copied())
+        .max();
     let point = SyncPoint {
         uid_validity: selected.uid_validity,
         uid_next: selected.uid_next.or(highest_uid.map(|uid| uid + 1)),
@@ -480,17 +527,15 @@ pub(crate) async fn sync_mailbox(
         synced_at: now_ms(),
     };
 
-    let records: Vec<NewMessage> = new
-        .into_iter()
-        .map(|m| NewMessage {
-            uid: m.uid,
-            modseq: m.modseq,
-            flags: message_flags(m.flags),
-            received_at: m.internal_date,
-            size: m.size,
-            headers: headers::parse(&m.header),
-        })
-        .collect();
+    let record = |m: FetchedHeaders| NewMessage {
+        uid: m.uid,
+        modseq: m.modseq,
+        flags: message_flags(m.flags),
+        received_at: m.internal_date,
+        size: m.size,
+        headers: headers::parse(&m.header),
+    };
+    let records: Vec<NewMessage> = new.into_iter().map(record).collect();
     let flag_changes: Vec<FlagChange> = flag_updates
         .into_iter()
         .map(|u| FlagChange {
@@ -515,6 +560,9 @@ pub(crate) async fn sync_mailbox(
             Some((id, r.headers.from.as_ref().and_then(|p| p.address.clone())))
         })
         .collect();
+    // Stored with the rest, each in place of the row that waited for it (`upsert`).
+    let mut records = records;
+    records.extend(moved_here.into_iter().map(record));
     let committed = state
         .store
         .write(move |tx| {

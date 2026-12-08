@@ -57,14 +57,19 @@ pub enum SearchTerm {
     /// Received on this day or after.
     Since(i64),
     Not(Box<SearchTerm>),
+    /// The message with this Message-ID (without its angle brackets).
+    MessageId(String),
 }
 
 impl SearchTerm {
     fn is_ascii(&self) -> bool {
         match self {
-            Self::Text(text) | Self::From(text) | Self::To(text) | Self::Cc(text) | Self::Subject(text) => {
-                text.is_ascii()
-            }
+            Self::Text(text)
+            | Self::From(text)
+            | Self::To(text)
+            | Self::Cc(text)
+            | Self::Subject(text)
+            | Self::MessageId(text) => text.is_ascii(),
             Self::Not(term) => term.is_ascii(),
             Self::Seen | Self::Unseen | Self::Flagged | Self::Before(_) | Self::Since(_) => true,
         }
@@ -95,6 +100,8 @@ fn search_key(term: &SearchTerm) -> Result<SearchKey<'static>, ImapError> {
         SearchTerm::Before(days) => SearchKey::Before(day(*days)?),
         SearchTerm::Since(days) => SearchKey::Since(day(*days)?),
         SearchTerm::Not(term) => SearchKey::Not(Box::new(search_key(term)?)),
+        // With its brackets, so that it is not found inside a longer ID.
+        SearchTerm::MessageId(id) => SearchKey::Header(text("Message-ID")?, text(&format!("<{id}>"))?),
     })
 }
 
