@@ -155,7 +155,7 @@ async fn kicked(kick: &mut Option<watch::Receiver<u64>>) {
 impl Session {
     async fn handle(&mut self, value: Value) -> Response {
         let id = value.get("id").and_then(Value::as_u64);
-        let request: Request = match serde_json::from_value(value) {
+        let mut request: Request = match serde_json::from_value(value) {
             Ok(request) => request,
             Err(error) => {
                 return Response::failure(
@@ -171,12 +171,19 @@ impl Session {
             );
         }
         let started = Instant::now();
-        let outcome = match self.agent_session {
-            Some(_) => match self.limits.take(&request.method) {
-                Ok(()) => self.dispatch(&request).await,
-                Err(refused) => Err(refused),
-            },
-            None => self.dispatch(&request).await,
+        let outcome = if has_private_key(&request.params) {
+            // Not even kept as asked: the window reads parameters back (held
+            // actions, an agent's activity) with a serde_json that acts on them.
+            request.params = json!({ "refused": PRIVATE_KEY_REFUSED });
+            Err(RpcError::new(codes::INVALID_PARAMS, PRIVATE_KEY_REFUSED))
+        } else {
+            match self.agent_session {
+                Some(_) => match self.limits.take(&request.method) {
+                    Ok(()) => self.dispatch(&request).await,
+                    Err(refused) => Err(refused),
+                },
+                None => self.dispatch(&request).await,
+            }
         };
         // Everything an agent asks, but the handshake, is kept (ADR-0012 §4).
         if let (Some(session), Some(client)) = (&self.agent_session, self.client)
@@ -1163,6 +1170,33 @@ impl Session {
             principal,
         }))
     }
+}
+
+/// The start of the keys serde_json keeps for itself (`$serde_json::private::RawValue`).
+const PRIVATE_KEY: &str = "$serde_json::private::";
+
+const PRIVATE_KEY_REFUSED: &str = "a parameter's name starts with \"$serde_json::private::\", which is not allowed";
+
+/// Whether `params` holds a key serde_json keeps for itself. No request
+/// needs one; where `raw_value` is on (the window's process, for Tauri) such
+/// a key, nested deep, crashes the parse (RUSTSEC-2026-0649, -0650). The
+/// daemon hands an agent's parameters back to the window as they came (held
+/// actions, its activity), so they never get in. Walked without recursion.
+fn has_private_key(params: &Value) -> bool {
+    let mut pending = vec![params];
+    while let Some(value) = pending.pop() {
+        match value {
+            Value::Object(map) => {
+                if map.keys().any(|key| key.starts_with(PRIVATE_KEY)) {
+                    return true;
+                }
+                pending.extend(map.values());
+            }
+            Value::Array(items) => pending.extend(items),
+            _ => {}
+        }
+    }
+    false
 }
 
 fn to_value<T: serde::Serialize>(value: T) -> Value {
