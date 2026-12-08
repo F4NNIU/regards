@@ -1,5 +1,6 @@
 import { type RefObject, useEffect, useRef } from "react";
 import { spoken, t } from "./i18n";
+import { composing } from "./ime";
 import type { IconName } from "./icons";
 import { type BaseSet, OTHER_APP_KEYS, baseOf } from "./keysets";
 import { type KeySet, getPrefs } from "./prefs";
@@ -54,7 +55,7 @@ export function useShortcuts(shortcuts: Shortcuts, options: { modal?: boolean } 
 const PAGE_KEYS = ["Mod+r", "Mod+p", "Mod+n"];
 
 function onKeyDown(event: KeyboardEvent) {
-  if (event.defaultPrevented || event.isComposing) return;
+  if (event.defaultPrevented || composing(event)) return;
   const pressed = pressedNames(event);
   // A key set may give them something that cannot act just now, as Reply with no message open.
   if (pressed.some((name) => PAGE_KEYS.includes(name))) event.preventDefault();
@@ -333,6 +334,7 @@ const TEXT_KEYS = [
   "Mod+Shift+7",
   "Mod+Shift+8",
   "Mod+Shift+9",
+  "Mod+Shift+V",
   "Mod+Alt+0",
   "Mod+Alt+1",
   "Mod+Alt+2",

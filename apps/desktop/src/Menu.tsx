@@ -2,6 +2,7 @@ import { type KeyboardEvent, useLayoutEffect, useRef, useState, useId } from "re
 import { Icon, type IconName } from "./icons";
 import { MOD_KEY, keyText, useShortcuts } from "./shortcuts";
 import { t } from "./i18n";
+import { composing } from "./ime";
 
 export interface MenuItem {
   label: string;
@@ -156,6 +157,7 @@ export function Menu({ request, onClose }: { request: MenuRequest; onClose: () =
   };
 
   const keys = (event: KeyboardEvent) => {
+    if (composing(event)) return;
     const inField = event.target instanceof HTMLInputElement;
     if ((event.key === "ArrowDown" || event.key === "ArrowUp") && inField) {
       event.preventDefault();

@@ -27,12 +27,20 @@ ignore = [
     # The entries below have a fix, but one younger than our two-week rule for new
     # versions; as on 2026-11-24 (url, cookie: taken on 2026-12-07), we wait,
     # Regards not being exposed.
-    # serde_json: both need the `raw_value` feature, which only Tauri turns on, for
-    # its IPC with our own window; the daemon (regards-cli, built on its own) has
-    # serde_json without it. From 2026-12-21: `cargo update -p serde_json` (>= 1.0.157) and
-    # remove these two entries.
-    { id = "RUSTSEC-2026-0649", reason = "raw_value only in Tauri's IPC with our own window; fix serde_json 1.0.157 is from 2026-12-07, take it from 2026-12-21" },
-    { id = "RUSTSEC-2026-0650", reason = "raw_value only in Tauri's IPC with our own window; fix serde_json 1.0.157 is from 2026-12-07, take it from 2026-12-21" },
+    # serde_json: both need the `raw_value` feature. Tauri turns it on for the
+    # whole window process (regards-desktop), so every JSON the shell reads uses
+    # it, the daemon's answers included; the daemon (regards-cli, built on its
+    # own) has serde_json without it. The one way in for untrusted keys is an
+    # agent's parameters, which the daemon hands back to the window (held
+    # actions, activity): it refuses any `$serde_json::private::` key in a
+    # request (session.rs, `has_private_key`). From 2026-12-21:
+    # `cargo update -p serde_json` (>= 1.0.157) and remove these three entries.
+    { id = "RUSTSEC-2026-0649", reason = "the daemon refuses serde_json's private keys in requests, the one way untrusted keys reach the window; fix serde_json 1.0.157 is from 2026-12-07, take it from 2026-12-21" },
+    { id = "RUSTSEC-2026-0650", reason = "the daemon refuses serde_json's private keys in requests, the one way untrusted keys reach the window; fix serde_json 1.0.157 is from 2026-12-07, take it from 2026-12-21" },
+    # serde_json: reading JSON text straight into a map with `bool` keys
+    # (`HashMap<bool, _>`) can make a non-UTF-8 error message. Regards has no
+    # such map; fixed in 1.0.156 (2026-12-06), taken with 1.0.157 above.
+    { id = "RUSTSEC-2026-0659", reason = "no map with bool keys is read from JSON text in Regards; fix serde_json 1.0.156 is from 2026-12-06, taken with 1.0.157 from 2026-12-21" },
     # pin-project-lite: every release before 0.2.19 (2026-12-02) is yanked, as its
     # macro accepted some unsound code; a check on how crates are written (tokio,
     # hyper and others), not something input reaches. From 2026-12-16:

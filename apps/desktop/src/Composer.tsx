@@ -49,6 +49,7 @@ import { type Anchor, anchorOf, Menu, type MenuEntry, type MenuRequest } from ".
 import { getPrefs } from "./prefs";
 import { type CommandId, commandOf, useShortcuts, withKey } from "./shortcuts";
 import { t } from "./i18n";
+import { composing } from "./ime";
 import { Select } from "./SettingsControls";
 
 // The editor (Tiptap and ProseMirror) loads when a message is first written.
@@ -610,7 +611,7 @@ export function Composer({
   // deletes the draft, and 1–6 go to From, Subject, To, Cc, Bcc and the text.
   const keys = (event: KeyboardEvent) => {
     // The editor sends from its text itself (RichEditor), before its own keys.
-    if (event.defaultPrevented) return;
+    if (event.defaultPrevented || composing(event)) return;
     const run: Partial<Record<CommandId, () => void>> = {
       send: () => void send(null, false),
       sendDone: () => void send(null, true),
@@ -636,7 +637,7 @@ export function Composer({
   // enclosing block). The link field keeps it, to cancel the link.
   const escape = (event: KeyboardEvent) => {
     // A link being typed, an open list of people, or the From menu takes Escape itself.
-    if (event.key !== "Escape" || (event.target as HTMLElement).closest(".link-input, .address-input.suggesting, .menu-layer"))
+    if (event.key !== "Escape" || composing(event) || (event.target as HTMLElement).closest(".link-input, .address-input.suggesting, .menu-layer"))
       return;
     event.preventDefault();
     event.stopPropagation();

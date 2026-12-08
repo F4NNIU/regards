@@ -32,6 +32,7 @@ import { type NewMail, type NotificationSettings, notificationSettings, setNotif
 import type { ServiceCheck } from "./mail";
 import { ACCOUNT_COLOURS, COLOUR_NAMES, type Prefs, ZOOMS, accountColour, accountLabel, setPrefs, usePrefs } from "./prefs";
 import { t } from "./i18n";
+import { composing } from "./ime";
 import { MOD_KEY, commandHint } from "./shortcuts";
 import { LinkRow, Option, Select, SubPageHead, Toggle } from "./SettingsControls";
 import { SignaturesPage } from "./SignaturesPage";
@@ -1081,7 +1082,7 @@ function AutoCopyRow({ account, label }: { account: AccountSummary; label: strin
             }}
             onBlur={() => save(kind, address)}
             onKeyDown={(event) => {
-              if (event.key === "Enter") event.currentTarget.blur();
+              if (event.key === "Enter" && !composing(event)) event.currentTarget.blur();
             }}
           />
         )}
