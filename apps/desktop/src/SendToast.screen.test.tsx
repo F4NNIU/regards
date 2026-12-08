@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(() => Promise.resolve(() => {})) }));
 const { SendToast } = await import("./SendToast");
+const { invoke } = await import("@tauri-apps/api/core");
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -50,5 +51,19 @@ describe("the send toast", () => {
     rerender(<SendToast queued={queued} onDone={onDone} onUndone={() => {}} />);
     pass(750);
     expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for an undo asked for just before the window closed, and shows its error", async () => {
+    let refuse: (reason: string) => void = () => {};
+    vi.mocked(invoke).mockImplementationOnce(() => new Promise((_, reject) => (refuse = reject)));
+    const onDone = vi.fn();
+    render(<SendToast queued={{ outbox_id: 1, undo_until: Date.now() + 1_000, send_at: null }} onDone={onDone} onUndone={() => {}} />);
+    act(() => screen.getByRole("button", { name: "Undo" }).click());
+    pass(3_000);
+    expect(onDone).not.toHaveBeenCalled();
+    await act(async () => refuse("This message was already sent."));
+    expect(screen.getByRole("alert").textContent).toBe("This message was already sent.");
+    pass(3_000);
+    expect(onDone).not.toHaveBeenCalled();
   });
 });

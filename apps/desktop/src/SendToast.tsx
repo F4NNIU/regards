@@ -20,6 +20,9 @@ export function SendToast({
 }) {
   const [now, setNow] = useState(Date.now());
   const [error, setError] = useState<string | null>(null);
+  // An undo asked for just before the window closed: the toast waits for its
+  // answer, or it would go away and take an "already sent" with it.
+  const [undoing, setUndoing] = useState(false);
   const [shownAt] = useState(Date.now());
   const scheduled = queued.send_at !== null && queued.send_at > shownAt;
 
@@ -37,21 +40,25 @@ export function SendToast({
   }, [over]);
 
   useEffect(() => {
-    if (over && !error) {
+    if (over && !error && !undoing) {
       const timer = window.setTimeout(onDone, scheduled ? 0 : 1500);
       return () => window.clearTimeout(timer);
     }
-  }, [over, error, onDone, scheduled]);
+  }, [over, error, undoing, onDone, scheduled]);
 
   const undo = async () => {
+    if (undoing) return;
+    setUndoing(true);
     try {
       const result = await undoSend(queued.outbox_id);
       onUndone(result.draft_id);
     } catch (failure) {
       setError(String(failure));
+    } finally {
+      setUndoing(false);
     }
   };
-  useShortcuts(left > 0 && !error ? { undo } : {});
+  useShortcuts(left > 0 && !error && !undoing ? { undo } : {});
 
   return (
     <div className="toast">
@@ -67,7 +74,7 @@ export function SendToast({
           <span aria-hidden="true">
             {scheduled ? t("Scheduled for {when}", { when: laterDate(queued.send_at as number) }) : t("Sending in {seconds} s", { seconds: left })}
           </span>
-          <button type="button" onClick={undo}>
+          <button type="button" onClick={undo} disabled={undoing}>
             {t("Undo")}
           </button>
         </>
