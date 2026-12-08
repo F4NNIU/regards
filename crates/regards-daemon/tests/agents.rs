@@ -207,7 +207,17 @@ async fn a_key_serde_json_keeps_for_itself_is_refused_and_never_kept() {
             }),
         )
         .await;
-    assert_eq!(refusal(asked).code, codes::INVALID_PARAMS);
+    // The daemon is built without serde_json's raw_value, and refuses the key.
+    // Where these tests share one build with the window (`cargo test
+    // --workspace`), raw_value is on and serde_json reads the key itself on
+    // the way in: it never reaches the daemon as a key. Kept, it is not, either way.
+    let raw_value_on =
+        serde_json::from_str::<Value>(r#"{"$serde_json::private::RawValue":"1"}"#).is_ok_and(|value| value.is_number());
+    if raw_value_on {
+        assert!(asked.is_ok(), "{asked:?}");
+    } else {
+        assert_eq!(refusal(asked).code, codes::INVALID_PARAMS);
+    }
 
     let activity: Value = desktop
         .call(methods::AGENT_ACTIVITY, AgentActivityParams::default())
