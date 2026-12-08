@@ -57,7 +57,9 @@ pub enum SearchTerm {
     /// Received on this day or after.
     Since(i64),
     Not(Box<SearchTerm>),
-    /// The message with this Message-ID (without its angle brackets).
+    /// The message with this Message-ID (without its angle brackets). As
+    /// with every header, servers find parts too: Dovecot also finds a longer
+    /// ID ending like it. Check the Message-ID of what is found.
     MessageId(String),
 }
 
@@ -100,7 +102,7 @@ fn search_key(term: &SearchTerm) -> Result<SearchKey<'static>, ImapError> {
         SearchTerm::Before(days) => SearchKey::Before(day(*days)?),
         SearchTerm::Since(days) => SearchKey::Since(day(*days)?),
         SearchTerm::Not(term) => SearchKey::Not(Box::new(search_key(term)?)),
-        // With its brackets, so that it is not found inside a longer ID.
+        // As the header has it, in brackets.
         SearchTerm::MessageId(id) => SearchKey::Header(text("Message-ID")?, text(&format!("<{id}>"))?),
     })
 }

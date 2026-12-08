@@ -587,6 +587,18 @@ mod tests {
             .value;
         assert_eq!(removed, 0);
         assert_eq!(shown(archive).await, [(2, true)]);
+        // A search by its Message-ID may also bring a longer one ending like
+        // it: that one does not take its place.
+        let near = arrived(45, "xtwo@x");
+        store
+            .write(move |tx| messages::upsert(tx, archive, &[near]))
+            .await
+            .unwrap();
+        assert!(store.read(move |c| messages::awaits_target(c, waiting)).await.unwrap());
+        store
+            .write(move |tx| messages::delete_uids(tx, archive, &[45]))
+            .await
+            .unwrap();
         // Archive's sync brings it, as UID 50: it takes the waiting one's place.
         let two = arrived(50, "two@x");
         store

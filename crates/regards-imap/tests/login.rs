@@ -574,11 +574,11 @@ async fn live_server_searches_text_people_flags_and_days() {
     assert_eq!(find(&[Since(today - 1)]).await, all);
     assert!(find(&[Before(today - 1)]).await.is_empty());
     assert_eq!(find(&[]).await, all, "no terms: everything");
-    assert_eq!(
-        find(&[MessageId("trip-1@example.net".into())]).await,
-        [trip],
-        "that ID, not a longer one ending like it"
-    );
+    // That ID; a server may also give a longer one ending like it (Dovecot
+    // gives the invoice's), so callers check what they get.
+    let by_id = find(&[MessageId("trip-1@example.net".into())]).await;
+    assert!(by_id.contains(&trip), "{by_id:?}");
+    assert!(!by_id.contains(&lunch), "{by_id:?}");
     assert!(find(&[MessageId("trip-2@example.net".into())]).await.is_empty());
     session.logout().await;
 }

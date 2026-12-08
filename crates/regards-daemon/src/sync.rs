@@ -388,6 +388,9 @@ pub(crate) struct Changes {
 /// UID SEARCH each. More wait for the next sync.
 const MOVED_LOOKUPS: usize = 50;
 
+/// How many of what those searches found, not stored yet, one sync fetches.
+const MOVED_FETCH: usize = 200;
+
 pub(crate) async fn sync_mailbox(
     state: &State,
     session: &mut Session,
@@ -457,11 +460,10 @@ pub(crate) async fn sync_mailbox(
         let mut found = BTreeSet::new();
         for id in awaited.into_iter().take(MOVED_LOOKUPS) {
             match session.uid_search(&[SearchTerm::MessageId(id)]).await {
-                // Of several copies, which one was moved cannot be told.
-                Ok(uids) if uids.len() == 1 => {
-                    found.insert(uids[0]);
-                }
-                Ok(_) => {}
+                // Servers find parts of IDs too (Dovecot: a longer one ending
+                // like it). Only an exact Message-ID takes a waiting row's place
+                // (`upsert`); the rest was in this folder anyway.
+                Ok(uids) => found.extend(uids.into_iter().filter(|uid| known_uids.binary_search(uid).is_err())),
                 // No HEADER search here, or an ID it cannot take: it waits on.
                 Err(ImapError::Protocol(_)) => {}
                 Err(error) => return Err(error.into()),
@@ -471,7 +473,9 @@ pub(crate) async fn sync_mailbox(
             found.remove(&m.uid);
         }
         if !found.is_empty() {
-            let uids: Vec<u32> = found.into_iter().collect();
+            // The newest: where a moved message goes.
+            let mut uids: Vec<u32> = found.into_iter().rev().take(MOVED_FETCH).collect();
+            uids.sort_unstable();
             let fetched = session
                 .fetch_headers(MessageSet::Uids(crate::backfill::uid_set(&uids)))
                 .await?;
