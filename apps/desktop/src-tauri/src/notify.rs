@@ -355,7 +355,7 @@ fn summary(notices: &[NoticeView], new_mail: usize) -> Shown {
     .collect();
     Shown {
         title: "Regards".into(),
-        body: parts.join(", "),
+        body: parts.join(tr(", ")),
         opens: None,
     }
 }

@@ -89,8 +89,8 @@ export interface Prefs {
  * The others: those of another mail app, for people used to it (keysets.ts).
  */
 export type KeySet = "standard" | "classic" | "gmail" | "apple" | "superhuman";
-/** "system": French on a French system, English otherwise. */
-export type Language = "system" | "en" | "fr";
+/** "system": French on a French system, Simplified Chinese on a Simplified Chinese one, English otherwise. */
+export type Language = "system" | "en" | "fr" | "zh";
 
 export type MarkRead = "now" | "2s" | "5s" | "never";
 
@@ -130,7 +130,7 @@ export const DEFAULT_PREFS: Prefs = {
   singleKeys: true,
   keySet: "standard",
   myKeys: {},
-  // French on a French system, English otherwise, until one is chosen.
+  // The system's language when it is French or Simplified Chinese, English otherwise, until one is chosen.
   language: "system",
   sidebarCounts: true,
   sidebarAccounts: "section",

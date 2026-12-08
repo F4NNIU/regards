@@ -145,9 +145,9 @@ async fn check_and_tell(app: &AppHandle) -> Result<Option<Update>, String> {
                         &[("version", &update.version)],
                     ))
                     .body(crate::lang::tr(if can_install() {
-                        "Open Settings › About to install it."
+                        "Open Settings › Support to install it."
                     } else {
-                        "Open Settings › About to download it."
+                        "Open Settings › Support to download it."
                     }))
                     .show();
             }
