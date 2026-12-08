@@ -1512,7 +1512,7 @@ export const FR: Record<string, Entry> = {
   "The server name or port may be off, or the network may be down.": "Le nom du serveur ou le port est peut-être faux, ou le réseau est coupé.",
   "The server on port {port} answered in a way Regards didn't expect": "Le serveur sur le port {port} a répondu d’une façon inattendue pour Regards",
   "The server on port {port} offers only encryption Regards doesn't support": "Le serveur sur le port {port} ne propose qu’un chiffrement que Regards ne prend pas en charge",
-  "The server offers only older kinds of encryption, which Regards doesn't use. Your provider may have another server name for mail apps.": "Le serveur ne propose que d’anciens types de chiffrement, que Regards n’utilise pas. Votre fournisseur a peut-être un autre nom de serveur pour les applications de messagerie.",
+  "The server offered only older kinds of encryption, which Regards doesn't use, or something on the network blocked the secure connection. Your provider may have another server name for mail apps.": "Le serveur n’a proposé que d’anciens types de chiffrement, que Regards n’utilise pas, ou quelque chose sur le réseau a bloqué la connexion sécurisée. Votre fournisseur a peut-être un autre nom de serveur pour les applications de messagerie.",
   "The server turned password sign-in off for mail apps.": "Le serveur a désactivé la connexion par mot de passe pour les applications de messagerie.",
   "The server was found and the connection is secure; only the sign-in failed. ": "Le serveur a été trouvé et la connexion est sécurisée ; seule la connexion au compte a échoué. ",
   "There is no subject.": "Il n’y a pas d’objet.",
