@@ -35,7 +35,7 @@ if (params.get("gmail") === "1" && accounts[0]) {
     if (message) labels.set(message.id, new Set(ids));
   };
   label("Re: Garden plot schedule", "Projects/Garden");
-  label("Your tickets: Zürich → Lugano, Sat 24 Oct", "Travel", "Receipts");
+  label("Your tickets: Zürich → Lugano, Sat 24 Oct", "Travel", "Receipts", "Projects/Garden");
   label("Your October statement is ready", "Receipts");
 }
 const drafts: Draft[] = [];

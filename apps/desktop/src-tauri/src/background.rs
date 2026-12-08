@@ -55,7 +55,7 @@ struct Settings {
     detailed_logs: bool,
     /// The unread count on the taskbar or dock.
     badge: BadgeChoices,
-    /// The window's language (`en`, `fr`), for what the shell writes itself.
+    /// The window's language (`en`, `fr`, `zh`), for what the shell writes itself.
     language: Option<String>,
 }
 
@@ -128,7 +128,10 @@ impl Background {
     /// The window's language: what the shell writes itself follows it, the
     /// tray at once; kept for the next start.
     pub(crate) fn set_language(&self, language: &str) -> Result<(), String> {
-        let language = if language == "fr" { "fr" } else { "en" };
+        let language = match language {
+            "fr" | "zh" => language,
+            _ => "en",
+        };
         {
             let mut kept = self.language.lock().expect("never poisoned");
             if kept.as_deref() == Some(language) {
@@ -523,7 +526,10 @@ fn waiting_text(waiting: DaemonWaitingResult) -> Option<String> {
     let list = match parts.as_slice() {
         [] => return None,
         [one] => one.clone(),
-        [rest @ .., last] => crate::lang::tr_with("{first} and {last}", &[("first", &rest.join(", ")), ("last", last)]),
+        [rest @ .., last] => crate::lang::tr_with(
+            "{first} and {last}",
+            &[("first", &rest.join(crate::lang::tr(", "))), ("last", last)],
+        ),
     };
     let sentence = if one_thing {
         "{list} is waiting. Regards sends messages and brings mail back only while it runs: after you quit, they wait until you open it again."

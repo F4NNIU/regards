@@ -247,9 +247,14 @@ pub(crate) async fn forward(state: &State, params: DraftForwardParams) -> Result
                 body: format!("{above}{forwarded}"),
                 identity_id: stored(&identity),
                 html,
+                // In the original's conversation, until its subject is changed: its
+                // Message-ID alone is enough to find it, and tells the new
+                // recipients nothing of the rest of the conversation.
+                references: original.message_id.iter().cloned().collect(),
                 ..Content::default()
             };
             let id = drafts::create(tx, &account_id, &content, now)?;
+            drafts::thread_forward(tx, id)?;
             for (hash, name, mime, size) in &files {
                 drafts::attach(tx, id, hash, name, mime, *size)?;
             }
@@ -461,7 +466,9 @@ fn keep_draft(tx: &Transaction<'_>, id: i64) -> Result<Option<KeptDraft>, StoreE
         .into_iter()
         .map(|file| (file.blob_hash, file.name, file.mime, file.size, file.content_id))
         .collect();
+    let threaded_forward = drafts::is_threaded_forward(tx, id)?;
     Ok(Some(KeptDraft {
+        threaded_forward,
         account_id: draft.account_id,
         to: draft.to,
         cc: draft.cc,
@@ -491,6 +498,8 @@ pub(crate) struct KeptDraft {
     references: Vec<String>,
     replying_to: Option<i64>,
     identity_id: Option<i64>,
+    /// A forward still in its original's conversation.
+    threaded_forward: bool,
     /// Blob, name, type, size, and Content-ID for an image in the text.
     files: Vec<(String, String, String, u64, Option<String>)>,
 }
@@ -522,6 +531,9 @@ pub(crate) fn restore_draft(tx: &Transaction<'_>, kept: &KeptDraft, now: i64) ->
         identity_id,
     };
     let id = drafts::create(tx, &kept.account_id, &content, now)?;
+    if kept.threaded_forward {
+        drafts::thread_forward(tx, id)?;
+    }
     for (hash, name, mime, size, content_id) in &kept.files {
         match content_id {
             Some(cid) => drafts::attach_inline(tx, id, (hash, name, mime, *size), cid)?,

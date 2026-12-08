@@ -2745,6 +2745,61 @@ button.list-title:hover {
   vertical-align: 1px;
 }
 
+/*
+ * A row with labels: the subject keeps at least half the line. The labels
+ * take at most the other half: two of them, then a count of the rest, each
+ * name cut short if need be (whole on hover). Rows without labels are drawn
+ * as before.
+ */
+.row .subject.with-labels {
+  display: flex;
+  align-items: center;
+}
+
+.row .subject.with-labels > .pinned,
+.row .subject.with-labels > .muted-mark {
+  flex: none;
+}
+
+.label-chips {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  min-width: 0;
+  max-width: 50%;
+  margin-right: 6px;
+  overflow: hidden;
+}
+
+.label-chips .label-chip {
+  display: block;
+  flex: 0 1 auto;
+  min-width: 3.5em;
+  max-width: 11em;
+  margin-right: 0;
+  overflow: hidden;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The first label keeps its name longest. */
+.label-chips .label-chip + .label-chip {
+  flex-shrink: 4;
+}
+
+.label-chips .label-chip.more {
+  flex: none;
+  min-width: 0;
+}
+
+.row .subject-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .reader-labels {
   display: flex;
   flex-wrap: wrap;

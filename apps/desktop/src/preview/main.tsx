@@ -14,7 +14,7 @@ import { LAYOUT_KEY, LAYOUT_VERSION } from "../layout";
 import { type Theme, applyTheme, savedTheme } from "../theme";
 import { Tour } from "./Tour";
 import "../styles.css";
-import { spoken } from "../i18n";
+import { spokenTag } from "../i18n";
 import { installTooltips } from "../tooltips";
 
 installTooltips();
@@ -38,7 +38,7 @@ if (params.has("layout") || params.has("sidebar") || params.has("view")) {
 }
 
 // Screen readers and spelling follow the app's language.
-document.documentElement.lang = spoken();
+document.documentElement.lang = spokenTag();
 const root = document.getElementById("root");
 if (!root) throw new Error("missing #root element");
 // `?compose=<draft id>`: a message in a window of its own (a tab here).

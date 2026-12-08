@@ -140,7 +140,7 @@ const FRENCH_KEYS: Record<string, string> = {
   Space: "Espace",
 };
 
-/** Key names in a text, as the app's language names them. */
+/** Key names in a text, as the app's language names them: Chinese keyboards keep Shift, Enter, Esc and the others. */
 const localKeys = (text: string) =>
   spoken() === "fr" ? text.replace(/\b(Shift|Delete|Backspace|Escape|Esc|Enter|Space)\b/g, (key) => FRENCH_KEYS[key]) : text;
 
