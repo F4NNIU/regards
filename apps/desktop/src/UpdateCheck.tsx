@@ -33,7 +33,7 @@ export function useUpdateStatus() {
 
 const time = (at: number) => new Date(at).toLocaleTimeString(appLocale(), { hour: "2-digit", minute: "2-digit" });
 
-/** Settings › About: the version, checking automatically or not, Check now, and Install (or Download). */
+/** Settings › Support: the version, checking automatically or not, Check now, and Install (or Download). */
 export function AboutUpdates() {
   const { status, setStatus } = useUpdateStatus();
   const [checking, setChecking] = useState(false);

@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { ConfirmRequest } from "./Confirm";
 import { Icon } from "./icons";
 import { eraseEverything } from "./support";
-import { t } from "./i18n";
+import { spoken, t } from "./i18n";
 
 /**
  * Support › This computer › Remove everything: what Regards keeps here,
@@ -17,8 +17,11 @@ export function EraseEverything({ confirm }: { confirm: (request: ConfirmRequest
     const ok = await confirm({
       title: t("Remove everything from this computer?"),
       body:
-        t("Your passwords, sign-ins and AI key leave this computer's credential store. Then all mail, drafts and the Outbox go ") +
-        "(messages waiting there are not sent), with the settings and the logs, and Regards no longer starts at login. " +
+        t(
+          "Your passwords, sign-ins and AI key leave this computer's credential store. Then all mail, drafts and the Outbox go (messages waiting there are not sent), with the settings and the logs, and Regards no longer starts at login.",
+        ) +
+        // Chinese puts no space between sentences.
+        (spoken() === "zh" ? "" : " ") +
         t("Regards then closes; next time it starts as new. Your mail on the servers stays as it is."),
       confirm: t("Remove everything"),
       danger: true,

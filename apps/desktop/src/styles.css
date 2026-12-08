@@ -47,6 +47,8 @@
 
   /* The reader's very light grey, a row under the pointer. */
   --reader-bg: #f4f6f5;
+  /* Unread mail's row: the palest green, under hover and the open row's blue. */
+  --row-unread: #eef6f2;
   --row-hover: #f3f4f4;
   /* The open message's row, blue; deeper under the pointer, and when picked. */
   --row-open: #e0ecfb;
@@ -114,6 +116,7 @@
     --rail-2: #1b1e20;
     --rail-3: #24282b;
     --reader-bg: #141615;
+    --row-unread: #1b2520;
     --row-hover: #212423;
     --row-open: #1c2a3b;
     --row-open-hover: #26405f;
@@ -164,6 +167,7 @@
   --rail-2: #1b1e20;
   --rail-3: #24282b;
   --reader-bg: #141615;
+  --row-unread: #1b2520;
   --row-hover: #212423;
   --row-open: #1c2a3b;
   --row-open-hover: #26405f;
@@ -2708,7 +2712,7 @@ button.list-title:hover {
 .row .from {
   color: var(--text);
   font-size: 14.5px;
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .row .subject {
@@ -2720,9 +2724,19 @@ button.list-title:hover {
   color: var(--text-2);
 }
 
+/* Unread mail: its sender and subject in bold, on the palest green (#342). */
+.row.unread .from {
+  font-weight: 700;
+}
+
+.row.unread .subject,
 .rows.wide .row.unread .subject {
   color: var(--text);
   font-weight: 600;
+}
+
+.rows .row.unread:not(.open):not(.picked) {
+  background: var(--row-unread);
 }
 
 .row .preview {
@@ -2743,6 +2757,61 @@ button.list-title:hover {
   font-size: 11.5px;
   font-weight: 600;
   vertical-align: 1px;
+}
+
+/*
+ * A row with labels: the subject keeps at least half the line. The labels
+ * take at most the other half: two of them, then a count of the rest, each
+ * name cut short if need be (whole on hover). Rows without labels are drawn
+ * as before.
+ */
+.row .subject.with-labels {
+  display: flex;
+  align-items: center;
+}
+
+.row .subject.with-labels > .pinned,
+.row .subject.with-labels > .muted-mark {
+  flex: none;
+}
+
+.label-chips {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  min-width: 0;
+  max-width: 50%;
+  margin-right: 6px;
+  overflow: hidden;
+}
+
+.label-chips .label-chip {
+  display: block;
+  flex: 0 1 auto;
+  min-width: 3.5em;
+  max-width: 11em;
+  margin-right: 0;
+  overflow: hidden;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The first label keeps its name longest. */
+.label-chips .label-chip + .label-chip {
+  flex-shrink: 4;
+}
+
+.label-chips .label-chip.more {
+  flex: none;
+  min-width: 0;
+}
+
+.row .subject-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .reader-labels {
@@ -3201,6 +3270,8 @@ button.list-title:hover {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  /* The pane keeps the reader in place itself (steadyScroll.ts): WebKit has no anchoring, Chromium's would correct twice. */
+  overflow-anchor: none;
   padding: 4px 12px 40px;
 }
 
@@ -3227,7 +3298,7 @@ button.list-title:hover {
 }
 
 .mail-card {
-  padding: 14px 16px 8px;
+  padding: 0 16px 8px;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--bg-elev);
@@ -3303,7 +3374,8 @@ button.list-title:hover {
   gap: 11px;
   width: 100%;
   min-width: 0;
-  padding: 11px 16px;
+  min-height: 48px;
+  padding: 0 16px;
 }
 
 /* A folded message: who, then the start of what they wrote. */
@@ -3344,10 +3416,20 @@ button.list-title:hover {
   white-space: nowrap;
 }
 
+/*
+ * An open card's head is as tall as a folded card's line, its avatar in the
+ * same place: opening or folding a card does not move it (#364). Anywhere on
+ * it but its controls folds the card again.
+ */
 .mail-head {
   display: flex;
   align-items: center;
   gap: 11px;
+  min-height: 48px;
+}
+
+.mail-head.foldable {
+  cursor: pointer;
 }
 
 .mail-head .icon-btn {
@@ -3355,10 +3437,27 @@ button.list-title:hover {
   color: var(--muted);
 }
 
+.mail-head .when {
+  margin-left: auto;
+}
+
+/* From, To, Cc and Date under the head: the chevron after the recipients, turned when shown (#346). */
+.mail-head .details-toggle {
+  margin: 0 0 0 -6px;
+}
+
+.details-toggle .icon {
+  transition: transform 0.15s ease;
+}
+
+.details-toggle.open .icon {
+  transform: rotate(180deg);
+}
+
 /* Sender in bold, then "to" and the recipients in the accent colour, on one line. */
 .mail-who {
   display: flex;
-  flex: 1;
+  flex: 0 1 auto;
   align-items: baseline;
   gap: 6px;
   min-width: 0;
@@ -3410,7 +3509,7 @@ button.list-title:hover {
 }
 
 .mail-body {
-  padding-top: 12px;
+  padding-top: 6px;
 }
 
 .notice {

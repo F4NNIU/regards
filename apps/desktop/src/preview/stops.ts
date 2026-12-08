@@ -51,6 +51,8 @@ export const TOUR: Group[] = [
       { id: "french-compose", label: "Writing, in French", note: "The composer and its toolbar in French.", prefs: { language: "fr" }, steps: ["wait:700", "key:c"] },
       { id: "french-signup", label: "Sign-up, in French", note: "Adding an account in French.", params: { accounts: "0" }, prefs: { language: "fr" }, steps: signUp("ada@ik.me") },
       { id: "french-reader", label: "A message, in French", note: "The reader, its menus and dates in French.", prefs: { language: "fr" }, steps: openRow("Garden plot") },
+      { id: "chinese", label: "In Chinese", note: "Settings › General › Language: 简体中文.", params: { view: "smart" }, prefs: { language: "zh" } },
+      { id: "chinese-settings", label: "Settings, in Chinese", note: "Settings › General, with the language at the top.", prefs: { language: "zh" }, steps: settings("通用") },
       { id: "by-date", label: "Inbox by date", note: "The default: everything together, newest first.", params: { view: "date" } },
       { id: "unified", label: "Two accounts, one inbox", note: "Both accounts' mail together; the sidebar lists each account.", params: { accounts: "2" } },
       { id: "folded-sidebar", label: "Sidebar folded to icons", note: "The / key does the same.", params: { sidebar: "icons" } },

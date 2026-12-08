@@ -39,6 +39,7 @@ import {
 } from "./SettingsPages";
 import { useDialogFocus } from "./dialogFocus";
 import { appLocale, t, tn } from "./i18n";
+import { composing } from "./ime";
 
 export type SettingsTab =
   | "accounts"
@@ -430,7 +431,7 @@ function AccountName({ account }: { account: AccountSummary }) {
         }}
         onBlur={save}
         onKeyDown={(event) => {
-          if (event.key === "Enter") event.currentTarget.blur();
+          if (event.key === "Enter" && !composing(event)) event.currentTarget.blur();
         }}
       />
       <span className="muted small" aria-live="polite">

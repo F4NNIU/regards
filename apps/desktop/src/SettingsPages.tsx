@@ -32,6 +32,7 @@ import { type NewMail, type NotificationSettings, notificationSettings, setNotif
 import type { ServiceCheck } from "./mail";
 import { ACCOUNT_COLOURS, COLOUR_NAMES, type Prefs, ZOOMS, accountColour, accountLabel, setPrefs, usePrefs } from "./prefs";
 import { t } from "./i18n";
+import { composing } from "./ime";
 import { MOD_KEY, commandHint } from "./shortcuts";
 import { LinkRow, Option, Select, SubPageHead, Toggle } from "./SettingsControls";
 import { SignaturesPage } from "./SignaturesPage";
@@ -77,7 +78,7 @@ export function GeneralPage({ accounts }: { accounts: AccountSummary[] }) {
     <>
       <h3>{t("General")}</h3>
       {error && <p className="error" role="alert">{error}</p>}
-      <Option icon="text" label={t("Language")} description={t("Regards in English or in French. Like this computer: French on a computer set to French, English otherwise.")}>
+      <Option icon="text" label={t("Language")} description={t("Regards in English, French or Simplified Chinese. Like this computer: the computer's language when it is one of these, English otherwise.")}>
         <Select
           label={t("Language")}
           value={prefs.language}
@@ -85,6 +86,7 @@ export function GeneralPage({ accounts }: { accounts: AccountSummary[] }) {
             { id: "system", label: t("Like this computer") },
             { id: "en", label: "English" },
             { id: "fr", label: "Français" },
+            { id: "zh", label: "简体中文" },
           ]}
           onChange={(language) => {
             setPrefs({ language });
@@ -1080,7 +1082,7 @@ function AutoCopyRow({ account, label }: { account: AccountSummary; label: strin
             }}
             onBlur={() => save(kind, address)}
             onKeyDown={(event) => {
-              if (event.key === "Enter") event.currentTarget.blur();
+              if (event.key === "Enter" && !composing(event)) event.currentTarget.blur();
             }}
           />
         )}

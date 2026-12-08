@@ -186,6 +186,53 @@ async fn agents_see_and_read_only_what_an_account_allows() {
 }
 
 #[tokio::test]
+async fn a_key_serde_json_keeps_for_itself_is_refused_and_never_kept() {
+    let world = World::new(DEFAULT_LATE_SEND_GRACE).await;
+    let Running {
+        endpoint,
+        mut desktop,
+        handle,
+    } = world.start().await;
+    let account = world.add_account(&mut desktop).await;
+    set(&mut desktop, &account.id, AgentAccess::Read).await;
+    let mut agent = Client::connect(&endpoint, ClientKind::Cli).await.unwrap();
+
+    // Nested inside an otherwise ordinary request.
+    let asked = agent
+        .call::<_, Value>(
+            methods::MAILBOX_LIST,
+            serde_json::json!({
+                "account_id": account.id,
+                "extra": [{ "deeper": { "$serde_json::private::RawValue": "[[[1]]]" } }],
+            }),
+        )
+        .await;
+    // The daemon is built without serde_json's raw_value, and refuses the key.
+    // Where these tests share one build with the window (`cargo test
+    // --workspace`), raw_value is on and serde_json reads the key itself on
+    // the way in: it never reaches the daemon as a key. Kept, it is not, either way.
+    let raw_value_on =
+        serde_json::from_str::<Value>(r#"{"$serde_json::private::RawValue":"1"}"#).is_ok_and(|value| value.is_number());
+    if raw_value_on {
+        assert!(asked.is_ok(), "{asked:?}");
+    } else {
+        assert_eq!(refusal(asked).code, codes::INVALID_PARAMS);
+    }
+
+    let activity: Value = desktop
+        .call(methods::AGENT_ACTIVITY, AgentActivityParams::default())
+        .await
+        .unwrap();
+    let kept = activity.to_string();
+    assert!(!kept.contains("$serde_json::private::RawValue"), "{kept}");
+    assert!(
+        kept.contains(methods::MAILBOX_LIST),
+        "the attempt is still shown: {kept}"
+    );
+    handle.abort();
+}
+
+#[tokio::test]
 async fn what_agents_do_is_kept_for_the_app_to_see_without_their_secrets() {
     let world = World::new(DEFAULT_LATE_SEND_GRACE).await;
     let Running {

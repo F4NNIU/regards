@@ -7,7 +7,7 @@
 //! - **Bcc** recipients are never written into the message; they only go in
 //!   the SMTP envelope.
 
-use crate::headers::Person;
+use crate::headers::{Person, is_message_id};
 use mail_builder::MessageBuilder;
 use mail_builder::headers::address::Address;
 use mail_builder::headers::content_type::ContentType;
@@ -224,11 +224,14 @@ impl Outgoing {
         if draft && !self.bcc.is_empty() {
             builder = builder.bcc(list(&self.bcc));
         }
-        if let Some(parent) = &self.in_reply_to {
-            builder = builder.in_reply_to(parent.as_str());
+        // IDs come from the mail answered, and from drafts saved before they
+        // were checked on the way in: only those that stay one token go out.
+        if let Some(parent) = self.in_reply_to.as_deref().filter(|id| is_message_id(id)) {
+            builder = builder.in_reply_to(parent);
         }
-        if !self.references.is_empty() {
-            builder = builder.references(self.references.clone());
+        let references: Vec<String> = self.references.iter().filter(|id| is_message_id(id)).cloned().collect();
+        if !references.is_empty() {
+            builder = builder.references(references);
         }
         builder.write_to_vec().expect("writing to memory cannot fail")
     }
@@ -1092,6 +1095,27 @@ mod tests {
         assert_eq!(reply_subject(""), "Re: ");
         assert_eq!(forward_subject("Plans"), "Fwd: Plans");
         assert_eq!(forward_subject("TR: Plans"), "TR: Plans");
+    }
+
+    #[test]
+    fn ids_that_could_start_a_header_of_their_own_never_go_out() {
+        // As a draft saved before IDs were checked on the way in could hold them.
+        let reply = Outgoing {
+            in_reply_to: Some("x@y\rReply-To: attacker@evil.test".into()),
+            references: vec![
+                "root@example.test".into(),
+                "r1@y\r\rA new body".into(),
+                "parent@example.test".into(),
+            ],
+            ..outgoing()
+        };
+        let mime = reply.build().unwrap();
+        let text = String::from_utf8(mime.clone()).unwrap();
+        assert!(!text.contains("attacker"), "{text}");
+        assert!(!text.contains("A new body"), "{text}");
+        let parsed = crate::headers::parse(&mime);
+        assert!(parsed.in_reply_to.is_empty());
+        assert_eq!(parsed.references, ["root@example.test", "parent@example.test"]);
     }
 
     #[test]
