@@ -2286,9 +2286,10 @@ async fn live_a_forward_carries_the_original_files() {
     assert_eq!(files.len(), 1);
     assert_eq!(files[0].name, "report.pdf");
     assert_eq!(files[0].data, b"%PDF-1.4\n");
-    // In the original's conversation (#348): its References, not a reply's In-Reply-To.
+    // In the original's conversation (#348): its Message-ID in References (not
+    // the rest of its conversation), and no In-Reply-To, as it is no reply.
     let headers = regards_core::headers::parse(&data);
-    assert_eq!(headers.references, ["plan-0@example.test", "report-1@example.test"]);
+    assert_eq!(headers.references, ["report-1@example.test"]);
     assert!(headers.in_reply_to.is_empty(), "{:?}", headers.in_reply_to);
 
     // Given another subject, a forward starts a conversation of its own.
