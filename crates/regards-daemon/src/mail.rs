@@ -979,7 +979,7 @@ pub(crate) async fn conversation_ids(state: &State, params: MessageIds) -> Resul
 /// dedupe kept a twin of it (the same message stored in another folder, or
 /// even twice in one folder), that twin stands in for the row the reader
 /// opened, in the twin's own place in the order.
-fn standing_in(rows: &mut Vec<Message>, message: &Message) {
+fn standing_in(rows: &mut [Message], message: &Message) {
     if rows.iter().any(|row| row.id == message.id) {
         return;
     }
