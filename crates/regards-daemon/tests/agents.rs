@@ -186,6 +186,43 @@ async fn agents_see_and_read_only_what_an_account_allows() {
 }
 
 #[tokio::test]
+async fn a_key_serde_json_keeps_for_itself_is_refused_and_never_kept() {
+    let world = World::new(DEFAULT_LATE_SEND_GRACE).await;
+    let Running {
+        endpoint,
+        mut desktop,
+        handle,
+    } = world.start().await;
+    let account = world.add_account(&mut desktop).await;
+    set(&mut desktop, &account.id, AgentAccess::Read).await;
+    let mut agent = Client::connect(&endpoint, ClientKind::Cli).await.unwrap();
+
+    // Nested inside an otherwise ordinary request.
+    let asked = agent
+        .call::<_, Value>(
+            methods::MAILBOX_LIST,
+            serde_json::json!({
+                "account_id": account.id,
+                "extra": [{ "deeper": { "$serde_json::private::RawValue": "[[[1]]]" } }],
+            }),
+        )
+        .await;
+    assert_eq!(refusal(asked).code, codes::INVALID_PARAMS);
+
+    let activity: Value = desktop
+        .call(methods::AGENT_ACTIVITY, AgentActivityParams::default())
+        .await
+        .unwrap();
+    let kept = activity.to_string();
+    assert!(!kept.contains("$serde_json::private::RawValue"), "{kept}");
+    assert!(
+        kept.contains(methods::MAILBOX_LIST),
+        "the attempt is still shown: {kept}"
+    );
+    handle.abort();
+}
+
+#[tokio::test]
 async fn what_agents_do_is_kept_for_the_app_to_see_without_their_secrets() {
     let world = World::new(DEFAULT_LATE_SEND_GRACE).await;
     let Running {
