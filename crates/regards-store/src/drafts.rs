@@ -168,7 +168,7 @@ pub fn update(tx: &Transaction<'_>, id: i64, edit: &Edit<'_>, now: i64) -> Resul
 }
 
 /// A forward stays in its original's conversation: it carries the
-/// original's References (set when it is made) for as long as its subject
+/// original's Message-ID in References (set when it is made) for as long as its subject
 /// is the one it was made with. Changed, the forward starts a conversation
 /// of its own (`update`). Mail programs that group by References show it
 /// beside its original; In-Reply-To stays a reply's.

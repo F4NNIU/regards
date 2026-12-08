@@ -247,8 +247,10 @@ pub(crate) async fn forward(state: &State, params: DraftForwardParams) -> Result
                 body: format!("{above}{forwarded}"),
                 identity_id: stored(&identity),
                 html,
-                // In the original's conversation, until its subject is changed.
-                references: compose::reply_references(&original.references, original.message_id.as_deref()),
+                // In the original's conversation, until its subject is changed: its
+                // Message-ID alone is enough to find it, and tells the new
+                // recipients nothing of the rest of the conversation.
+                references: original.message_id.iter().cloned().collect(),
                 ..Content::default()
             };
             let id = drafts::create(tx, &account_id, &content, now)?;
