@@ -31,6 +31,7 @@ import { Icon } from "./icons";
 import { OauthWaiting, PROVIDERS, useOauth } from "./OauthSignIn";
 import { useShortcuts } from "./shortcuts";
 import { t } from "./i18n";
+import { composing } from "./ime";
 import { PortInput, SecretInput } from "./Fields";
 import { Choice as Radios } from "./SettingsControls";
 
@@ -505,7 +506,7 @@ export function AddAccount({
   const close =
     onClose && step.kind !== "checking" ? (step.kind === "ready" ? () => onDone(step.account) : onClose) : undefined;
   const escape = (event: KeyboardEvent) => {
-    if (event.key !== "Escape" || event.defaultPrevented || !onClose) return;
+    if (event.key !== "Escape" || event.defaultPrevented || composing(event) || !onClose) return;
     event.preventDefault();
     close?.();
   };
