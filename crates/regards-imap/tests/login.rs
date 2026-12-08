@@ -533,12 +533,13 @@ async fn live_server_searches_text_people_flags_and_days() {
         (
             &[],
             "From: Lena <lena@example.net>\r\nTo: Bob <bob@example.test>\r\nSubject: Trip plans\r\n\
+             Message-ID: <trip-1@example.net>\r\n\
              Content-Type: text/plain; charset=utf-8\r\n\r\nWe climb the Matterhorn from Zermatt, near Täsch.\r\n",
         ),
         (
             &[SystemFlag::Seen, SystemFlag::Flagged],
             "From: Shop <billing@shop.example>\r\nTo: Ann <ann@example.test>\r\nCc: Bob <bob@example.test>\r\n\
-             Subject: Invoice\r\n\r\nYour invoice for October.\r\n",
+             Subject: Invoice\r\nMessage-ID: <xtrip-1@example.net>\r\n\r\nYour invoice for October.\r\n",
         ),
         (
             &[SystemFlag::Seen],
@@ -573,6 +574,12 @@ async fn live_server_searches_text_people_flags_and_days() {
     assert_eq!(find(&[Since(today - 1)]).await, all);
     assert!(find(&[Before(today - 1)]).await.is_empty());
     assert_eq!(find(&[]).await, all, "no terms: everything");
+    // That ID; a server may also give a longer one ending like it (Dovecot
+    // gives the invoice's), so callers check what they get.
+    let by_id = find(&[MessageId("trip-1@example.net".into())]).await;
+    assert!(by_id.contains(&trip), "{by_id:?}");
+    assert!(!by_id.contains(&lunch), "{by_id:?}");
+    assert!(find(&[MessageId("trip-2@example.net".into())]).await.is_empty());
     session.logout().await;
 }
 
