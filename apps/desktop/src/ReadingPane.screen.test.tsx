@@ -81,6 +81,19 @@ describe("an open card in a conversation of several", () => {
     expect(onToggle).toHaveBeenCalledTimes(3);
   });
 
+  it("does not fold when text in its head was selected", () => {
+    const onToggle = vi.fn();
+    const { container } = card({ onToggle });
+    const time = container.querySelector(".mail-head time") as HTMLElement;
+    const range = document.createRange();
+    range.selectNodeContents(time);
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(range);
+    fireEvent.click(time);
+    expect(onToggle).not.toHaveBeenCalled();
+    window.getSelection()?.removeAllRanges();
+  });
+
   it("does not fold from its own controls", () => {
     const onToggle = vi.fn();
     const { onSender, onPalette } = card({ onToggle });

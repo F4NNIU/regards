@@ -634,6 +634,8 @@ export function ThreadMessage({
   // except on its own controls: the sender's card, the details, the ⋯ menu.
   const foldFromHead = (event: MouseEvent<HTMLDivElement>) => {
     if (!onToggle || (event.target as HTMLElement).closest("button, a, input")) return;
+    // Text selected in the head (to copy an address or a date) is not a click to fold.
+    if (window.getSelection()?.toString()) return;
     onToggle();
   };
 
