@@ -191,12 +191,12 @@ const FR: &[(&str, &str)] = &[
     // Updates.
     ("Regards {version} is available", "Regards {version} est disponible"),
     (
-        "Open Settings › About to download it.",
-        "Ouvrez Paramètres › À propos pour la télécharger.",
+        "Open Settings › Support to download it.",
+        "Ouvrez Paramètres › Assistance pour la télécharger.",
     ),
     (
-        "Open Settings › About to install it.",
-        "Ouvrez Paramètres › À propos pour l’installer.",
+        "Open Settings › Support to install it.",
+        "Ouvrez Paramètres › Assistance pour l’installer.",
     ),
     // File dialogs.
     ("Save attachment", "Enregistrer la pièce jointe"),
@@ -289,8 +289,8 @@ const ZH: &[(&str, &str)] = &[
     ("{one} and {count} others", "{one}及另外 {count} 人"),
     // Updates: found in Settings › Support.
     ("Regards {version} is available", "Regards {version} 已发布"),
-    ("Open Settings › About to download it.", "打开“设置 › 支持”即可下载。"),
-    ("Open Settings › About to install it.", "打开“设置 › 支持”即可安装。"),
+    ("Open Settings › Support to download it.", "打开“设置 › 支持”即可下载。"),
+    ("Open Settings › Support to install it.", "打开“设置 › 支持”即可安装。"),
     // File dialogs.
     ("Save attachment", "保存附件"),
     ("Save all attachments in", "将所有附件保存到"),

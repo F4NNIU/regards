@@ -1529,7 +1529,7 @@ export const ZH: Record<string, Entry> = {
   "Your mail servers": "你的邮件服务器",
   "Your password": "你的密码",
   "Your password and your mail stay on this computer.": "你的密码和邮件都保留在这台电脑上。",
-  "Your passwords, sign-ins and AI key leave this computer's credential store. Then all mail, drafts and the Outbox go ": "你的密码、登录信息和 AI 密钥将从这台电脑的凭据存储中移除。随后，所有邮件、草稿和发件箱都将删除",
+  "Your passwords, sign-ins and AI key leave this computer's credential store. Then all mail, drafts and the Outbox go (messages waiting there are not sent), with the settings and the logs, and Regards no longer starts at login.": "你的密码、登录信息和 AI 密钥将从这台电脑的凭据存储中移除。随后，所有邮件、草稿和发件箱都将删除（其中等待发送的邮件不会发出），设置和日志也一并删除，Regards 也不会再在登录时启动。",
   "Your provider's settings can make one, or turn mail-app sign-in on.": "你的服务商设置中可以生成应用专用密码，或开启邮件应用登录。",
   "Your voice": "你的写作风格",
   "Your workplace blocks this?": "单位禁止了这种方式？",

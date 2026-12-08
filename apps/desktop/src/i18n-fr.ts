@@ -1580,7 +1580,7 @@ export const FR: Record<string, Entry> = {
   "Your mail servers": "Vos serveurs de messagerie",
   "Your password": "Votre mot de passe",
   "Your password and your mail stay on this computer.": "Votre mot de passe et vos messages restent sur cet ordinateur.",
-  "Your passwords, sign-ins and AI key leave this computer's credential store. Then all mail, drafts and the Outbox go ": "Vos mots de passe, connexions et clé IA quittent le trousseau de cet ordinateur. Puis tous les messages, brouillons et la boîte d’envoi disparaissent ",
+  "Your passwords, sign-ins and AI key leave this computer's credential store. Then all mail, drafts and the Outbox go (messages waiting there are not sent), with the settings and the logs, and Regards no longer starts at login.": "Vos mots de passe, connexions et clé IA quittent le trousseau de cet ordinateur. Puis tous les messages, brouillons et la boîte d’envoi disparaissent (les messages qui y attendent ne sont pas envoyés), avec les réglages et les journaux, et Regards ne se lance plus à l’ouverture de session.",
   "Your provider's settings can make one, or turn mail-app sign-in on.": "Les réglages de votre fournisseur peuvent en créer un, ou activer la connexion des applications de messagerie.",
   "Your voice": "Votre voix",
   "Your workplace blocks this?": "Votre employeur bloque cela ?",
