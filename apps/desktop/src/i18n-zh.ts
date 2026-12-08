@@ -1655,4 +1655,9 @@ export const ZH: Record<string, Entry> = {
   "Makes everything in the window larger or smaller.": "放大或缩小窗口中的所有内容。",
   "Makes everything in the window larger or smaller. {larger} and {smaller} change it from anywhere; {actual} goes back to 100 %.": "放大或缩小窗口中的所有内容。在任何位置按 {larger} 和 {smaller} 可调整；按 {actual} 恢复为 100%。",
   "Start a message from one with the templates button in the composer. The same list also keeps what you have written as a new template.": "在撰写窗口中使用模板按钮，即可用模板开始一封邮件。同一列表也可以将你写好的内容存为新模板。",
+  "{where} uses a kind of encryption Regards doesn't support": "{where}使用了 Regards 不支持的加密方式",
+  "Another server name or port may work.": "换一个服务器名称或端口或许可行。",
+  "The sending server uses a kind of encryption Regards doesn't support": "发送服务器使用了 Regards 不支持的加密方式",
+  "The server on port {port} offers only encryption Regards doesn't support": "端口 {port} 上的服务器只提供 Regards 不支持的加密方式",
+  "The server offered only older kinds of encryption, which Regards doesn't use, or something on the network blocked the secure connection. Your provider may have another server name for mail apps.": "此服务器只提供了较旧的加密方式，Regards 不使用这些方式；也可能是网络中的某些设备阻断了安全连接。你的服务商可能有另一个供邮件应用使用的服务器名称。",
 };

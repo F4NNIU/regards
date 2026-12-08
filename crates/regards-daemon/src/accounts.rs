@@ -541,6 +541,9 @@ fn send_check_failed(error: SubmitError, tried: &[String]) -> RpcError {
 pub(crate) fn imap_failure(error: &ImapError) -> AccountCheckFailure {
     match error {
         ImapError::Connect(_) => AccountCheckFailure::Connect,
+        ImapError::Tls(message) if message.starts_with(regards_net::NO_COMMON_ENCRYPTION) => {
+            AccountCheckFailure::NoCommonEncryption
+        }
         ImapError::Tls(_) => AccountCheckFailure::Tls,
         ImapError::Timeout(_) => AccountCheckFailure::Timeout,
         ImapError::NotImap(_) => AccountCheckFailure::NotImap,
@@ -554,6 +557,7 @@ pub(crate) fn imap_failure(error: &ImapError) -> AccountCheckFailure {
 pub(crate) fn smtp_failure(error: &SubmitError) -> AccountCheckFailure {
     match error {
         SubmitError::SignIn(_) => AccountCheckFailure::AuthFailed,
+        error if error.is_no_common_encryption() => AccountCheckFailure::NoCommonEncryption,
         error if error.is_certificate() => AccountCheckFailure::Tls,
         // Offline, a timeout, or a refusal for now.
         SubmitError::NotSent { retry: true, .. } => AccountCheckFailure::Connect,

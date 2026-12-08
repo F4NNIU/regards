@@ -107,10 +107,39 @@ pub async fn start_tls(
                 .get_ref()
                 .and_then(|inner| inner.downcast_ref::<tokio_rustls::rustls::Error>())
             {
+                Some(tls) if no_common_encryption(tls) => NetError::Tls(format!("{NO_COMMON_ENCRYPTION}: {tls}")),
                 Some(tls) => NetError::Tls(tls.to_string()),
                 None => NetError::Connect(format!("connection to {host}:{port} failed: {error}")),
             }
         })
+}
+
+/// How a [`NetError::Tls`] starts when the server and Regards found no
+/// encryption in common: a server that offers only older kinds (TLS 1.2
+/// with DHE key exchange, as imap.sina.com, or TLS 1.0), not a certificate
+/// problem.
+pub const NO_COMMON_ENCRYPTION: &str = "the server offers no encryption Regards can use";
+
+/// Whether a failed handshake came from the two sides finding no version
+/// or cipher in common: the server turned the offer down, or answered with
+/// something rustls does not do.
+fn no_common_encryption(error: &tokio_rustls::rustls::Error) -> bool {
+    use tokio_rustls::rustls::{AlertDescription, Error};
+    matches!(
+        error,
+        Error::AlertReceived(
+            AlertDescription::HandshakeFailure
+                | AlertDescription::ProtocolVersion
+                | AlertDescription::InsufficientSecurity
+        ) | Error::PeerIncompatible(_)
+    )
+}
+
+impl NetError {
+    /// Whether this is a server offering no encryption Regards can use ([`NO_COMMON_ENCRYPTION`]).
+    pub fn is_no_common_encryption(&self) -> bool {
+        matches!(self, NetError::Tls(message) if message.starts_with(NO_COMMON_ENCRYPTION))
+    }
 }
 
 /// Delay before also trying the next address while earlier attempts are pending (RFC 8305 §5).
@@ -199,6 +228,42 @@ mod tests {
             parse(&["127.0.0.1:993", "[::1]:993", "[::2]:993"])
         );
         assert!(interleave(vec![]).is_empty());
+    }
+
+    /// A server that answers any TLS offer with a fatal alert, as one does
+    /// when it shares no version or cipher with Regards (imap.sina.com).
+    async fn refusing_server(alert: u8) -> u16 {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let (mut tcp, _) = listener.accept().await.unwrap();
+            let mut hello = [0u8; 512];
+            let _ = tcp.read(&mut hello).await;
+            // A TLS 1.2 alert record: fatal (2), then which.
+            let _ = tcp.write_all(&[0x15, 0x03, 0x03, 0x00, 0x02, 0x02, alert]).await;
+            let _ = tcp.shutdown().await;
+        });
+        port
+    }
+
+    #[tokio::test]
+    async fn a_server_with_no_encryption_in_common_is_told_from_a_certificate_problem() {
+        let options = TlsOptions::default();
+        // handshake_failure (40): no cipher in common.
+        let port = refusing_server(40).await;
+        let error = connect_tls("127.0.0.1", port, &options).await.unwrap_err();
+        assert!(error.is_no_common_encryption(), "{error:?}");
+        assert!(error.to_string().starts_with(NO_COMMON_ENCRYPTION), "{error}");
+        // protocol_version (70): no TLS version in common.
+        let port = refusing_server(70).await;
+        let error = connect_tls("127.0.0.1", port, &options).await.unwrap_err();
+        assert!(error.is_no_common_encryption(), "{error:?}");
+        // Another alert (bad_certificate, 42) is not that.
+        let port = refusing_server(42).await;
+        let error = connect_tls("127.0.0.1", port, &options).await.unwrap_err();
+        assert!(matches!(error, NetError::Tls(_)), "{error:?}");
+        assert!(!error.is_no_common_encryption(), "{error:?}");
     }
 
     #[tokio::test]
