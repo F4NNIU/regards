@@ -334,6 +334,7 @@ const TEXT_KEYS = [
   "Mod+Shift+7",
   "Mod+Shift+8",
   "Mod+Shift+9",
+  "Mod+Shift+V",
   "Mod+Alt+0",
   "Mod+Alt+1",
   "Mod+Alt+2",
