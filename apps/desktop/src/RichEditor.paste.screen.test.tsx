@@ -69,6 +69,25 @@ describe("pasting as plain text", () => {
     expect(readText).not.toHaveBeenCalled();
   });
 
+  it("pastes once when the system's own paste comes while the clipboard is read", async () => {
+    vi.useFakeTimers();
+    let answer: (text: string) => void = () => {};
+    readText.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    const { body, onChange } = editing();
+    fireEvent.keyDown(body, plainPasteKeys);
+    await act(async () => {
+      vi.advanceTimersByTime(PLAIN_PASTE_WAIT_MS);
+    });
+    expect(readText).toHaveBeenCalledTimes(1);
+    fireEvent.paste(body, { clipboardData: { files: [], getData: () => "", types: [] } });
+    onChange.mockClear();
+    await act(async () => {
+      answer("Copied words");
+      await Promise.resolve();
+    });
+    expect(onChange.mock.calls.some(([html]) => String(html).includes("Copied words"))).toBe(false);
+  });
+
   it("is not what a plain Cmd/Ctrl+V does", async () => {
     vi.useFakeTimers();
     const { body } = editing();

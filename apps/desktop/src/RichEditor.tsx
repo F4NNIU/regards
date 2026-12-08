@@ -128,7 +128,8 @@ function pasteAsPlainText(view: Editor["view"], pasted: { current: boolean }) {
     navigator.clipboard
       ?.readText()
       .then((text) => {
-        if (text && !view.isDestroyed) view.pasteText(text);
+        // The system's own paste may have come while the clipboard was read.
+        if (text && !pasted.current && !view.isDestroyed) view.pasteText(text);
       })
       .catch(() => {});
   }, PLAIN_PASTE_WAIT_MS);
