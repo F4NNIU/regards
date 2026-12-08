@@ -47,6 +47,8 @@
 
   /* The reader's very light grey, a row under the pointer. */
   --reader-bg: #f4f6f5;
+  /* Unread mail's row: the palest green, under hover and the open row's blue. */
+  --row-unread: #eef6f2;
   --row-hover: #f3f4f4;
   /* The open message's row, blue; deeper under the pointer, and when picked. */
   --row-open: #e0ecfb;
@@ -114,6 +116,7 @@
     --rail-2: #1b1e20;
     --rail-3: #24282b;
     --reader-bg: #141615;
+    --row-unread: #1b2520;
     --row-hover: #212423;
     --row-open: #1c2a3b;
     --row-open-hover: #26405f;
@@ -164,6 +167,7 @@
   --rail-2: #1b1e20;
   --rail-3: #24282b;
   --reader-bg: #141615;
+  --row-unread: #1b2520;
   --row-hover: #212423;
   --row-open: #1c2a3b;
   --row-open-hover: #26405f;
@@ -2708,7 +2712,7 @@ button.list-title:hover {
 .row .from {
   color: var(--text);
   font-size: 14.5px;
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .row .subject {
@@ -2720,9 +2724,19 @@ button.list-title:hover {
   color: var(--text-2);
 }
 
+/* Unread mail: its sender and subject in bold, on the palest green (#342). */
+.row.unread .from {
+  font-weight: 700;
+}
+
+.row.unread .subject,
 .rows.wide .row.unread .subject {
   color: var(--text);
   font-weight: 600;
+}
+
+.rows .row.unread:not(.open):not(.picked) {
+  background: var(--row-unread);
 }
 
 .row .preview {
