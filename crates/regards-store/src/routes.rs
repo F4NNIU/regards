@@ -86,12 +86,9 @@ pub fn add(tx: &Transaction<'_>, holding_account_id: &str, identity_id: i64, now
     Ok(inserted == 1)
 }
 
-/// Take a declaration back. `false` when `id` is not one of the account's.
-pub fn remove(tx: &Transaction<'_>, id: i64, holding_account_id: &str) -> Result<bool, StoreError> {
-    Ok(tx.execute(
-        "DELETE FROM account_routes WHERE id = ?1 AND holding_account_id = ?2",
-        params![id, holding_account_id],
-    )? > 0)
+/// Take a declaration back. `false` when there is none.
+pub fn remove(tx: &Transaction<'_>, id: i64) -> Result<bool, StoreError> {
+    Ok(tx.execute("DELETE FROM account_routes WHERE id = ?1", [id])? > 0)
 }
 
 #[cfg(test)]
@@ -217,14 +214,7 @@ mod tests {
         assert_eq!(count, 1);
 
         // Taken back.
-        let removed = store
-            .write({
-                let holding = holding.clone();
-                move |tx| remove(tx, routes[0].id, &holding)
-            })
-            .await
-            .unwrap()
-            .value;
+        let removed = store.write(move |tx| remove(tx, routes[0].id)).await.unwrap().value;
         assert!(removed);
         let none = store
             .read({
@@ -256,7 +246,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_route_of_another_account_is_not_touched_by_a_remove() {
+    async fn taking_a_route_back_leaves_the_others() {
         let (_temp, store, holding, other) = two_accounts().await;
         let identity = identity_at(&store, &other, "me@qq.test").await;
         let route = store
@@ -270,15 +260,8 @@ mod tests {
             .await
             .unwrap()
             .value;
-        let removed = store
-            .write({
-                let other = other.clone();
-                move |tx| remove(tx, route, &other)
-            })
-            .await
-            .unwrap()
-            .value;
-        assert!(!removed, "the route belongs to the holding account");
+        let removed = store.write(move |tx| remove(tx, route + 1_000)).await.unwrap().value;
+        assert!(!removed, "there is no such route");
         let still = store
             .read({
                 let holding = holding.clone();

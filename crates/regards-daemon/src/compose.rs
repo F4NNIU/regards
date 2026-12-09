@@ -9,16 +9,17 @@ use regards_core::executor::Executor;
 use regards_core::headers::{self, Person};
 use regards_ipc::protocol::{
     DraftAttachFileParams, DraftAttachImageParams, DraftAttachment, DraftCheckResult, DraftCreateParams,
-    DraftDetachParams, DraftForwardParams, DraftImage, DraftImagesResult, DraftListParams, DraftListResult, DraftRef,
-    DraftReplyParams, DraftSendParams, DraftSendResult, DraftSetFromParams, DraftUpdateParams, DraftView, MessageRef,
-    OutboxEntryView, OutboxListResult, OutboxRef, OutboxRescheduleParams, OutboxState, OutboxUndoResult, RpcError,
-    codes,
+    DraftDetachParams, DraftForwardParams, DraftImage, DraftImagesResult, DraftListParams, DraftListResult, DraftOffer,
+    DraftRef, DraftReplyParams, DraftSendParams, DraftSendResult, DraftSetFromParams, DraftUpdateParams, DraftView,
+    MessageRef, OutboxEntryView, OutboxListResult, OutboxRef, OutboxRescheduleParams, OutboxState, OutboxUndoResult,
+    RpcError, codes,
 };
 use regards_store::drafts::{self, Content, Draft, Edit};
 use regards_store::identities::{self, Identity};
 use regards_store::marks::{self, Mark};
 use regards_store::notices::{self, Kind, NewNotice};
 use regards_store::outbox::{self, Entry, NewEntry, State as EntryState};
+use regards_store::routes;
 use regards_store::{StoreError, accounts, agent_sends, mailboxes, messages};
 use rusqlite::Transaction;
 use serde_json::{Value, json};
@@ -71,24 +72,102 @@ pub(crate) async fn create(state: &State, params: DraftCreateParams) -> Result<V
     view(state, id).await
 }
 
-/// A reply, addressed (Reply-To, sender, everyone for reply all) and quoted.
-pub(crate) async fn reply(state: &State, params: DraftReplyParams) -> Result<Value, RpcError> {
-    reply_with(state, params, "").await
+/// Who a reply or forward goes out from, and what the composer is offered.
+struct FromSelection {
+    /// The account the draft goes under: the mailbox's, unless a pair the
+    /// person declared switched it.
+    account_id: String,
+    identity: Identity,
+    /// Another account's identity, to offer the composer ("written to
+    /// me@qq.com — reply from that account?"). Never taken on its own.
+    offer: Option<Identity>,
 }
 
-/// A reply with `written` already in it, above the signature and the quote.
-pub(crate) async fn reply_with(state: &State, params: DraftReplyParams, written: &str) -> Result<Value, RpcError> {
+/// Who a reply or forward of a message in `account`'s mail goes out from.
+///
+/// Within the account, the address it was written to picks the identity
+/// (`written_to`: `To`, `Cc` and the delivery headers), and mail the person
+/// wrote themselves picks the identity that wrote it, so a follow-up from
+/// `Sent`, addressed to others only, stays the identity it went from.
+///
+/// Across accounts, only a pair the person declared ([`routes`]) switches
+/// the draft by itself, and only the person's app asks for one
+/// (`by_person`): whoever sent the mail wrote those headers, so an address
+/// of an account they did not declare is offered to the composer instead,
+/// and the draft stays in the account that holds the mail. Agents never go
+/// across, and are not offered anything (ADR-0012).
+fn from_selection(
+    conn: &rusqlite::Connection,
+    account: &accounts::Account,
+    addresses: &[&str],
+    written_by: Option<&str>,
+    by_person: bool,
+) -> Result<FromSelection, StoreError> {
+    let here = |identity: Identity| FromSelection {
+        account_id: account.id.clone(),
+        identity,
+        offer: None,
+    };
+    // The address it was written to, among the account's.
+    if let Some(found) = identities::for_addresses(conn, &account.id, addresses)? {
+        return Ok(here(found));
+    }
+    // A pair the person declared. The headers cannot declare one, and an
+    // agent may not.
+    if by_person && let Some(found) = routes::for_addresses(conn, &account.id, addresses)? {
+        return Ok(FromSelection {
+            account_id: found.identity.account_id.clone(),
+            identity: found.identity,
+            offer: None,
+        });
+    }
+    // Mail the person wrote themselves.
+    if let Some(address) = written_by
+        && let Some(found) = identities::for_addresses(conn, &account.id, &[address])?
+    {
+        return Ok(here(found));
+    }
+    // Another account's identity at one of those addresses: offered to the
+    // person, never taken on its own.
+    if by_person {
+        let mut offered = None;
+        for address in addresses.iter().chain(written_by.iter()) {
+            if let Some(found) = identities::for_address_any_account(conn, &[address])? {
+                offered = Some(found);
+                break;
+            }
+        }
+        if let Some(offered) = offered {
+            return Ok(FromSelection {
+                account_id: account.id.clone(),
+                identity: identity_of(conn, account, None)?,
+                offer: Some(offered),
+            });
+        }
+    }
+    Ok(here(identity_of(conn, account, None)?))
+}
+
+/// A reply, addressed (Reply-To, sender, everyone for reply all) and quoted.
+/// `by_person`: the person's app asked (an agent never goes across
+/// accounts, ADR-0012).
+pub(crate) async fn reply(state: &State, params: DraftReplyParams, by_person: bool) -> Result<Value, RpcError> {
+    reply_with(state, params, "", by_person).await
+}
+
+/// [`reply`] with `written` already in it, above the signature and the quote.
+pub(crate) async fn reply_with(
+    state: &State,
+    params: DraftReplyParams,
+    written: &str,
+    by_person: bool,
+) -> Result<Value, RpcError> {
     let (message, source) = crate::mail::load(state, params.message_id).await?;
     let mailbox_id = message.mailbox_id;
     let original = headers::parse(&source);
-    // It goes out from the address it was written to, if that is one of the account's.
-    let written_to: Vec<String> = original
-        .to
-        .iter()
-        .chain(&original.cc)
-        .filter_map(|person| person.address.clone())
-        .collect();
-    let (account, identity, mine) = state
+    let written_to = original.written_to();
+    let written_by = original.from.as_ref().and_then(|who| who.address.clone());
+    let (account_id, identity, mine, offer) = state
         .store
         .read(move |conn| {
             let Some(mailbox) = mailboxes::get(conn, mailbox_id)? else {
@@ -98,22 +177,24 @@ pub(crate) async fn reply_with(state: &State, params: DraftReplyParams, written:
                 return Ok(None);
             };
             let addresses: Vec<&str> = written_to.iter().map(String::as_str).collect();
-            let identity = match identities::for_addresses(conn, &account.id, &addresses)? {
-                Some(found) => found,
-                None => identity_of(conn, &account, None)?,
-            };
+            let found = from_selection(conn, &account, &addresses, written_by.as_deref(), by_person)?;
+            // None of the account's own addresses is answered; nor the one
+            // the reply goes out from, when it is another account's.
             let mut mine: Vec<String> = identities::list(conn, &account.id)?
                 .into_iter()
-                .map(|i| i.email)
+                .map(|who| who.email)
                 .collect();
             mine.push(account.email.clone());
-            Ok(Some((account, identity, mine)))
+            if found.account_id != account.id {
+                mine.push(found.identity.email.clone());
+            }
+            Ok(Some((found.account_id, found.identity, mine, found.offer)))
         })
         .await
         .map_err(crate::session::internal)?
         .ok_or_else(|| RpcError::new(codes::NOT_FOUND, "the message's account no longer exists"))?;
     let text = regards_core::body::parse(&source).text;
-    // None of the account's own addresses is answered.
+    // None of the person's own addresses is answered.
     let me: Vec<&str> = mine.iter().map(String::as_str).collect();
     let (to, cc) = compose::reply_recipients(
         original.from.as_ref(),
@@ -144,8 +225,9 @@ pub(crate) async fn reply_with(state: &State, params: DraftReplyParams, written:
         replying_to: Some(message.id),
         identity_id: stored(&identity),
         html,
+        offer_identity_id: offer.as_ref().map(|who| who.id),
     };
-    store_new(state, account.id, content).await
+    store_new(state, account_id, content).await
 }
 
 /// An email asking a mailing list to drop the person: to the address its
@@ -197,7 +279,9 @@ pub(crate) async fn unsubscribe_draft(
 }
 
 /// A forward: the original's text and headers below, nobody addressed yet.
-pub(crate) async fn forward(state: &State, params: DraftForwardParams) -> Result<Value, RpcError> {
+/// `by_person`: the person's app asked (an agent never goes across
+/// accounts, ADR-0012).
+pub(crate) async fn forward(state: &State, params: DraftForwardParams, by_person: bool) -> Result<Value, RpcError> {
     let offset = params
         .utc_offset_minutes
         .filter(|offset| (-14 * 60..=14 * 60).contains(offset));
@@ -210,6 +294,8 @@ pub(crate) async fn forward(state: &State, params: DraftForwardParams) -> Result
         .map_err(crate::session::internal)?
         .ok_or_else(|| RpcError::new(codes::NOT_FOUND, "the message's account no longer exists"))?;
     let original = headers::parse(&source);
+    let written_to = original.written_to();
+    let written_by = original.from.as_ref().and_then(|who| who.address.clone());
     let formatted = regards_core::html::quotable(&source);
     // The original's files go too.
     let (text, files) = text_and_files(state, source).await?;
@@ -228,7 +314,9 @@ pub(crate) async fn forward(state: &State, params: DraftForwardParams) -> Result
         .write(move |tx| {
             let account =
                 accounts::get(tx, &account_id)?.ok_or_else(|| StoreError::Conflict("no such account".into()))?;
-            let identity = identity_of(tx, &account, None)?;
+            let addresses: Vec<&str> = written_to.iter().map(String::as_str).collect();
+            let found = from_selection(tx, &account, &addresses, written_by.as_deref(), by_person)?;
+            let identity = found.identity;
             let above = compose::signature_block(&identity.signature);
             // Formatted mail is forwarded formatted; the plain text goes with it.
             let html = formatted.map(|original_html| {
@@ -247,13 +335,14 @@ pub(crate) async fn forward(state: &State, params: DraftForwardParams) -> Result
                 body: format!("{above}{forwarded}"),
                 identity_id: stored(&identity),
                 html,
+                offer_identity_id: found.offer.as_ref().map(|who| who.id),
                 // In the original's conversation, until its subject is changed: its
                 // Message-ID alone is enough to find it, and tells the new
                 // recipients nothing of the rest of the conversation.
                 references: original.message_id.iter().cloned().collect(),
                 ..Content::default()
             };
-            let id = drafts::create(tx, &account_id, &content, now)?;
+            let id = drafts::create(tx, &found.account_id, &content, now)?;
             drafts::thread_forward(tx, id)?;
             for (hash, name, mime, size) in &files {
                 drafts::attach(tx, id, hash, name, mime, *size)?;
@@ -387,7 +476,8 @@ pub(crate) async fn list(
                 };
                 let identity = identity_of(conn, account, draft.identity_id)?;
                 let files = drafts::attachments(conn, draft.id)?;
-                drafts.push(draft_view(draft, &identity, files));
+                let offer = offered(conn, &draft)?;
+                drafts.push(draft_view(draft, &identity, files, offer));
             }
             Ok(drafts)
         })
@@ -480,6 +570,7 @@ fn keep_draft(tx: &Transaction<'_>, id: i64) -> Result<Option<KeptDraft>, StoreE
         references: draft.references,
         replying_to: draft.replying_to,
         identity_id: draft.identity_id,
+        offer_identity_id: draft.offer_identity_id,
         files,
     }))
 }
@@ -498,6 +589,9 @@ pub(crate) struct KeptDraft {
     references: Vec<String>,
     replying_to: Option<i64>,
     identity_id: Option<i64>,
+    /// Kept so an undone deletion still offers the switch.
+    #[serde(default)]
+    offer_identity_id: Option<i64>,
     /// A forward still in its original's conversation.
     threaded_forward: bool,
     /// Blob, name, type, size, and Content-ID for an image in the text.
@@ -529,6 +623,7 @@ pub(crate) fn restore_draft(tx: &Transaction<'_>, kept: &KeptDraft, now: i64) ->
         references: kept.references.clone(),
         replying_to,
         identity_id,
+        offer_identity_id: kept.offer_identity_id,
     };
     let id = drafts::create(tx, &kept.account_id, &content, now)?;
     if kept.threaded_forward {
@@ -1228,12 +1323,29 @@ pub(crate) async fn view(state: &State, id: i64) -> Result<Value, RpcError> {
             };
             let identity = identity_of(conn, &account, draft.identity_id)?;
             let files = drafts::attachments(conn, id)?;
-            Ok(Some(draft_view(draft, &identity, files)))
+            let offer = offered(conn, &draft)?;
+            Ok(Some(draft_view(draft, &identity, files, offer)))
         })
         .await
         .map_err(crate::session::internal)?;
     let view = found.ok_or_else(|| RpcError::new(codes::NOT_FOUND, "no such draft"))?;
     Ok(json!(view))
+}
+
+/// The identity of another account the composer is offered, if the draft
+/// still carries one.
+fn offered(conn: &rusqlite::Connection, draft: &Draft) -> Result<Option<DraftOffer>, StoreError> {
+    let Some(id) = draft.offer_identity_id else {
+        return Ok(None);
+    };
+    let Some(identity) = identities::get(conn, id)? else {
+        return Ok(None);
+    };
+    Ok(Some(DraftOffer {
+        identity_id: identity.id,
+        account_id: identity.account_id.clone(),
+        from: sender(&identity),
+    }))
 }
 
 /// Who an account's messages come from: its name (when it is not just the address) and address.
@@ -1346,7 +1458,12 @@ pub(crate) async fn identity_account(state: &State, identity_id: i64) -> Result<
         .map_err(crate::session::internal)
 }
 
-fn draft_view(draft: Draft, identity: &Identity, files: Vec<drafts::Attachment>) -> DraftView {
+fn draft_view(
+    draft: Draft,
+    identity: &Identity,
+    files: Vec<drafts::Attachment>,
+    offer: Option<DraftOffer>,
+) -> DraftView {
     DraftView {
         attachments: files
             .into_iter()
@@ -1371,6 +1488,7 @@ fn draft_view(draft: Draft, identity: &Identity, files: Vec<drafts::Attachment>)
         replying_to: draft.replying_to,
         updated_at: draft.updated_at,
         sending: draft.sending,
+        offer,
     }
 }
 
@@ -1427,4 +1545,176 @@ pub(crate) fn now_ms() -> i64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use regards_core::paths::DataDirs;
+    use regards_store::Store;
+    use regards_store::accounts::{AuthKind, NewAccount, Security, Server};
+
+    /// Two accounts, as when mail written to the second's identity is
+    /// forwarded into the first's mailbox: the first holds the mail, the
+    /// second owns the address.
+    async fn forwarded_accounts() -> (tempfile::TempDir, Store, String, String) {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store::open(&DataDirs::at(temp.path())).await.unwrap();
+        let mut ids = Vec::new();
+        for email in ["ada@example.test", "me@qq.test"] {
+            let account = accounts::new_id();
+            let a = account.clone();
+            let email = email.to_owned();
+            store
+                .write(move |tx| {
+                    let server = Server {
+                        host: "h".into(),
+                        port: 993,
+                        security: Security::Tls,
+                    };
+                    accounts::insert(
+                        tx,
+                        NewAccount {
+                            id: a,
+                            display_name: "Ada Lovelace".into(),
+                            email,
+                            auth_kind: AuthKind::Password,
+                            username: "ada".into(),
+                            secret_key: "k".into(),
+                            imap: server.clone(),
+                            smtp: server,
+                            imap_capabilities: vec![],
+                        },
+                    )
+                })
+                .await
+                .unwrap();
+            ids.push(account);
+        }
+        let [inbox, forwarded] = [ids[0].clone(), ids[1].clone()];
+        (temp, store, inbox, forwarded)
+    }
+
+    /// Declare that mail written to `email` arrives in `holding`'s mailbox.
+    async fn declare_route(store: &Store, holding: &str, other: &str, email: &str) {
+        store
+            .write({
+                let holding = holding.to_owned();
+                let other = other.to_owned();
+                let email = email.to_owned();
+                move |tx| {
+                    let identity = identities::list(tx, &other)?
+                        .into_iter()
+                        .find(|identity| identity.email == email)
+                        .expect("the account's own identity");
+                    routes::add(tx, &holding, identity.id, now_ms())?;
+                    Ok(())
+                }
+            })
+            .await
+            .unwrap();
+    }
+
+    async fn pick(
+        store: &Store,
+        holding: &str,
+        written_to: &[&str],
+        written_by: Option<&str>,
+        by_person: bool,
+    ) -> FromSelection {
+        store
+            .read({
+                let holding = holding.to_owned();
+                let written_to = written_to.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+                let written_by = written_by.map(|a| a.to_owned());
+                move |conn| {
+                    let account = accounts::get(conn, &holding)?.expect("the account");
+                    let addresses: Vec<&str> = written_to.iter().map(String::as_str).collect();
+                    from_selection(conn, &account, &addresses, written_by.as_deref(), by_person)
+                }
+            })
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_reply_to_a_declared_route_goes_out_from_there_without_asking() {
+        let (_temp, store, inbox, forwarded) = forwarded_accounts().await;
+        declare_route(&store, &inbox, &forwarded, "me@qq.test").await;
+
+        // The person's app: the draft moves under the account written to.
+        let found = pick(&store, &inbox, &["ME@QQ.test"], None, true).await;
+        assert_eq!(
+            found.account_id, forwarded,
+            "the draft goes under the account written to"
+        );
+        assert_eq!(found.identity.email, "me@qq.test");
+        assert_eq!(found.offer, None, "declared: nothing to offer");
+
+        // An agent answers from the mailbox's account, whatever is declared.
+        let found = pick(&store, &inbox, &["me@qq.test"], None, false).await;
+        assert_eq!(found.account_id, inbox, "an agent stays where the mail is");
+        assert_eq!(found.offer, None, "an agent is offered nothing");
+    }
+
+    #[tokio::test]
+    async fn an_undeclared_match_is_only_offered_and_the_draft_stays() {
+        let (_temp, store, inbox, forwarded) = forwarded_accounts().await;
+
+        // The person's app: the draft stays where the mail is; the composer
+        // is offered the identity the mail was written to.
+        let found = pick(&store, &inbox, &["me@qq.test"], None, true).await;
+        assert_eq!(found.account_id, inbox, "header evidence never switches the account");
+        assert_eq!(found.identity.email, "ada@example.test", "the mailbox's default");
+        let offer = found.offer.expect("the switch is offered");
+        assert_eq!(offer.email, "me@qq.test");
+        assert_eq!(offer.account_id, forwarded);
+
+        // A forged From at another of the person's addresses: offered too,
+        // never taken.
+        let found = pick(&store, &inbox, &["client@example.test"], Some("me@qq.test"), true).await;
+        assert_eq!(found.account_id, inbox);
+        assert_eq!(found.offer.expect("offered").email, "me@qq.test");
+
+        // An agent is not even offered: which accounts the address belongs
+        // to must not leak (ADR-0012).
+        let found = pick(&store, &inbox, &["me@qq.test"], None, false).await;
+        assert_eq!(found.account_id, inbox);
+        assert_eq!(found.offer, None);
+    }
+
+    #[tokio::test]
+    async fn a_follow_up_from_sent_stays_the_identity_it_went_from() {
+        let (_temp, store, inbox, _forwarded) = forwarded_accounts().await;
+
+        // Written by the mailbox's own identity, to others only.
+        let found = pick(&store, &inbox, &["client@example.test"], Some("ada@example.test"), true).await;
+        assert_eq!(found.account_id, inbox);
+        assert_eq!(found.identity.email, "ada@example.test");
+
+        // The address nobody has: the mailbox's default all the same.
+        let found = pick(
+            &store,
+            &inbox,
+            &["client@example.test"],
+            Some("nobody@example.test"),
+            true,
+        )
+        .await;
+        assert_eq!(found.account_id, inbox);
+        assert_eq!(found.identity.email, "ada@example.test");
+    }
+
+    #[tokio::test]
+    async fn a_declared_route_beats_the_identity_the_mail_went_from() {
+        let (_temp, store, inbox, forwarded) = forwarded_accounts().await;
+        declare_route(&store, &inbox, &forwarded, "me@qq.test").await;
+
+        // A self-addressed note, written from the holding account and
+        // delivered into the other's mailbox, then forwarded back here: it
+        // was written to the declared address, and the reply goes from it.
+        let found = pick(&store, &inbox, &["me@qq.test"], Some("ada@example.test"), true).await;
+        assert_eq!(found.account_id, forwarded);
+        assert_eq!(found.identity.email, "me@qq.test");
+    }
 }
