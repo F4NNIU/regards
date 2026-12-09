@@ -24,6 +24,29 @@ export interface Draft {
   /** In the outbox: take it back before changing it. */
   sending: boolean;
   attachments: DraftAttachment[];
+  /**
+   * Another account's identity the composer may switch to, while nobody
+   * has: the address the mail was written to, say. Offered only — never
+   * taken on its own. Gone once somebody has.
+   */
+  offer?: DraftOffer | null;
+}
+
+export interface DraftOffer {
+  identity_id: number;
+  /** The account the identity would move the draft under. */
+  account_id: string;
+  from: Person;
+}
+
+/** A declared route: mail written to another account's identity arrives in the account's mailbox, and goes out from it. */
+export interface Route {
+  id: number;
+  /** The account whose mailbox holds the mail. */
+  account_id: string;
+  identity_id: number;
+  /** Who the mail goes out from: its name and address. */
+  from: Person;
 }
 
 export interface DraftAttachment {
@@ -179,6 +202,16 @@ export const listDraftsElsewhere = () =>
 export const adoptDraft = (messageId: number) => invoke<Draft>("draft_adopt", { messageId });
 /** Send it from another of the account's identities; a plain-text draft's signature is swapped. */
 export const setDraftFrom = (id: number, identityId: number) => invoke<Draft>("draft_set_from", { id, identityId });
+
+/**
+ * Declared routes: mail written to another account's identity arrives in
+ * the account's mailbox, and is answered and forwarded from that identity
+ * without asking. Header evidence never declares one on its own; a match
+ * without one is only offered to the composer.
+ */
+export const listRoutes = (accountId: string) => invoke<{ routes: Route[] }>("route_list", { accountId });
+export const addRoute = (accountId: string, identityId: number) => invoke("route_add", { accountId, identityId });
+export const removeRoute = (id: number) => invoke("route_remove", { id });
 
 export function saveDraft(
   draft: Pick<Draft, "id" | "to" | "cc" | "bcc" | "subject" | "body"> & { html?: string | null },

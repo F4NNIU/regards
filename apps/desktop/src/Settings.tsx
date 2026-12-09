@@ -11,6 +11,7 @@ import { AGENT_ACCESS_LEVELS, AGENT_SEND_WINDOW, type AgentAccess, setAgentAcces
 import { AccountLogin } from "./AccountLogin";
 import { AddAccount } from "./AddAccount";
 import { IdentitiesEditor } from "./IdentitiesEditor";
+import { RoutesEditor } from "./RoutesEditor";
 import { AssistantPage } from "./AssistantSettings";
 import { OauthWaiting, PROVIDERS, useOauth } from "./OauthSignIn";
 import { Avatar } from "./Avatar";
@@ -653,6 +654,12 @@ function AccountRow({
               }
             />
           </Option>
+        )}
+        {many && (
+          <details className="account-routes">
+            <summary>{t("Mail that arrives here")}</summary>
+            <RoutesEditor accountId={account.id} />
+          </details>
         )}
       </li>
     )}

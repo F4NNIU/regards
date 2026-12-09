@@ -1716,4 +1716,21 @@ export const FR: Record<string, Entry> = {
     "Agrandit ou réduit tout dans la fenêtre. {larger} et {smaller} le changent depuis n’importe où ; {actual} revient à 100 %.",
   "Start a message from one with the templates button in the composer. The same list also keeps what you have written as a new template.":
     "Commencez un message à partir d’un modèle avec le bouton des modèles de l’éditeur. La même liste garde aussi ce que vous avez écrit comme nouveau modèle.",
+  "Write from {email}": "Écrire depuis {email}",
+  "Always": "Toujours",
+  "This mail was written to {email}. Writing from it moves the draft to that account.":
+    "Ce courrier était écrit à {email}. Écrire depuis cette adresse déplace le brouillon vers ce compte.",
+  "Mail written to {email} arrives here: answer it from there without asking next time.":
+    "Le courrier écrit à {email} arrive ici : y répondre sans poser la question la prochaine fois.",
+  "Mail written to {email} is now answered from it without asking.":
+    "Le courrier écrit à {email} est désormais répondu depuis cette adresse sans poser la question.",
+  "Mail written to these addresses arrives here (a forwarder, say) and is answered from them without asking.":
+    "Le courrier écrit à ces adresses arrive ici (transféré, disons) et y est répondu depuis ces adresses sans poser la question.",
+  "None yet.": "Aucune pour l’instant.",
+  "Which address to answer from": "Adresse de réponse",
+  "Choose an address of another account": "Choisir une adresse d’un autre compte",
+  "Another account, whose addresses arrive here, would have one.": "Il faudrait un autre compte dont les adresses arrivent ici.",
+  "Declare mail that arrives here": "Déclarer le courrier qui arrive ici",
+  "Stop answering mail written to {email} from it": "Ne plus répondre à {email} depuis cette adresse",
+  "Mail that arrives here": "Courrier qui arrive ici",
 };
