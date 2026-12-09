@@ -226,25 +226,22 @@ pub fn list(conn: &Connection, account_id: Option<&str>) -> Result<Vec<Draft>, S
     Ok(drafts)
 }
 
-/// Drafts being written (not those in the outbox) in an account that answer
-/// one of these messages: by its Message-ID, which stays when the message
-/// moves, or by the stored message itself. Oldest first.
-pub fn answering(
-    conn: &Connection,
-    account_id: &str,
-    message_ids: &[String],
-    rows: &[i64],
-) -> Result<Vec<Draft>, StoreError> {
+/// Drafts being written (not those in the outbox) that answer one of these
+/// messages: by its Message-ID, which stays when the message moves, or by
+/// the stored message itself. Every account's: a reply may be written in
+/// another account's drafts than the mail's own (a declared route moves it
+/// there), and the conversation is still one. Oldest first.
+pub fn answering(conn: &Connection, message_ids: &[String], rows: &[i64]) -> Result<Vec<Draft>, StoreError> {
     let message_ids = serde_json::to_string(message_ids).expect("strings always serialize");
     let rows = serde_json::to_string(rows).expect("numbers always serialize");
     let mut statement = conn.prepare_cached(&format!(
-        "SELECT {COLUMNS} FROM drafts d WHERE d.account_id = ?1 \
-         AND NOT EXISTS (SELECT 1 FROM outbox o WHERE o.draft_id = d.id) \
-         AND (d.in_reply_to IN (SELECT value FROM json_each(?2)) OR d.replying_to IN (SELECT value FROM json_each(?3))) \
+        "SELECT {COLUMNS} FROM drafts d \
+         WHERE NOT EXISTS (SELECT 1 FROM outbox o WHERE o.draft_id = d.id) \
+         AND (d.in_reply_to IN (SELECT value FROM json_each(?1)) OR d.replying_to IN (SELECT value FROM json_each(?2))) \
          ORDER BY d.updated_at, d.id"
     ))?;
     let drafts = statement
-        .query_map(params![account_id, message_ids, rows], from_row)?
+        .query_map(params![message_ids, rows], from_row)?
         .map(|row| row?)
         .collect::<Result<Vec<_>, _>>()?;
     Ok(drafts)
@@ -535,12 +532,12 @@ mod tests {
                 let first = create(tx, "a1", &reply("plan@x"), 1_000)?;
                 create(tx, "a1", &reply("other@x"), 2_000)?;
                 create(tx, "a1", &Content::default(), 3_000)?;
-                create(tx, "a2", &reply("plan@x"), 4_000)?;
+                let from_other = create(tx, "a2", &reply("plan@x"), 4_000)?;
                 let second = create(tx, "a1", &reply("plan-2@x"), 5_000)?;
-                let found = answering(tx, "a1", &["plan@x".into(), "plan-2@x".into()], &[])?;
+                let found = answering(tx, &["plan@x".into(), "plan-2@x".into()], &[])?;
                 Ok((
                     found.into_iter().map(|draft| draft.id).collect::<Vec<_>>(),
-                    vec![first, second],
+                    vec![first, from_other, second],
                 ))
             })
             .await
@@ -548,7 +545,7 @@ mod tests {
             .value;
         assert_eq!(
             found, expected,
-            "this account's replies to the conversation, oldest first"
+            "every account's replies to the conversation — a declared route writes one in another account's drafts — oldest first"
         );
     }
 

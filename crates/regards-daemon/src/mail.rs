@@ -1008,7 +1008,7 @@ pub(crate) async fn thread(state: &State, params: MessageRef, with_drafts: bool)
             };
             let mut folders: HashMap<i64, Option<Mailbox>> = HashMap::new();
             let mut entries = Vec::new();
-            let (mut account, mut message_ids, mut ids) = (None, Vec::new(), Vec::new());
+            let (mut message_ids, mut ids) = (Vec::new(), Vec::new());
             for row in rows {
                 // A message on its way to another folder is shown there.
                 let shown_in = row.moving_to.unwrap_or(row.mailbox_id);
@@ -1019,7 +1019,6 @@ pub(crate) async fn thread(state: &State, params: MessageRef, with_drafts: bool)
                 let Some(folder) = folder else {
                     continue;
                 };
-                account.get_or_insert_with(|| folder.account_id.clone());
                 ids.push(row.id);
                 message_ids.extend(row.message_id.clone());
                 let info = page_info(conn, &folder.account_id, std::slice::from_ref(&row))?;
@@ -1030,8 +1029,8 @@ pub(crate) async fn thread(state: &State, params: MessageRef, with_drafts: bool)
                     message: summary(row, &info),
                 });
             }
-            let drafts = match account {
-                Some(account) if with_drafts => regards_store::drafts::answering(conn, &account, &message_ids, &ids)?
+            let drafts = if with_drafts {
+                regards_store::drafts::answering(conn, &message_ids, &ids)?
                     .into_iter()
                     .map(|draft| ThreadDraft {
                         preview: draft_preview(&draft.body, draft.html.as_deref()),
@@ -1039,8 +1038,9 @@ pub(crate) async fn thread(state: &State, params: MessageRef, with_drafts: bool)
                         to: draft.to,
                         updated_at: draft.updated_at,
                     })
-                    .collect(),
-                _ => Vec::new(),
+                    .collect()
+            } else {
+                Vec::new()
             };
             Ok(Some((entries, drafts)))
         })
