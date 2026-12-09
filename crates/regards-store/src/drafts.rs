@@ -28,6 +28,10 @@ pub struct Draft {
     pub sending: bool,
     /// Who it is from; the account's default identity when `None`.
     pub identity_id: Option<i64>,
+    /// The identity of another account the composer offered to switch to
+    /// ("offer, don't switch"): the address the mail was written to, say.
+    /// None once somebody has chosen it, or the draft never had one.
+    pub offer_identity_id: Option<i64>,
 }
 
 /// What a draft says; everything but its id and times.
@@ -42,6 +46,9 @@ pub struct Content {
     pub references: Vec<String>,
     pub replying_to: Option<i64>,
     pub identity_id: Option<i64>,
+    /// The identity of another account the composer offers to switch to,
+    /// while nobody has ([`Draft::offer_identity_id`]).
+    pub offer_identity_id: Option<i64>,
     /// Its formatted version, `body` being the plain one; none for plain text.
     pub html: Option<String>,
 }
@@ -55,7 +62,8 @@ pub fn create(tx: &Transaction<'_>, account_id: &str, content: &Content, now: i6
     }
     tx.execute(
         "INSERT INTO drafts (account_id, to_json, cc_json, bcc_json, subject, body, in_reply_to, references_json, \
-         replying_to, created_at, updated_at, identity_id, html) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12)",
+         replying_to, created_at, updated_at, identity_id, html, offer_identity_id) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12, ?13)",
         params![
             account_id,
             json(&content.to),
@@ -69,6 +77,7 @@ pub fn create(tx: &Transaction<'_>, account_id: &str, content: &Content, now: i6
             now,
             content.identity_id,
             content.html,
+            content.offer_identity_id,
         ],
     )?;
     Ok(tx.last_insert_rowid())
@@ -83,7 +92,7 @@ pub fn set_identity(tx: &Transaction<'_>, id: i64, identity_id: i64, body: &str,
         ));
     }
     tx.execute(
-        "UPDATE drafts SET identity_id = ?2, body = ?3, updated_at = ?4 WHERE id = ?1",
+        "UPDATE drafts SET identity_id = ?2, body = ?3, updated_at = ?4, offer_identity_id = NULL WHERE id = ?1",
         params![id, identity_id, body, now],
     )?;
     Ok(())
@@ -115,7 +124,7 @@ pub fn move_to(
         crate::draft_sync::queue_delete(tx, &draft.account_id, mailbox_id, uid)?;
     }
     tx.execute(
-        "UPDATE drafts SET account_id = ?2, identity_id = ?3, body = ?4, updated_at = ?5, \
+        "UPDATE drafts SET account_id = ?2, identity_id = ?3, body = ?4, updated_at = ?5, offer_identity_id = NULL, \
          server_message_id = NULL, server_mailbox_id = NULL, server_uid = NULL, uploaded_at = NULL \
          WHERE id = ?1",
         params![id, account_id, identity_id, body, now],
@@ -190,7 +199,7 @@ pub fn is_threaded_forward(conn: &Connection, id: i64) -> Result<bool, StoreErro
 
 const COLUMNS: &str = "d.id, d.account_id, d.to_json, d.cc_json, d.bcc_json, d.subject, d.body, d.in_reply_to, \
     d.references_json, d.replying_to, d.created_at, d.updated_at, \
-    EXISTS (SELECT 1 FROM outbox o WHERE o.draft_id = d.id), d.html, d.identity_id";
+    EXISTS (SELECT 1 FROM outbox o WHERE o.draft_id = d.id), d.html, d.identity_id, d.offer_identity_id";
 
 pub fn get(conn: &Connection, id: i64) -> Result<Option<Draft>, StoreError> {
     conn.query_row(
@@ -403,6 +412,7 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<Result<Draft, StoreError>> {
             sending: row.get(12)?,
             html: row.get(13)?,
             identity_id: row.get(14)?,
+            offer_identity_id: row.get(15)?,
         })
     };
     Ok(parse())
