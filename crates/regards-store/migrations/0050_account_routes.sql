@@ -1,4 +1,4 @@
--- mail.db migration 49: declared account routes, and the identity the
+-- mail.db migration 50: declared account routes, and the identity the
 -- composer offers. Mail written to an identity of another account and
 -- delivered into this account's mailbox (a forwarder, say) is answered and
 -- forwarded from the identity it was written to without asking, but only
