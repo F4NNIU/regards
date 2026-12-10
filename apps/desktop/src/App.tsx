@@ -136,6 +136,7 @@ import {
 import { Welcome } from "./Welcome";
 import { Launch } from "./AppMark";
 import { t, tn } from "./i18n";
+import { serviceError } from "./i18n-daemon";
 
 /** How long an error notice stays. */
 const NOTICE_MS = 8000;
@@ -1132,7 +1133,11 @@ export function App() {
   const busy = syncing || accounts.some((entry) => entry.sync?.running);
   const syncProblem =
     accounts
-      .map((entry) => entry.error ?? entry.sync?.last_error ?? (entry.sync?.push_error && t("Live updates stopped: {problem}", { problem: entry.sync.push_error })))
+      .map(
+        (entry) =>
+          serviceError(entry.error ?? entry.sync?.last_error) ??
+          (entry.sync?.push_error && t("Live updates stopped: {problem}", { problem: serviceError(entry.sync.push_error) })),
+      )
       .find(Boolean) ?? null;
   const syncNow = () => {
     setSyncing(true);
@@ -2387,7 +2392,7 @@ export function App() {
                 {unsentNow.state === "uncertain"
                   ? t("“{subject}” may not have been sent. Check before sending it again.", { subject: unsentNow.subject || t("(no subject)") })
                   : unsentNow.last_error
-                    ? t("“{subject}” was not sent: {problem}", { subject: unsentNow.subject || t("(no subject)"), problem: unsentNow.last_error })
+                    ? t("“{subject}” was not sent: {problem}", { subject: unsentNow.subject || t("(no subject)"), problem: serviceError(unsentNow.last_error) })
                     : t("“{subject}” was not sent.", { subject: unsentNow.subject || t("(no subject)") })}
               </span>
               <button

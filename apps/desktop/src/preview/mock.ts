@@ -102,7 +102,7 @@ if (params.get("sendfail") === "1" && accounts[0]) {
   };
   outbox.push(entry);
   window.setTimeout(() => {
-    Object.assign(entry, { state: "failed", last_error: "the server refused tomas@herrera-tiles.example (no such mailbox)" });
+    Object.assign(entry, { state: "failed", last_error: "the server refused the recipient tomas@herrera-tiles.example: the server said 550 5.1.1 no such mailbox" });
     changed();
   }, 2500);
 }
@@ -135,7 +135,7 @@ if (params.get("signin") === "1" && accounts[0]) {
       send_at: null,
       next_attempt_at: Date.now() + 60_000,
       attempts: 1,
-      last_error: "Microsoft needs you to sign in again",
+      last_error: "the sign-in with Microsoft has expired or was withdrawn; sign in again",
       executor: "device",
       needs_this_computer: true,
       waiting_for_sign_in: true,

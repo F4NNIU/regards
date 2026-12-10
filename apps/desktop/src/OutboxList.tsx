@@ -5,6 +5,7 @@ import { type OutboxEntry, dismissOutbox, reschedule, sendAgain, undoSend } from
 import { fullDate, peopleShort } from "./format";
 import { Icon } from "./icons";
 import { appLocale, t } from "./i18n";
+import { serviceError } from "./i18n-daemon";
 
 /**
  * What has not gone out yet: waiting, scheduled, held, failed, or perhaps
@@ -171,10 +172,10 @@ function describe(entry: OutboxEntry, now: number): string {
     case "sending":
       return t("Sending…");
     case "failed":
-      return entry.last_error ? t("Not sent: {problem}", { problem: entry.last_error }) : t("Not sent: the server refused it");
+      return entry.last_error ? t("Not sent: {problem}", { problem: serviceError(entry.last_error) }) : t("Not sent: the server refused it");
     case "uncertain":
       return t("It may or may not have been sent: {problem} Check the recipient or your Sent folder before sending it again.", {
-        problem: entry.last_error ?? "",
+        problem: serviceError(entry.last_error) ?? "",
       });
     case "held":
       return t("Not sent: it was due {when}, while this computer was off or asleep. Send it now, or edit it.", {
@@ -197,7 +198,7 @@ function describe(entry: OutboxEntry, now: number): string {
       }
       const at = new Date(entry.next_attempt_at).toLocaleTimeString(appLocale());
       return entry.last_error
-        ? t("Not sent yet, trying again at {time}: {problem}", { time: at, problem: entry.last_error })
+        ? t("Not sent yet, trying again at {time}: {problem}", { time: at, problem: serviceError(entry.last_error) })
         : t("Not sent yet, trying again at {time}", { time: at });
   }
 }

@@ -39,6 +39,7 @@ import {
 } from "./SettingsPages";
 import { useDialogFocus } from "./dialogFocus";
 import { appLocale, t, tn } from "./i18n";
+import { serviceError } from "./i18n-daemon";
 import { composing } from "./ime";
 
 export type SettingsTab =
@@ -497,9 +498,9 @@ function AccountRow({
     }
   };
 
-  const problem = error ?? oauth.error ?? entry.error ?? sync?.last_error ?? null;
+  const problem = serviceError(error ?? oauth.error ?? entry.error ?? sync?.last_error);
   // The push connection keeps failing: new mail arrives only when synced, until it works again.
-  const pushStopped = !problem && !sync?.push_active && sync?.push_error ? sync.push_error : null;
+  const pushStopped = !problem && !sync?.push_active && sync?.push_error ? serviceError(sync.push_error) : null;
   const busy = syncing || Boolean(sync?.running);
   // Live: a green dot and one word; the sentence is its tooltip.
   const live = !account.needs_sign_in && !busy && !problem && !pushStopped && Boolean(sync?.push_active);
