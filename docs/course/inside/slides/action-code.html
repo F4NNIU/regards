@@ -1,0 +1,33 @@
+<section id="action-code">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 6: Actions and sending</p>
+<h2>Archive is one transaction: change, op and undo</h2>
+<!-- A 0,0,368,100  B 432,0,368,100  C 864,0,368,100  D 1296,0,368,100 -->
+<div class="host" style="height:100px">
+<div class="node n-core" style="left:0px; top:0px; width:368px; height:100px"><p class="mono"><b>message.archive</b></p><p class="sub">checks <span class="mono">Access::Triage</span></p></div>
+<div class="node n-core" style="left:432px; top:0px; width:368px; height:100px"><p class="mono"><b>actions::to_role</b></p><p class="sub">Archive, else All Mail</p></div>
+<div class="node n-core" style="left:864px; top:0px; width:368px; height:100px"><p class="mono"><b>run_moves</b></p><p class="sub">one <span class="mono">store.write</span></p></div>
+<div class="node n-core" style="left:1296px; top:0px; width:368px; height:100px"><p class="mono"><b>queue.wake</b></p><p class="sub">after the commit</p></div>
+<x-connector class="ln" x1="368" y1="50" x2="432" y2="50"></x-connector>
+<x-connector class="ln" x1="800" y1="50" x2="864" y2="50"></x-connector>
+<x-connector class="ln" x1="1232" y1="50" x2="1296" y2="50"></x-connector>
+</div>
+<pre class="code" style="margin-top:28px">let committed = state
+    .store
+    .write(move |tx| {
+        let (moved, inverse, accounts) = <span class="ck">plan_moves</span>(tx, &amp;requests, now)?;
+        let mut marks = leave_the_inbox(tx, &amp;inverse)?;
+        <span class="cm">// …</span>
+                let id = <span class="ck">undo::record</span>(tx, &amp;description, &amp;inverse, now, now + UNDO_FOR_MS)?;</pre>
+<div class="cols2" style="gap:40px; margin-top:28px">
+<table class="tbl" style="table-layout:fixed">
+<tr><th style="width:190px">Table</th><th>What the transaction writes</th></tr>
+<tr><td class="mono">messages</td><td><span class="mono">moving_to</span>: the list moves it at once</td></tr>
+<tr><td class="mono">operations</td><td>a <span class="mono">Move</span> row, with the UIDVALIDITY</td></tr>
+<tr><td class="mono">undo_log</td><td>"Archived" and the inverse, 10 min</td></tr>
+</table>
+<div class="note why"><p class="tag">Why one transaction</p><p>ADR-0007: an action updates local state, queues the server operation and writes its inverse atomically. A crash keeps all three or none.</p></div>
+</div>
+<p class="files"><b>Files</b>crates/regards-daemon/src/actions.rs, crates/regards-daemon/src/session.rs, crates/regards-store/src/lib.rs</p>
+<aside>Follow one action from the app to the database. Alice archives a message: the app calls message.archive. session.rs checks the caller may sort mail, Access::Triage, which matters for agents, then calls actions::archive, which is to_role with Role::Archive. to_role reads each message and finds the account's Archive folder, or All Mail when there is none, the way Gmail archives. run_moves then does everything in one Store::write. plan_moves sets messages.moving_to, so the list shows the message in Archive at once, and enqueues one Move operation per source folder, with the folder's UIDVALIDITY so the queue can tell if the UIDs still mean the same messages. leave_the_inbox clears marks like a reminder shown in the inbox. undo::record writes the description, Archived, and the inverse as JSON, valid for ten minutes, UNDO_FOR_MS. The commit bumps the revision, so the app refetches; only then is the queue woken. The result, MoveResult, carries the moved count and the undo id the toast uses. At most 1,000 ids a call, MAX_MESSAGES.</aside>
+</section>

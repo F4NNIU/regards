@@ -1,0 +1,266 @@
+/* Regards, from zero: the Regards look, from website/assets/site.css and website/assets/mark.svg.
+   VOICE everyday learning: a calm, exact technical course
+   IDEA the product's own brand: white pages, the dark stage for openings, the envelope mark
+   PICTURE one diagram or drawing per slide that carries its idea
+   COLOUR white, ink #0F1A16, brand green #1D7A61, mint #22DD98 on the stage #0C1210.
+          Diagram roles: green Regards' code, blue #3B7DD8 what you see, orange #C8641E servers, violet #6A55A8 storage.
+   TYPE Sora for titles, Manrope for text, JetBrains Mono for code
+   LAYOUT title top left, the picture across the width beneath it; mark, part name and page number in the footer */
+
+section {
+  background: #FFFFFF;
+  color: #0F1A16;
+  font-family: 'Manrope', 'Segoe UI', Arial, sans-serif;
+  font-size: 28px;
+  line-height: 1.45;
+  padding: 104px 128px 152px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  counter-increment: page;
+}
+.mark-foot { position: absolute; left: 128px; bottom: 58px; width: 40px; height: 40px; }
+section::after {
+  content: counter(page);
+  position: absolute;
+  right: 128px;
+  bottom: 62px;
+  width: 120px;
+  text-align: right;
+  font-family: 'Manrope', 'Segoe UI', Arial, sans-serif;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 32px;
+  color: #5F6763;
+}
+section.alt { background: #F4F6F5; }
+section.dark { background: #0C1210; color: #EEF5F1; }
+section.dark::after { color: #93A39B; }
+
+h1 {
+  font-family: 'Sora', 'Segoe UI', Arial, sans-serif;
+  font-size: 92px;
+  font-weight: 700;
+  line-height: 1.04;
+  letter-spacing: -0.025em;
+  color: #0F1A16;
+  margin: 0;
+}
+h2 {
+  font-family: 'Sora', 'Segoe UI', Arial, sans-serif;
+  font-size: 52px;
+  font-weight: 600;
+  line-height: 1.12;
+  letter-spacing: -0.02em;
+  color: #0F1A16;
+  margin: 0 0 36px;
+}
+h3 {
+  font-family: 'Sora', 'Segoe UI', Arial, sans-serif;
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  color: #0F1A16;
+  margin: 0;
+}
+p { font-size: 28px; line-height: 1.45; margin: 0; color: #2E3833; }
+ul, ol { font-size: 28px; line-height: 1.45; color: #2E3833; margin: 0; padding-left: 40px; }
+li { margin: 0 0 10px; }
+b, strong { font-weight: 700; }
+
+/* The part name sits in the footer, beside the mark. */
+.eyebrow {
+  position: absolute;
+  left: 184px;
+  bottom: 62px;
+  margin: 0;
+  font-family: 'Manrope', 'Segoe UI', Arial, sans-serif;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 32px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: #5F6763;
+}
+.dark .eyebrow, .divider .eyebrow { color: #93A39B; }
+.lede { font-size: 28px; color: #2E3833; max-width: 1560px; margin: 0 0 32px; }
+.small { font-size: 26px; line-height: 1.4; }
+.muted { color: #5F6763; }
+.ink { color: #0F1A16; }
+.grow { flex: 1; }
+.row { display: flex; gap: 40px; }
+.col { display: flex; flex-direction: column; gap: 24px; }
+.cols2 { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; }
+.cols3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 32px; }
+.cols4 { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 28px; }
+.split { display: grid; grid-template-columns: 1.15fr 1fr; gap: 56px; }
+
+/* Panels: one style, a fine edge, no accent bars. */
+.card {
+  background: #FFFFFF;
+  border: 1px solid #D5DCD9;
+  border-radius: 10px;
+  padding: 30px 34px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.card p { font-size: 26px; line-height: 1.45; }
+.card .big {
+  font-family: 'Sora', 'Segoe UI', Arial, sans-serif;
+  font-size: 52px;
+  font-weight: 600;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  color: #1D7A61;
+}
+.card .kicker {
+  font-family: 'Sora', 'Segoe UI', Arial, sans-serif;
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0;
+  text-transform: none;
+  color: #17654F;
+}
+.card.c-core { border-color: #A8D2C1; background: #EEF6F2; }
+.card.c-ui { border-color: #B3CBEE; background: #EFF4FC; }
+.card.c-net { border-color: #EBC2A4; background: #FCF3EC; }
+.card.c-store { border-color: #CBC1E6; background: #F4F1FA; }
+.card.c-ui .kicker { color: #2B63B5; }
+.card.c-net .kicker { color: #A14E12; }
+.card.c-store .kicker { color: #5A479A; }
+
+/* Asides in the text: analogy, why, in Regards. Tinted, nothing else. */
+.note {
+  border-radius: 10px;
+  padding: 22px 30px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.note p { font-size: 26px; line-height: 1.45; color: #1F2925; }
+.note .tag {
+  font-family: 'Sora', 'Segoe UI', Arial, sans-serif;
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.analogy { background: #FCF0E6; }
+.analogy .tag { color: #A14E12; }
+.why { background: #ECF2FC; }
+.why .tag { color: #2B63B5; }
+.inreg { background: #E8F4EE; }
+.inreg .tag { color: #17654F; }
+
+/* Code */
+.code {
+  font-family: 'JetBrains Mono', Consolas, monospace;
+  font-size: 24px;
+  line-height: 1.5;
+  background: #0C1210;
+  color: #E9EEEC;
+  padding: 26px 34px;
+  border-radius: 10px;
+  margin: 0;
+  box-sizing: border-box;
+  font-variant-ligatures: none;
+}
+.ck { color: #22DD98; }
+.cs { color: #F2B279; }
+.cm { color: #8A968F; }
+.cb { color: #8DB6F2; }
+.mono { font-family: 'JetBrains Mono', Consolas, monospace; font-variant-ligatures: none; }
+
+/* Labels */
+.chip {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.3;
+  border-radius: 6px;
+  padding: 6px 16px;
+  background: #EEF1F0;
+  color: #0F1A16;
+}
+.chip.g { background: #E3F1EA; color: #17654F; }
+.chip.a { background: #FBEBDD; color: #A14E12; }
+.chip.b { background: #E6EEFA; color: #2B63B5; }
+.chip.v { background: #EFEBF8; color: #5A479A; }
+
+/* Diagrams */
+.host { position: relative; width: 1664px; flex-shrink: 0; }
+.node {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid #C9D0CD;
+  background: #FFFFFF;
+  border-radius: 10px;
+  padding: 10px 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+}
+.node p { font-size: 24px; line-height: 1.3; color: #0F1A16; }
+.node .sub { color: #3F4944; }
+.n-core { background: #E8F4EE; border-color: #1D7A61; }
+.n-ui { background: #EAF1FB; border-color: #3B7DD8; }
+.n-net { background: #FCEFE4; border-color: #C8641E; }
+.n-store { background: #F1EEF9; border-color: #6A55A8; }
+.n-ink { background: #0C1210; border-color: #0C1210; }
+.n-ink p { color: #EEF5F1; }
+.n-ink .sub { color: #93A39B; }
+.ln { color: #5F6763; border-width: 3px; }
+.ln-g { color: #1D7A61; border-width: 3px; }
+.ln-a { color: #C8641E; border-width: 3px; }
+.ln-d { color: #8A968F; border-width: 3px; border-style: dashed; }
+.lbl { position: absolute; font-size: 24px; line-height: 1.3; color: #2E3833; margin: 0; }
+.lbl-g { color: #17654F; }
+.lbl-a { color: #A14E12; }
+
+/* Tables */
+.tbl { font-size: 26px; color: #1F2925; width: 100%; border-collapse: collapse; border: 0; }
+.tbl th, .tbl td { border: 0; }
+.tbl th { font-family: 'Sora', 'Segoe UI', Arial, sans-serif; font-size: 24px; font-weight: 600; text-align: left; color: #0F1A16; padding: 8px 20px 8px 0; border-bottom: 2px solid #0F1A16; letter-spacing: 0; text-transform: none; }
+.tbl td { padding: 8px 20px 8px 0; border-bottom: 1px solid #E1E6E3; vertical-align: top; line-height: 1.4; }
+.tbl.gloss td { padding: 7px 14px 7px 0; line-height: 1.45; }
+.tbl.tight td, .tbl.gloss.tight td { padding: 5px 14px 5px 0; line-height: 1.3; }
+.tbl.gloss.tight td:last-child { padding-right: 0; }
+.tbl.gloss td:first-child { width: 200px; font-weight: 700; color: #0F1A16; }
+
+/* Part openings: the dark stage, with the course route along the top. */
+.divider { background: #0C1210; justify-content: center; }
+.divider::after { color: #93A39B; }
+.divider h1 { color: #FFFFFF; margin: 0 0 28px; max-width: 1400px; }
+.divider .lede { color: #B4C2BB; max-width: 1240px; margin: 0; }
+.divider .topics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 40px; margin-top: 64px; max-width: 1560px; }
+.divider .topic { font-size: 26px; line-height: 1.35; color: #EEF5F1; border-top: 1px solid #2C3833; padding: 14px 0 20px; margin: 0; }
+.route { position: absolute; left: 128px; right: 128px; top: 96px; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 12px; }
+.route p { font-size: 22px; line-height: 1.3; color: #6E7C75; border-top: 6px solid #26322D; padding-top: 10px; margin: 0; }
+.route p.done { color: #93A39B; border-top-color: #4F6B60; }
+.route p.on { color: #22DD98; border-top-color: #22DD98; font-weight: 700; }
+
+/* Quiz */
+.q { display: flex; gap: 22px; align-items: flex-start; }
+.q .qn {
+  font-family: 'Sora', 'Segoe UI', Arial, sans-serif;
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: #1D7A61;
+  width: 36px;
+  flex: none;
+}
+.q p { font-size: 26px; }
+
+/* Quiz answers: shown on click, the deck's one motion. */
+.fragment { opacity: 0; transition: opacity 0.4s ease-out; }
+.fragment.visible { opacity: 1; }
+/* Regards, inside: the files a slide comes from, at the foot of its content. */
+.files { font-family: 'JetBrains Mono', Consolas, monospace; font-variant-ligatures: none; font-size: 24px; line-height: 1.4; color: #5F6763; margin: auto 0 0; padding-top: 16px; }
+.files b { font-weight: 700; color: #0F1A16; margin-right: 12px; }

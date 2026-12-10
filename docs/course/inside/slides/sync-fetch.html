@@ -1,0 +1,19 @@
+<section id="sync-fetch">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 5: Sync</p>
+<h2>Sync fetches headers; a body comes when opened</h2>
+<table class="tbl">
+<tr><th style="width:250px">What</th><th style="width:290px">When</th><th style="width:590px">Code</th><th>Limit</th></tr>
+<tr><td>Flags, 17 headers</td><td>Every sync</td><td><span class="mono">Session::fetch_headers</span></td><td>Newest 2,000 (<span class="mono">initial_window</span>)</td></tr>
+<tr><td>Structure, preview</td><td>Same sync</td><td><span class="mono">details::fill</span> (BODYSTRUCTURE)</td><td>200 a sync (<span class="mono">AT_SYNC</span>), 2 or 8 KB</td></tr>
+<tr><td>Whole message</td><td>On open</td><td><span class="mono">mail::load</span>, <span class="mono">fetch_source</span></td><td>50 MB (<span class="mono">MAX_DOWNLOAD</span>)</td></tr>
+<tr><td>Recent inbox mail</td><td>If on: every 10 min</td><td><span class="mono">prefetch::pass</span>, <span class="mono">mail::fetch_with</span></td><td>30 days, 100 a pass, 25 MB</td></tr>
+<tr><td>Older mail</td><td>After first sync</td><td><span class="mono">backfill::backfill_folder</span></td><td>500 a batch (<span class="mono">backfill_batch</span>)</td></tr>
+</table>
+<div class="cols2" style="gap:28px; margin-top:28px">
+<div class="note why"><p class="tag">Why a window, then a backfill</p><p>A large inbox is usable after one fetch. The rest comes newest first, 200 ms apart (<span class="mono">PAUSE</span>), and a batch is kept only if UIDVALIDITY is unchanged.</p></div>
+<div class="note why"><p class="tag">Why PEEK, and once</p><p><span class="mono">BODY.PEEK[]</span> never marks mail read. A source is downloaded once into blobs/, then opens offline and its whole text joins search.</p></div>
+</div>
+<p class="files"><b>Files</b>crates/regards-daemon/src/sync.rs, crates/regards-daemon/src/mail.rs, crates/regards-daemon/src/backfill.rs</p>
+<aside>What is fetched, and when. Every sync of a folder fetches flags, INTERNALDATE, size, modseq and 17 header fields, the list in HEADER_FIELDS in messages.rs, as a literal so any bytes survive. A first sync takes only the newest 2,000, SyncLimits::initial_window. In the same sync, details::fill reads BODYSTRUCTURE for the newest 200 new messages, AT_SYNC, and the first 2,048 bytes of a plain-text part or 8,192 of an HTML one, PLAIN_BYTES and HTML_BYTES, for the preview and the paperclip. The whole source is fetched only when a message is opened: message.get calls mail::load, which downloads it with BODY.PEEK[], keeps it in blobs/ and indexes its text; messages over 50 MB, MAX_DOWNLOAD, are not downloaded yet. The setting to download recent mail ahead, Settings, General, is off by default. When on, prefetch.rs fetches inbox mail of the last 30 days, at most 100 per pass and none over 25 MB, every 10 minutes: PASS_EVERY, RECENT_DAYS, PER_PASS and MAX_SIZE in prefetch.rs. After the first sync, the backfill task fetches older mail, 500 at a time, SyncLimits::backfill_batch, newest first, until every folder is complete.</aside>
+</section>

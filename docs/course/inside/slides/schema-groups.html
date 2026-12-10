@@ -1,0 +1,23 @@
+<section id="schema-groups">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 4: Storage</p>
+<h2>29 tables in mail.db, in eight groups</h2>
+<table class="tbl gloss tight" style="table-layout:fixed">
+<tr><th style="width:420px">What they hold</th><th>Tables</th><th style="width:90px; text-align:right">#</th></tr>
+<tr><td>Accounts, who sends</td><td class="mono" style="font-size:24px">accounts, identities, signatures</td><td style="text-align:right">3</td></tr>
+<tr><td>Mail as the server has it</td><td class="mono" style="font-size:24px">mailboxes, messages, message_files, threads, thread_ids</td><td style="text-align:right">5</td></tr>
+<tr><td>Owed to the server, and undo</td><td class="mono" style="font-size:24px">operations, label_adds, draft_copies_to_delete, undo_log</td><td style="text-align:right">4</td></tr>
+<tr><td>Writing and sending</td><td class="mono" style="font-size:24px">drafts, draft_attachments, outbox, templates, template_attachments</td><td style="text-align:right">5</td></tr>
+<tr><td>Kept on this device only</td><td class="mono" style="font-size:24px">marks, senders, people, notes, saved_searches</td><td style="text-align:right">5</td></tr>
+<tr><td>To tell the person</td><td class="mono" style="font-size:24px">notices, arrivals</td><td style="text-align:right">2</td></tr>
+<tr><td>Agents</td><td class="mono" style="font-size:24px">agent_audit, holds, agent_sends</td><td style="text-align:right">3</td></tr>
+<tr><td>The daemon’s own</td><td class="mono" style="font-size:24px">revision, settings</td><td style="text-align:right">2</td></tr>
+</table>
+<div class="cols3" style="margin-top:24px; gap:24px">
+<div class="card c-store" style="padding:18px 24px"><p class="kicker">One row per copy</p><p><span class="mono">messages</span> is unique on <span class="mono">(mailbox_id, uid)</span>; copies share <span class="mono">message_id_header</span>.</p></div>
+<div class="note why"><p class="tag">Why marks use Message-ID</p><p>A move or resync makes a new row and UID; <span class="mono">(account_id, message_id)</span> stays, so a pin survives (ADR-0010).</p></div>
+<div class="card c-store" style="padding:18px 24px"><p class="kicker">Not here</p><p>Passwords: <span class="mono">accounts.secret_key</span> only names a vault entry. The index lives in <span class="mono">search.db</span>.</p></div>
+</div>
+<p class="files"><b>Files</b>crates/regards-store/migrations/, docs/course/tools/facts.mjs</p>
+<aside>mail.db has 29 tables today, built by 48 migrations; node docs/course/tools/facts.mjs recounts them from the SQL, following each CREATE, DROP and RENAME. Read the groups top to bottom as the life of a message. Accounts, their identities and signatures say who sends. Mailboxes, messages, the attachment names read from BODYSTRUCTURE, and the two threading tables mirror what the server has: one row per copy, so the same mail in Inbox and Archive is two rows that share a Message-ID. Operations, label_adds and draft_copies_to_delete are what the server still has to be told, and undo_log holds each action’s inverse. Drafts, the outbox and templates are what the person writes; the outbox keeps the exact bytes to send. Marks, senders, people, notes and saved searches exist only on this device; marks are keyed by Message-ID so they survive moves and resyncs. Notices and arrivals are what to tell the person. Agents have agent_audit, holds and agent_sends. And revision is the change feed’s counter. No password is ever stored: accounts.secret_key names the credential-store entry.</aside>
+</section>

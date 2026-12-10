@@ -1,0 +1,30 @@
+<section id="errors-code">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 2: The daemon</p>
+<h2>Typed errors per crate, codes on the wire</h2>
+<div class="split" style="grid-template-columns:1040px 1fr; gap:32px">
+<table class="tbl gloss tight" style="table-layout:fixed">
+<tr><th style="width:250px">Crate</th><th style="width:200px">Error type</th><th>Reaches a client as</th></tr>
+<tr><td class="mono">regards-imap</td><td class="mono ink">ImapError</td><td><span class="mono">ACCOUNT_CHECK_FAILED</span>, <span class="mono">SYNC_FAILED</span></td></tr>
+<tr><td class="mono">regards-smtp</td><td class="mono ink">SubmitError</td><td><span class="mono">ACCOUNT_CHECK_FAILED</span>, or a notice</td></tr>
+<tr><td class="mono">regards-store</td><td class="mono ink">StoreError</td><td><span class="mono">CONFLICT</span>, else <span class="mono">INTERNAL_ERROR</span></td></tr>
+<tr><td class="mono">regards-vault</td><td class="mono ink">VaultError</td><td><span class="mono">CREDENTIAL_STORE</span></td></tr>
+<tr><td class="mono">regards-daemon</td><td class="mono ink">SyncError</td><td><span class="mono">SYNC_FAILED</span>, or <span class="mono">last_error</span></td></tr>
+</table>
+<div class="card c-core" style="gap:8px; padding:20px 28px"><p class="kicker">Data the client acts on</p>
+<p><b class="mono">ACCOUNT_CHECK_FAILED</b>, <span class="mono">-32010</span><br><span class="mono">reason, server, tried</span></p>
+<p><b class="mono">HELD</b>, <span class="mono">-32014</span><br><span class="mono">hold_id, expires_at, description</span></p>
+<p><b class="mono">RATE_LIMITED</b>, <span class="mono">-32015</span><br><span class="mono">retry_after_ms</span></p></div>
+</div>
+<div class="split" style="grid-template-columns:1140px 1fr; gap:32px; margin-top:32px">
+<pre class="code" style="font-variant-ligatures:none"><span class="cm">// accounts.rs, store_error</span>
+StoreError::Conflict(message) =&gt; RpcError::new(codes::CONFLICT, message),
+other =&gt; crate::session::internal(other),
+<span class="cm">// session.rs, internal(): the detail stays in the daemon log</span>
+tracing::error!(%error, "request failed");
+RpcError::new(codes::INTERNAL_ERROR, "internal error; see the daemon log")</pre>
+<div class="note why" style="align-self:start"><p class="tag">Why stable codes (ADR-0006)</p><p>Clients act on the code and the data, never on the words. So each message is written for the person, and the app shows it as it is.</p></div>
+</div>
+<p class="files"><b>Files</b>crates/regards-ipc/src/protocol.rs, crates/regards-daemon/src/accounts.rs</p>
+<aside>Each crate has its own error enum, made with thiserror, and most word their Display text for the person, not the developer. regards-net’s NetError never travels alone: regards-imap and regards-smtp fold it into ImapError and SubmitError. A daemon handler returns Result&lt;Value, RpcError&gt;, and Session::handle turns that into Response::success or Response::failure, so the mapping happens in the handler, through small helpers: check_failed and send_check_failed for sign-in checks, vault_error, store_error. Read store_error closely. A Conflict is something the person can fix, so its words go out. Any other store error goes through session::internal, which logs the detail and sends only a fixed sentence, so database details never reach a client. When the client must act, data says how: why a sign-in was refused and on which server, which hold to follow, how many milliseconds to wait. Work in the background has no request to fail: a send that cannot be retried leaves a notice, a failed sync the account’s last_error, and the change feed tells every client. The desktop passes data on only for ACCOUNT_CHECK_FAILED.</aside>
+</section>

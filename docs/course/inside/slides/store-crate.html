@@ -1,0 +1,33 @@
+<section id="store-crate">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 4: Storage</p>
+<h2>One Store handle, and plain functions per table</h2>
+<div class="split" style="grid-template-columns:1fr 860px; gap:40px">
+<div class="col" style="gap:16px">
+<table class="tbl gloss tight" style="table-layout:fixed">
+<tr><th style="width:190px"><span class="mono">Store::</span></th><th>What it does (lib.rs)</th></tr>
+<tr><td class="mono" style="font-size:24px">open</td><td>migrates <span class="mono">mail.db</span>, adds <span class="mono">search.db</span></td></tr>
+<tr><td class="mono" style="font-size:24px">read</td><td>a pool of <span class="mono">READERS</span> = 4 connections</td></tr>
+<tr><td class="mono" style="font-size:24px">write</td><td>the writer thread; a new revision</td></tr>
+<tr><td class="mono" style="font-size:24px">write_quiet</td><td>the writer thread, no revision</td></tr>
+<tr><td class="mono" style="font-size:24px">subscribe</td><td>wakes after each commit</td></tr>
+</table>
+<div class="card c-store" style="padding:18px 24px"><p class="kicker">27 modules, one per kind of row</p><p><span class="mono">messages</span>, <span class="mono">marks</span>, <span class="mono">outbox</span>… Their 121 reading functions take <span class="mono">&amp;Connection</span>, their 114 writing ones <span class="mono">&amp;Transaction</span>.</p></div>
+</div>
+<pre class="code" style="align-self:flex-start"><span class="cm">// cleanup.rs: a store function is a closure</span>
+state.store.<span class="ck">read</span>(blobs::referenced)
+<span class="cm">// daemon search.rs: written, nobody told</span>
+state.store.<span class="ck">write_quiet</span>(|tx| search::index(tx, BATCH))
+<span class="cm">// mail.rs: two modules, one transaction</span>
+state
+    .store
+    .<span class="ck">write</span>(move |tx| {
+        messages::set_blob(tx, id, &amp;hash)?;
+        regards_store::search::set_text(tx, …)
+    })
+    .await</pre>
+</div>
+<div class="note why" style="margin-top:24px"><p class="tag">Why free functions and closures</p><p>A store function runs inside whatever transaction its caller opened, so one action can change the messages, queue the server operation and record the undo, all or nothing (ADR-0007). Only the daemon opens the database (ADR-0005).</p></div>
+<p class="files"><b>Files</b>crates/regards-store/src/lib.rs, crates/regards-store/src/messages.rs</p>
+<aside>The regards-store crate has a small handle and a wide surface. The handle is Store, in lib.rs, cheap to clone and kept in the daemon’s State. open migrates mail.db and attaches search.db; read runs a closure on one of four read-only connections, on a blocking thread; write runs a closure in an immediate transaction on the single writer thread, bumps the revision in the same transaction and returns Committed with the value and the new revision; write_quiet does the same without a revision, for what no screen shows, such as the search index, the audit log or an undo’s lifetime. Everything else is 27 modules of plain functions, one module per kind of row. A function that only reads takes a Connection; one that writes takes a Transaction, which also derefs to a Connection, so reads work inside a write. The daemon never holds a connection itself: it passes closures, and the closure decides which functions join one transaction. That is how an action keeps its local change, its queued operation and its undo entry together.</aside>
+</section>

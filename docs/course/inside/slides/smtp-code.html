@@ -1,0 +1,37 @@
+<section id="smtp-code">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 6: Actions and sending</p>
+<h2>Only a failure after the final dot is uncertain</h2>
+<!-- steps 40 apart: 0 (304 wide), then 232 wide at 344, 616, 888, 1160, 1432; brackets at y 150 -->
+<div class="host" style="height:230px">
+<div class="node n-net" style="left:0px; top:0px; width:304px; height:110px"><p class="mono"><b>smtp.alice.example</b></p><p class="sub">TLS, or STARTTLS</p></div>
+<div class="node n-net" style="left:344px; top:0px; width:232px; height:110px"><p class="mono"><b>220, EHLO</b></p><p class="sub">extensions</p></div>
+<div class="node n-net" style="left:616px; top:0px; width:232px; height:110px"><p class="mono"><b>AUTH</b></p><p class="sub">235: signed in</p></div>
+<div class="node n-net" style="left:888px; top:0px; width:232px; height:110px"><p class="mono"><b>MAIL, RCPT</b></p><p class="sub"><span class="mono">DATA</span>, then 354</p></div>
+<div class="node n-net" style="left:1160px; top:0px; width:232px; height:110px"><p><b>The bytes</b></p><p class="sub">dot-stuffed</p></div>
+<div class="node n-net" style="left:1432px; top:0px; width:232px; height:110px"><p class="mono"><b>.\r\n</b></p><p class="sub">250 within 5 min</p></div>
+<x-connector class="ln" x1="304" y1="55" x2="344" y2="55"></x-connector>
+<x-connector class="ln" x1="576" y1="55" x2="616" y2="55"></x-connector>
+<x-connector class="ln" x1="848" y1="55" x2="888" y2="55"></x-connector>
+<x-connector class="ln" x1="1120" y1="55" x2="1160" y2="55"></x-connector>
+<x-connector class="ln" x1="1392" y1="55" x2="1432" y2="55"></x-connector>
+<x-connector class="ln-g" x1="0" y1="150" x2="1392" y2="150" head="none"></x-connector>
+<x-connector class="ln-a" x1="1432" y1="150" x2="1664" y2="150" head="none"></x-connector>
+<p class="lbl lbl-g" style="left:0px; top:166px; width:1392px; text-align:center">Fails before: <span class="mono">NotSent { retry }</span> (4xx: true, 5xx: false), or <span class="mono">SignIn</span>. Nothing went.</p>
+<p class="lbl lbl-a" style="left:1432px; top:166px; width:232px; text-align:center">Lost: <span class="mono">Uncertain</span></p>
+</div>
+<div class="split" style="grid-template-columns:1120px 1fr; gap:40px; margin-top:28px">
+<pre class="code"><span class="cm">// From here on, a lost connection leaves the outcome unknown.</span>
+let end = async {
+    self.stream.write_all(b".\r\n").await?;
+    <span class="cm">// …</span>
+};
+let reply = match tokio::time::timeout(<span class="ck">DATA_END_TIMEOUT</span>, end).await {
+    Ok(Ok(reply)) =&gt; reply,
+    Ok(Err(error)) =&gt; {
+        return Err(SubmitError::<span class="ck">Uncertain</span>(format!(</pre>
+<div class="note why"><p class="tag">Why our own client</p><p>ADR-0009: at-most-once needs to know if a failure came before or after the final dot, and lettre's errors do not tell. So it stays small: one message per connection, no pipelining.</p></div>
+</div>
+<p class="files"><b>Files</b>crates/regards-smtp/src/lib.rs, crates/regards-daemon/src/sender.rs</p>
+<aside>regards-smtp sends one message per connection, with no pipelining, so it always knows whether the server can have accepted it. submit checks the addresses, then Session::open connects with TLS, or plain then STARTTLS, which is required: without it the password would travel in the clear, so it refuses. It reads the 220 greeting and sends EHLO. AUTH uses XOAUTH2 for OAuth accounts, else PLAIN, else LOGIN, and wants 235. Then MAIL FROM, with SIZE and SMTPUTF8 when needed, one RCPT TO per recipient, and DATA, which must answer 354. Each command has 60 seconds, COMMAND_TIMEOUT. Any failure up to here is NotSent: a 4xx reply or a lost connection sets retry, so the outbox tries again later; a 5xx does not, and the entry fails; a refused sign-in is SignIn. Then the dot-stuffed bytes, and the final dot. From that moment, a lost connection or no reply within 5 minutes, DATA_END_TIMEOUT, is Uncertain: the server may have taken the message, so the outbox never resends it alone. A 250 is Submitted, with the server's reply kept on the outbox row.</aside>
+</section>

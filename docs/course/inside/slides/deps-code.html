@@ -1,0 +1,33 @@
+<section id="deps-code">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 8: Ship and contribute</p>
+<h2>A new dependency: permissive, and two weeks old</h2>
+<div class="split" style="grid-template-columns:600px 1fr; gap:48px">
+<div class="col" style="gap:12px">
+<p class="small muted">deny.toml: 15 licences, 9 <span class="mono">ignore</span> entries</p>
+<pre class="code">[advisories]
+yanked = <span class="cs">"deny"</span>
+ignore = [ … ]
+[licenses]
+allow = [ <span class="cs">"0BSD"</span>, <span class="cs">"Apache-2.0"</span>, … ]
+[bans]
+multiple-versions = <span class="cs">"warn"</span>
+wildcards = <span class="cs">"deny"</span>
+[sources]
+unknown-registry = <span class="cs">"deny"</span>
+unknown-git = <span class="cs">"deny"</span></pre>
+</div>
+<table class="tbl gloss" style="table-layout:fixed; align-self:start">
+<tr><th style="width:290px">Written in</th><th>The rule, as written</th></tr>
+<tr><td>CONTRIBUTING §3</td><td>“new dependencies must be permissively licensed”</td></tr>
+<tr><td>ADR-0002</td><td>“A cargo-deny licence check enforces this in CI.”</td></tr>
+<tr><td>deny.toml</td><td>“our two-week rule for new versions”</td></tr>
+<tr><td>regards-ispdb README</td><td>“at least two weeks old (the project’s rule for anything it ships)”</td></tr>
+<tr><td>ci.yml</td><td><span class="mono">npm audit --audit-level=moderate</span></td></tr>
+<tr><td>egress.rs</td><td>“Connections: only <span class="mono">regards-net</span> opens them”</td></tr>
+</table>
+</div>
+<div class="note why" style="margin-top:16px"><p class="tag">Why the comments</p><p>An exception says when it ends: “From 2026-12-16: <span class="mono">cargo update -p pin-project-lite</span> (&gt;= 0.2.19) and remove this entry.” A pin says why: “2.6.1 is the newest older than two weeks.”</p></div>
+<p class="files"><b>Files</b>deny.toml, CONTRIBUTING.md, crates/regards-net/tests/egress.rs</p>
+<aside>Here is what the repository itself says about dependencies. CONTRIBUTING section 3: new dependencies must be permissively licensed, checked with cargo deny check against deny.toml. ADR-0002 lists the kinds of licence and says a cargo-deny check enforces it in CI. deny.toml allows 15 licences, among them MIT, Apache-2.0, the BSDs, ISC, Zlib and MPL-2.0; it denies yanked crates, wildcard version requirements, and any source but crates.io. Its advisories section has 9 ignore entries, each with the reason it does not affect Regards and when to remove it. Several comments name a rule on versions: deny.toml speaks of "our two-week rule for new versions", the ispdb crate's README of "the project's rule for anything it ships", and ci.yml bumps GitHub actions only to releases at least two weeks old. Pinned versions in Cargo.toml files say why, such as the deep-link plugin at 2.6.1. On the web side, CI fails on any npm advisory of moderate severity or more, and package.json overrides three packages to exact versions. The licences shipped are listed inside the app, from about.toml, which accepts the same list as deny.toml. And whatever a crate does, only regards-net may open connections, a rule the egress test checks over the source.</aside>
+</section>

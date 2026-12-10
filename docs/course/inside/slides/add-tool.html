@@ -1,0 +1,36 @@
+<section id="add-tool">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 7: Agents and the app</p>
+<h2>A new tool is one TOOLS entry and a daemon check</h2>
+<div class="split" style="grid-template-columns:1fr 860px; gap:44px">
+<div class="col" style="gap:14px">
+<p class="small muted">As PR #306 added <span class="mono ink">pending</span> over <span class="mono ink">server.status</span>:</p>
+<ol style="font-size:26px; line-height:1.4">
+<li><b class="ink">The method</b>, if new: <span class="mono">methods::SERVER_STATUS</span> and its params in protocol.rs; the handler <span class="mono">queue::status</span>.</li>
+<li><b class="ink">The agent check</b>, in its arm of <span class="mono">Session::dispatch</span> (session.rs).</li>
+<li><b class="ink">Reading only?</b> Add it to <span class="mono">READING</span> (limits.rs), or it counts as a change.</li>
+<li><b class="ink">The tool</b>: a <span class="mono">Tool</span> in <span class="mono">TOOLS</span>, its arguments in <span class="mono">tools::request</span> (tools.rs). <span class="mono">regards pending</span> comes with it.</li>
+<li><b class="ink">Tests</b>: <span class="mono">reads::&lt;ServerStatusParams&gt;</span> in tools.rs; refused and allowed in tests/agents.rs.</li>
+<li><b class="ink">The words</b>: skill.rs, <span class="mono">ACTIONS</span> in AgentActivity.tsx, docs/agents.md; the website if agents can do more.</li>
+</ol>
+</div>
+<div class="col" style="gap:20px">
+<pre class="code">Tool {
+    name: <span class="cs">"pending"</span>,
+    description: <span class="cs">"Whether the mail server has …"</span>,
+    access: <span class="cb">Access::Read</span>,
+    method: <span class="cs">"server.status"</span>,
+    params: &amp;[param(…)],
+    links: Links::None,
+    read_only: <span class="ck">true</span>,
+},</pre>
+<pre class="code">methods::SERVER_STATUS =&gt; {
+    <span class="ck">let</span> params: ServerStatusParams = params(request)?;
+    <span class="ck">let</span> scope = self.scope(<span class="cb">Access::Read</span>, …).await?;
+    queue::status(&amp;self.state, params, scope).await
+}</pre>
+</div>
+</div>
+<p class="files"><b>Files</b>crates/regards-cli/src/tools.rs, crates/regards-daemon/src/session.rs, crates/regards-daemon/tests/agents.rs</p>
+<aside>Adding a tool follows the path of pull request 306, which gave agents the pending tool: what the mail server has not been told yet, and what it refused. First the daemon method, if it is new: here server.status, its constant and its params and result types in regards-ipc's protocol.rs, and the handler queue::status. The previous part showed that path. Second, the agent check, in the method's arm of Session::dispatch: this one is about many accounts, so self.scope with Access::Read narrows it to those open to the agent. Third, a method that changes nothing goes into READING in limits.rs, or it spends the agent's tighter budget for changes. Fourth, the tool itself: one Tool entry in tools::TOOLS, and its arguments in tools::request. That gives both the MCP tool and the CLI command regards pending, with its help text. Fifth, the tests: tools.rs checks that every tool's request parses as its daemon method's params, and tests/agents.rs checks that a closed account refuses it. Last, the words: the skill text agents read, the line the activity list shows in the app, docs/agents.md, and the website in English and French when agents can do something new, as CONTRIBUTING asks.</aside>
+</section>

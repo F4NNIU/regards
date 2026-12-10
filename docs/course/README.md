@@ -5,6 +5,9 @@ what a daemon is, how email and IMAP work, then each part of Regards and why it
 is made that way. It has 103 slides in ten parts, taught in six sessions, and
 follows one email from start to finish.
 
+A second course, [Regards, inside](inside/README.md), is for contributors: the
+same parts of Regards, in code.
+
 It describes the code at the commit named on the cover. Every fact on a slide
 comes from the code, the decisions in `docs/adr/` or a figure the website
 publishes. `sources.md` names the files behind each slide.
@@ -71,6 +74,7 @@ Part 9 ends with the glossary, the exercises and the closing slide.
 node docs/course/tools/check.mjs                 every slide
 node docs/course/tools/check.mjs cover ipc       only these
 node docs/course/tools/check.mjs --shot out.png cover,ipc,schema
+node docs/course/tools/check.mjs --pdf ../regards-from-zero.pdf
 ```
 
 `check.mjs` needs Chrome; set `CHROME` to its path if it is not found. It
@@ -83,7 +87,10 @@ reports:
 
 It exits with 1 if any of these is found. "Empty below" is a warning only: a
 slide that stops high. `--shot` draws the named slides at half size, two per
-row: look at them before publishing.
+row: look at them before publishing. `--pdf` prints the whole course to one
+PDF, one slide a page, without the speaker’s notes.
+
+Every tool takes `--deck inside` first to work on the second course.
 
 ## Keeping the course in step with the code
 

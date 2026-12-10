@@ -1,0 +1,35 @@
+<section id="crate-graph">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 1: Find your way</p>
+<h2>Each crate depends only on the layers below it</h2>
+<!-- A: cli 0,0,420,88  ipc 620,0,420,88  desktop 1244,0,420,88 ; B: daemon 0,136,1360,88 ; C: store 0 / vault 340 / imap 680 / smtp 1060 (w300) at 272 ; D: ispdb 0,408,260  core 316,408,324  net 680,408,680 -->
+<div class="host" style="height:496px">
+<div class="node n-ui" style="left:0px; top:0px; width:420px; height:88px"><p class="mono"><b>regards-cli</b></p><p class="sub">the <span class="mono">regards</span> program</p></div>
+<div class="node n-core" style="left:620px; top:0px; width:420px; height:88px"><p class="mono"><b>regards-ipc</b></p><p class="sub">JSON-RPC types, framing, the pipe</p></div>
+<div class="node n-ui" style="left:1244px; top:0px; width:420px; height:88px"><p class="mono"><b>regards-desktop</b></p><p class="sub mono">apps/desktop/src-tauri</p></div>
+<div class="node n-core" style="left:0px; top:136px; width:1360px; height:88px"><p class="mono"><b>regards-daemon</b></p><p class="sub">the service: owns <span class="mono">mail.db</span>, sync, the queues and the agent rules</p></div>
+<div class="node n-core" style="left:0px; top:272px; width:300px; height:88px"><p class="mono"><b>regards-store</b></p><p class="sub">SQLite, one writer</p></div>
+<div class="node n-core" style="left:340px; top:272px; width:300px; height:88px"><p class="mono"><b>regards-vault</b></p><p class="sub">OS credential store</p></div>
+<div class="node n-core" style="left:680px; top:272px; width:300px; height:88px"><p class="mono"><b>regards-imap</b></p><p class="sub">IMAP on imap-next</p></div>
+<div class="node n-core" style="left:1060px; top:272px; width:300px; height:88px"><p class="mono"><b>regards-smtp</b></p><p class="sub">our own SMTP client</p></div>
+<div class="node n-core" style="left:0px; top:408px; width:260px; height:88px"><p class="mono"><b>regards-ispdb</b></p><p class="sub">provider list</p></div>
+<div class="node n-core" style="left:316px; top:408px; width:324px; height:88px"><p class="mono"><b>regards-core</b></p><p class="sub">no tokio, no SQLite</p></div>
+<div class="node n-core" style="left:680px; top:408px; width:680px; height:88px"><p class="mono"><b>regards-net</b></p><p class="sub">TCP, TLS, HTTPS: every connection</p></div>
+<x-connector class="ln" x1="420" y1="44" x2="620" y2="44"></x-connector>
+<x-connector class="ln" x1="1244" y1="44" x2="1040" y2="44"></x-connector>
+<x-connector class="ln" x1="210" y1="88" x2="210" y2="136"></x-connector>
+<x-connector class="ln" x1="830" y1="136" x2="830" y2="88"></x-connector>
+<x-connector class="ln" x1="150" y1="224" x2="150" y2="272"></x-connector>
+<x-connector class="ln" x1="490" y1="224" x2="490" y2="272"></x-connector>
+<x-connector class="ln" x1="830" y1="224" x2="830" y2="272"></x-connector>
+<x-connector class="ln" x1="1210" y1="224" x2="1210" y2="272"></x-connector>
+<x-connector class="ln" x1="1020" y1="224" x2="1020" y2="408"></x-connector>
+<x-connector class="ln" x1="830" y1="360" x2="830" y2="408"></x-connector>
+<x-connector class="ln" x1="1210" y1="360" x2="1210" y2="408"></x-connector>
+<x-connector class="ln" x1="1454" y1="88" x2="1360" y2="452" route="vh"></x-connector>
+<x-connector class="ln" x1="316" y1="452" x2="260" y2="452"></x-connector>
+</div>
+<div class="note why" style="margin-top:28px"><p><b class="ink">An arrow reads “depends on”.</b> Every crate but <span class="mono">regards-net</span> and <span class="mono">regards-ispdb</span> also depends on <span class="mono">regards-core</span> (not drawn). Only <span class="mono">regards-imap</span> may use imap-next (ADR-0009), and only <span class="mono">regards-net</span> opens connections: <span class="mono">tests/egress.rs</span> fails otherwise.</p></div>
+<p class="files"><b>Files</b>Cargo.toml, crates/regards-daemon/Cargo.toml, crates/regards-net/tests/egress.rs</p>
+<aside>Here is who depends on whom, read straight from each Cargo.toml. At the top are the two programs: regards-cli builds the single regards program, which is the command line, the daemon and the MCP server at once; regards-desktop is the app’s Rust side in apps/desktop/src-tauri. Both talk to the daemon through regards-ipc, which holds the JSON-RPC types, the framing and the pipe, and the code that starts a daemon. regards-cli also links regards-daemon, because regards daemon run is the daemon. regards-daemon uses every worker: the store, the vault, IMAP, SMTP, and regards-net directly for HTTPS: server discovery, OAuth tokens, the assistant. Below that are the foundations. regards-core holds the shared logic, such as MIME, HTML cleaning and the data folder, and depends only on regards-ispdb, Mozilla’s provider list, which is under MPL-2.0. The borders are enforced: ADR-0009 keeps imap-next inside regards-imap, and the egress test fails when code outside regards-net opens a TCP connection or names an address the privacy statement does not list. regards-core has no tokio and no SQLite, so its logic is tested without any I/O runtime.</aside>
+</section>

@@ -1,0 +1,25 @@
+<section id="sync-plan-code">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 5: Sync</p>
+<h2>A pure plan() decides what each folder fetches</h2>
+<table class="tbl">
+<tr><th style="width:370px">What SELECT reports</th><th style="width:520px">plan() returns</th><th>sync_mailbox() then calls</th></tr>
+<tr><td>A new <span class="mono">UIDVALIDITY</span></td><td><span class="mono">reset: true</span>, then as a first sync</td><td><span class="mono">messages::clear</span>, in the write</td></tr>
+<tr><td>A first sync</td><td><span class="mono">new: Sequence("{start}:*")</span></td><td><span class="mono">fetch_headers</span>: newest <span class="mono">initial_window</span> (2,000)</td></tr>
+<tr><td><span class="mono">UIDNEXT</span> moved on</td><td><span class="mono">new: Uids("{next}:*")</span></td><td><span class="mono">fetch_headers</span></td></tr>
+<tr><td><span class="mono">HIGHESTMODSEQ</span> moved</td><td><span class="mono">flags: ChangedSince(modseq)</span></td><td><span class="mono">fetch_flags("1:*", Some(*modseq))</span></td></tr>
+<tr><td>No <span class="mono">CONDSTORE</span></td><td><span class="mono">flags: Range(low, high)</span></td><td><span class="mono">fetch_flags</span> on the stored range</td></tr>
+<tr><td>Any later sync</td><td><span class="mono">check_deletions: true</span></td><td><span class="mono">uid_search_all</span>: stored UIDs not listed go</td></tr>
+<tr><td><span class="mono">QRESYNC</span> answered</td><td>flag and deletion checks off</td><td>uses <span class="mono">Resynced.changed</span> and <span class="mono">.vanished</span></td></tr>
+</table>
+<div class="split" style="grid-template-columns:1010px 1fr; gap:28px; margin-top:14px">
+<pre class="code"><span class="ck">let</span> added = messages::upsert(tx, mailbox_id, &amp;records)?;
+<span class="cm">// …</span>
+<span class="ck">let</span> removed = messages::delete_uids(tx, mailbox_id, &amp;removed)?;
+operations::reapply_pending(tx, mailbox_id, point.uid_validity)?;
+mailboxes::set_sync_point(tx, mailbox_id, point)?;</pre>
+<div class="note why"><p class="tag">Why deletions need a full search</p><p>A cut-off <span class="mono">UID SEARCH</span> is an error, never a shorter list: a dropped line never deletes mail (ADR-0009).</p></div>
+</div>
+<p class="files"><b>Files</b>crates/regards-daemon/src/sync.rs, crates/regards-imap/src/messages.rs, crates/regards-store/src/messages.rs</p>
+<aside>sync_mailbox in sync.rs syncs one folder. It reads what is stored about the folder: its UIDVALIDITY, UIDNEXT, HIGHESTMODSEQ and the lowest and highest stored UID. It opens the folder with select_since, which asks QRESYNC for what changed since the stored modseq when the server allows it. Then plan(), a pure function with four unit tests at the bottom of sync.rs, turns those numbers into a Plan: reset when UIDVALIDITY changed, which headers to fetch, how to check flags, and whether to look for deletions. A first sync takes a sequence range of the newest messages, SyncLimits::initial_window, 2,000 by default. Later syncs fetch from the stored UIDNEXT. Flags come by CONDSTORE's CHANGEDSINCE, or by rereading the stored range when the server has no CONDSTORE. Deletions are found by comparing a complete UID SEARCH ALL with the stored UIDs. Everything is stored in one write transaction: the new rows by upsert, then flags, then deletions, then reapply_pending, so a change the server has not heard about yet is not undone on screen (ADR-0010 section 2), and last set_sync_point, which records the new UIDNEXT and modseq for next time.</aside>
+</section>
