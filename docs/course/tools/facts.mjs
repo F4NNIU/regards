@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Keeps the course in step with the code.
 //
-//   node docs/course/tools/facts.mjs
+//   node docs/course/tools/facts.mjs                 "Regards, from zero"
+//   node docs/course/tools/facts.mjs --deck inside   "Regards, inside", in docs/course/inside
 //
 // 1. Recounts the numbers the slides state (crates, the daemon's methods, the
 //    agents' tools, mail.db's tables, migrations, the version) and says where a
@@ -15,8 +16,20 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const course = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const repo = resolve(course, "..", "..");
+const tools = dirname(fileURLToPath(import.meta.url));
+const repo = resolve(tools, "..", "..", "..");
+const args = process.argv.slice(2);
+const deck = args[0] === "--deck" ? args[1] : "";
+const course = resolve(tools, "..", deck);
+// The slides that state each number, in each course.
+const stating = {
+  "": { version: ["cover"], crates: ["crates"], methods: ["jsonrpc"], tools: ["agents"], tables: ["schema"], migrations: ["schema"] },
+  inside: { version: ["cover"], crates: ["repo-map"], methods: ["method-map"], tools: ["mcp-code"], tables: ["schema-groups"], migrations: ["migrations-code"] },
+}[deck];
+if (!stating) {
+  console.error(`No course "${deck}": use --deck inside, or nothing for the first course.`);
+  process.exit(2);
+}
 const read = (...p) => readFileSync(join(repo, ...p), "utf8");
 const slide = (id) => readFileSync(join(course, "slides", id + ".html"), "utf8");
 
@@ -46,12 +59,12 @@ function methods() {
   return [...body.slice(0, end).matchAll(/pub const [A-Z0-9_]+: &str = "/g)].length;
 }
 const facts = [
-  { what: "Regards' version", value: /^\[workspace\.package\]\s+version = "([^"]+)"/m.exec(read("Cargo.toml"))[1], noun: /Regards (\d+\.\d+\.\d+)/g, slides: ["cover"] },
-  { what: "crates in the workspace", value: readdirSync(join(repo, "crates")).filter((d) => existsSync(join(repo, "crates", d, "Cargo.toml"))).length, noun: /\b(\w+) crates\b/gi, slides: ["crates"] },
-  { what: "daemon methods", value: methods(), noun: /\b(\w+) methods\b/gi, slides: ["jsonrpc"] },
-  { what: "agent tools", value: [...read("crates/regards-cli/src/tools.rs").matchAll(/^ {4}Tool \{/gm)].length, noun: /\b(\w+) tools\b/gi, slides: ["agents"] },
-  { what: "tables in mail.db", value: tables(), noun: /\b(\w+) tables\b/gi, slides: ["schema"] },
-  { what: "migrations", value: migrations.length, noun: /\b(\w+) migrations\b/gi, slides: ["schema"] },
+  { what: "Regards' version", value: /^\[workspace\.package\]\s+version = "([^"]+)"/m.exec(read("Cargo.toml"))[1], noun: /Regards (\d+\.\d+\.\d+)/g, slides: stating.version },
+  { what: "crates in the workspace", value: readdirSync(join(repo, "crates")).filter((d) => existsSync(join(repo, "crates", d, "Cargo.toml"))).length, noun: /\b(\w+)(?: Rust)? crates\b/g, slides: stating.crates },
+  { what: "daemon methods", value: methods(), noun: /\b(\w+) methods\b/g, slides: stating.methods },
+  { what: "agent tools", value: [...read("crates/regards-cli/src/tools.rs").matchAll(/^ {4}Tool \{/gm)].length, noun: /\b(\w+) tools\b/g, slides: stating.tools },
+  { what: "tables in mail.db", value: tables(), noun: /\b(\w+) tables\b/g, slides: stating.tables },
+  { what: "migrations", value: migrations.length, noun: /\b(\w+) migrations\b/g, slides: stating.migrations },
 ];
 
 const words = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"];
