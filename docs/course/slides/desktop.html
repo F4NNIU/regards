@@ -1,0 +1,31 @@
+<section id="desktop">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 8: The app</p>
+<h2>The desktop app is React screens on a Rust bridge</h2>
+<!-- React 0,0,420,150  Bridge 620,0,420,150  Daemon 1244,0,420,150  Frame 0,230,420,130  OS 620,230,420,130 -->
+<div class="host" style="height:360px">
+<div class="node n-ui" style="left:0px; top:0px; width:420px; height:150px"><p><b>React screens</b></p><p class="sub">TypeScript, in the system web view</p></div>
+<div class="node n-ui" style="left:620px; top:0px; width:420px; height:150px"><p><b>Tauri bridge</b></p><p class="sub">Rust: a fixed list of named commands</p></div>
+<div class="node n-core" style="left:1244px; top:0px; width:420px; height:150px"><p><b>The daemon</b></p><p class="sub">reached as <span class="mono">ui</span>, with the token</p></div>
+<div class="node n-ui" style="left:0px; top:230px; width:420px; height:130px"><p><b>Message frame</b></p><p class="sub"><span class="mono">regards-mail:</span>, sandboxed</p></div>
+<div class="node" style="left:620px; top:230px; width:420px; height:130px"><p><b>The system</b></p><p class="sub">tray, notifications, badge, file dialogs</p></div>
+<x-connector class="ln" x1="420" y1="50" x2="620" y2="50"></x-connector>
+<x-connector class="ln" x1="620" y1="100" x2="420" y2="100"></x-connector>
+<x-connector class="ln-g" x1="1040" y1="50" x2="1244" y2="50"></x-connector>
+<x-connector class="ln-g" x1="1244" y1="100" x2="1040" y2="100"></x-connector>
+<x-connector class="ln" x1="830" y1="150" x2="830" y2="230"></x-connector>
+<x-connector class="ln" x1="210" y1="150" x2="210" y2="230"></x-connector>
+<p class="lbl mono" style="left:436px; top:6px; width:170px">invoke</p>
+<p class="lbl" style="left:436px; top:112px; width:170px">events</p>
+<p class="lbl mono lbl-g" style="left:1056px; top:6px; width:176px">JSON-RPC</p>
+<p class="lbl lbl-g" style="left:1056px; top:112px; width:176px">changes</p>
+<p class="lbl" style="left:846px; top:174px; width:300px">Rust side only</p>
+<p class="lbl" style="left:226px; top:174px; width:300px">shows each message in</p>
+</div>
+<div class="cols3" style="margin-top:28px; gap:28px">
+<div class="card" ><p class="kicker">Narrow on purpose</p><p>No generic pass-through to the daemon, so the web view can do only what a command allows. Files are picked in a Rust dialog: it never sees a path.</p></div>
+<div class="card" ><p class="kicker">Preview without mail</p><p><span class="mono">npm run dev</span>, then <span class="mono">preview.html</span>: the whole app on made-up sample mail.</p></div>
+<div class="card" ><p class="kicker">Every word through t()</p><p>English, French and Chinese catalogues, kept equal by a test. The default follows your system.</p></div>
+</div>
+<aside>The desktop app, built with Tauri 2 and React, has two halves in one process. The screens are React components written in TypeScript, running in the operating system’s web view. They cannot talk to the daemon themselves: they invoke named commands on the Tauri bridge, a Rust layer with a fixed list of named commands, about 170 of them, such as account_add or hold_approve, and nothing that passes any request through, and the bridge talks to the daemon as the ui principal, using the token from start-up. Change notifications flow back the same way and reach React as events. Things that need the operating system, such as the tray icon, notifications, the taskbar badge and the file picker, stay on the Rust side, so the web view never sees a file path. Messages are displayed in the sandboxed regards-mail frame from Part 7. For designers, a preview page runs the whole interface on sample data, without any mail server.</aside>
+</section>

@@ -1,0 +1,23 @@
+<section id="change-feed" class="alt">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 3: Architecture</p>
+<h2>The change feed nudges the app to look again</h2>
+<div class="row" style="gap:0; align-items:stretch">
+<div class="card" style="flex:1; padding:20px 24px"><p class="kicker">1. Something changes</p><p>Sync stores 12 new messages, or you archive one</p></div>
+<x-connector class="ln" style="width:56px; height:0; align-self:center"></x-connector>
+<div class="card c-store" style="flex:1; padding:20px 24px"><p class="kicker">2. One write</p><p>The transaction commits; <span class="mono">revision</span> goes 4181 → 4182</p></div>
+<x-connector class="ln" style="width:56px; height:0; align-self:center"></x-connector>
+<div class="card c-core" style="flex:1; padding:20px 24px"><p class="kicker">3. A nudge</p><p>The daemon sends <span class="mono">changes</span> to the app, today its only subscriber</p></div>
+<x-connector class="ln" style="width:56px; height:0; align-self:center"></x-connector>
+<div class="card c-ui" style="flex:1; padding:20px 24px"><p class="kicker">4. Refresh</p><p>The app fetches again only what is on its screen</p></div>
+</div>
+<pre class="code" style="margin-top:28px"><span class="cm">// the only notification the daemon sends</span>
+<span class="ck">←</span> {"method":"changes","params":{"version":312,"revision":4182}}</pre>
+<div class="cols2" style="margin-top:28px; gap:24px 28px">
+<div class="note inreg"><p class="tag">Two numbers</p><p><span class="mono">revision</span> counts writes to the database. <span class="mono">version</span> moves on any change, sync status included.</p></div>
+<div class="note inreg"><p class="tag">Bursts merge</p><p>The app always gets the latest numbers, so 500 quick writes can reach it as a single nudge.</p></div>
+<div class="note inreg"><p class="tag">One truth</p><p>The daemon holds all state. The app keeps only what is on screen: selection, scroll, open panels.</p></div>
+<div class="note why"><p class="tag">Why not polling?</p><p>Re-reading everything every few seconds costs work for every message, every time, and still feels late. ADR-0007 rejected it.</p></div>
+</div>
+<aside>How does the window learn that new mail arrived? Not by asking every few seconds. Every write to the database runs in a transaction, and every committed transaction increases a single number, the revision. The desktop app subscribes with changes.subscribe, and the daemon nudges it with one kind of notification, changes, carrying two numbers: the revision, and a version that also moves when only the sync status changes. The app then re-fetches just what it shows. Bursts are merged: the app always receives the latest numbers, so a big sync does not flood it. Today only the desktop app may subscribe; the CLI and agents simply ask when they need something. The deeper idea, from ADR-0007, is that the daemon is the single source of truth: the screens hold only view state such as what is selected. Typed per-view updates can be built on this same channel later.</aside>
+</section>

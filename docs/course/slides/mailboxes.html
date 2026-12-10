@@ -1,0 +1,27 @@
+<section id="mailboxes" class="alt">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 2: IMAP</p>
+<h2>Folder roles come from server labels or names</h2>
+<div class="split grow" style="grid-template-columns:860px 1fr; gap:48px">
+<div class="col" style="gap:20px">
+<p class="small muted">What a server answers to <span class="mono">LIST</span>:</p>
+<pre class="code" >* LIST () "/" INBOX
+* LIST (<span class="ck">\Sent</span>) "/" "Sent Items"
+* LIST (<span class="ck">\Drafts</span>) "/" Drafts
+* LIST (<span class="ck">\Trash</span>) "/" Corbeille
+* LIST (<span class="ck">\Junk</span>) "/" Spam
+* LIST (\HasChildren) "/" Projects
+* LIST () "/" Projects/2026</pre>
+<div class="row" style="gap:12px; flex-wrap:wrap">
+<p class="chip g">inbox</p><p class="chip g">sent</p><p class="chip g">drafts</p><p class="chip g">trash</p><p class="chip g">junk</p><p class="chip g">archive</p><p class="chip g">all</p><p class="chip g">flagged</p>
+</div>
+<p class="small muted">The eight roles Regards knows.</p>
+</div>
+<div class="col" style="gap:20px">
+<div class="card" style="padding:22px 28px"><h3>The problem</h3><p>Every provider and language names folders its own way: Sent, Sent Items, Gesendet, Envoyés.</p></div>
+<div class="card" style="padding:22px 28px"><h3>The fix: SPECIAL-USE</h3><p>Servers that support it label folders: \Sent, \Trash, \Junk… Many don’t, so Regards also recognises common names.</p></div>
+<div class="note inreg" ><p class="tag">In Regards</p><p><span class="mono">assign_roles</span> in <span class="mono">regards-core</span>: server labels first, then names, first match wins, at most one folder per role. The server’s exact bytes are kept in <span class="mono">remote_name</span> and sent back unchanged.</p></div>
+</div>
+</div>
+<aside>An IMAP account is a set of folders, which IMAP calls mailboxes. The LIST command returns them with attributes in brackets. The hard part is knowing which folder plays which role: where sent mail goes, which one is the trash. Names differ by provider and by language. Servers that support the SPECIAL-USE extension tag them, \Sent or \Trash for example. Where they don’t, Regards recognises common names. The result is stored per folder as a role, with a database rule that allows at most one folder per role per account. Folder names with accents travel in a special encoding called modified UTF-7, so Regards keeps the server’s exact bytes and sends them back unchanged.</aside>
+</section>

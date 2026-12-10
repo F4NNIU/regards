@@ -1,0 +1,22 @@
+<section id="why-daemon" class="alt">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 3: Architecture</p>
+<h2>One daemon does the mail work for every client</h2>
+<div class="note analogy" style="margin-bottom:28px"><p class="tag">Analogy</p><p>A restaurant has one kitchen. Waiters take orders and bring plates, but only the cooks touch the food. The daemon is the kitchen; the app, the CLI and agents are waiters. (“Daemon” is the old Unix word for a program that works in the background.)</p></div>
+<div class="split grow" style="grid-template-columns:1fr 560px; gap:48px">
+<table class="tbl">
+<tr><th style="width:38%">Option</th><th>Why not</th></tr>
+<tr><td>Core inside the desktop app</td><td>CLI and agents work only while the window is open; scheduled sends stop when you close it.</td></tr>
+<tr><td>A system-wide service</td><td>Mail is personal: it would need admin rights and every user’s passwords.</td></tr>
+<tr><td>Each client opens the database</td><td>Write clashes, duplicate syncs, and no single place to enforce agent rules.</td></tr>
+<tr><td><b>One daemon per user</b></td><td><b>Chosen</b>: each feature is written once, and every client behaves the same.</td></tr>
+</table>
+<div class="card c-core" style="padding:22px 28px; gap:12px">
+<p class="kicker">How it behaves</p>
+<p>A lock on the data folder: a second daemon stops at once.</p>
+<p>On connect, both sides swap a build id. After an update, an old daemon is replaced.</p>
+<p>If the window crashes, sync and sends go on. If the daemon dies, the next call starts it again.</p>
+</div>
+</div>
+<aside>Why split the program in two? Because several programs need the same mail at the same time: the window, the command line and AI agents, and scheduled work must keep running when the window is closed. ADR-0005 weighed the options. Putting the core inside the app, as some clients do, means the CLI only works while the app is open. A system-wide service would need admin rights. Letting every client open the database causes clashes and leaves no single place to enforce rules for agents. So Regards runs one daemon per user. It locks its data folder so two can never run at once. On connecting, client and daemon exchange a build identity, and a client that finds a daemon from another build has it stop and starts a fresh one, so after an update the app never talks to a stale daemon. If the window crashes, sync and scheduled sends go on; if the daemon dies, the app shows that it is reconnecting and the next call starts it again.</aside>
+</section>

@@ -1,0 +1,23 @@
+<section id="exercises" class="alt">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 9: Practice</p>
+<h2>Six exercises to explore the code yourself</h2>
+<div class="cols3 grow" style="gap:24px; grid-template-rows:1fr 1fr">
+<div class="card c-core" style="padding:18px 22px; gap:8px"><p class="kicker">Run it, safely</p><p>A daemon on an empty folder. Look inside: <span class="mono">mail.db</span>, <span class="mono">search.db</span>, <span class="mono">logs/</span>.</p><pre class="code" style="padding:10px 12px; margin-top:auto">export REGARDS_DATA_DIR=/tmp/rg
+regards daemon start
+regards daemon status --json</pre></div>
+<div class="card c-net" style="padding:18px 22px; gap:8px"><p class="kicker">Speak IMAP by hand</p><p>Start Dovecot as in <span class="mono">spikes/imap-trial</span> and type IMAP to it.</p><pre class="code" style="padding:10px 12px; margin-top:auto">openssl s_client -crlf \
+  -connect localhost:31993
+a LOGIN me pass
+b SELECT INBOX</pre></div>
+<div class="card c-ui" style="padding:18px 22px; gap:8px"><p class="kicker">Open the preview</p><p>The app with made-up mail, no daemon. Add <span class="mono">?theme=dark</span> or <span class="mono">?accounts=0</span>.</p><pre class="code" style="padding:10px 12px; margin-top:auto">cd apps/desktop
+npm ci &amp;&amp; npm run dev
+<span class="cm"># localhost:1420/preview.html</span></pre></div>
+<div class="card c-core" style="padding:18px 22px; gap:8px"><p class="kicker">Change a rule</p><p>In <span class="mono">regards-core/src/smart.rs</span>, change one rule in <span class="mono">classify()</span>. Which tests fail, and why?</p><pre class="code" style="padding:10px 12px; margin-top:auto">cargo test -p regards-core smart</pre></div>
+<div class="card c-core" style="padding:18px 22px; gap:8px"><p class="kicker">Predict the sync</p><p>Read <span class="mono">plan()</span> in <span class="mono">regards-daemon/src/sync.rs</span>. What if UIDVALIDITY changes? Check with its test.</p><pre class="code" style="padding:10px 12px; margin-top:auto">cargo test -p regards-daemon \
+  --lib uidvalidity</pre></div>
+<div class="card" style="padding:18px 22px; gap:8px"><p class="kicker">Read a decision</p><p>Read ADR-0006 in <span class="mono">docs/adr/</span>: why may the app add an account, but not the CLI? Then find the check.</p><pre class="code" style="padding:10px 12px; margin-top:auto">grep -rn require_ui \
+  crates/regards-daemon/src</pre></div>
+</div>
+<aside>The best way to make this course stick is to poke at the real thing, from a copy of the code. Each exercise is safe: the daemon runs on a throwaway folder, IMAP runs against a test server in Docker, and the preview uses made-up mail, so nothing touches your real mailbox. The regards command is the CLI: it comes with the app, or you build it with cargo build -p regards-cli. Exercise 1 shows the files from Part 4; blobs/ appears once there is mail to keep, and regards daemon stop ends it. Exercise 2 is Part 2 by hand: start the Dovecot container as the spike’s README says, where any user name signs in with the password pass, and type the same kind of commands the IMAP crate sends; then try c IDLE, and DONE to end it. Exercise 3 shows the interface from Part 8. Exercise 4 is the Smart Inbox from Part 7, and shows why pure functions are so easy to test. Exercise 5 is the sync plan from Part 5; the answer is that a new UIDVALIDITY makes every stored UID meaningless, so the folder starts over. Exercise 6 is about principals from Part 3: only the app gets the desktop token, so only the app may change accounts and passwords, and grep shows every method the daemon keeps for it.</aside>
+</section>

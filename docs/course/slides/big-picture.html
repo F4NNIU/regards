@@ -1,0 +1,27 @@
+<section id="big-picture">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 3: Architecture</p>
+<h2>One daemon in the middle serves three clients</h2>
+<!-- top: D 0,0,480,100  C 592,0,480,100  M 1184,0,480,100 ; daemon 232,196,1200,150 ; bottom: S 0,436,480,100  V 592,436,480,100  N 1184,436,480,100 -->
+<div class="host" style="height:536px">
+<div class="node n-ui" style="left:0px; top:0px; width:480px; height:100px"><p><b>Desktop app</b></p><p class="sub">Tauri and React: what you see</p></div>
+<div class="node n-ui" style="left:592px; top:0px; width:480px; height:100px"><p><b><span class="mono">regards</span> CLI</b></p><p class="sub">commands in a terminal</p></div>
+<div class="node n-ui" style="left:1184px; top:0px; width:480px; height:100px"><p><b><span class="mono">regards mcp</span></b></p><p class="sub">tools for AI agents</p></div>
+<div class="node n-core" style="left:232px; top:196px; width:1200px; height:150px"><p style="font-size:32px"><b>The daemon</b></p><p class="sub">one per user, no window: owns all mail data, sync, push, the operation queue, the outbox, the scheduler and the rules for agents</p></div>
+<div class="node n-store" style="left:0px; top:436px; width:480px; height:100px"><p><b>mail.db, search.db, blobs/</b></p><p class="sub">on your disk</p></div>
+<div class="node n-store" style="left:592px; top:436px; width:480px; height:100px"><p><b>Credential store</b></p><p class="sub">passwords and tokens</p></div>
+<div class="node n-net" style="left:1184px; top:436px; width:480px; height:100px"><p><b>Your mail servers</b></p><p class="sub">on the internet</p></div>
+<x-connector class="ln-g" x1="240" y1="100" x2="240" y2="196" head="both"></x-connector>
+<x-connector class="ln-g" x1="832" y1="100" x2="832" y2="196" head="both"></x-connector>
+<x-connector class="ln-g" x1="1424" y1="100" x2="1424" y2="196" head="both"></x-connector>
+<x-connector class="ln" x1="240" y1="346" x2="240" y2="436" head="both"></x-connector>
+<x-connector class="ln" x1="832" y1="346" x2="832" y2="436" head="both"></x-connector>
+<x-connector class="ln" x1="1424" y1="346" x2="1424" y2="436" head="both"></x-connector>
+<p class="lbl lbl-g" style="left:276px; top:132px; width:540px">JSON-RPC over a private pipe, no network port</p>
+<p class="lbl" style="left:276px; top:375px; width:300px">SQL, one writer</p>
+<p class="lbl" style="left:868px; top:375px; width:300px">read on demand</p>
+<p class="lbl" style="left:1452px; top:359px; width:212px">IMAP and SMTP, over TLS</p>
+</div>
+<div class="note why" style="margin-top:44px"><p class="tag">Why it matters</p><p>Only the daemon touches your mail data, your passwords and your mail servers. The clients only ask it, so a feature written once in the daemon works the same in the app, the CLI and for agents.</p></div>
+<aside>This is the map of the whole system. In the middle is the daemon: a program with no window, one per user on the computer. It is the only program that touches your mail data, your passwords and your mail servers. Around it are three clients. The desktop app is what you see. The regards command line lets you, or scripts, do things from a terminal. regards mcp is a server for AI agents such as Claude Code. All three talk to the daemon in the same way, through a private local pipe, never over the network. Below the daemon are the things it owns: the databases on disk, the system’s credential store and the connections to your mail servers. Keep this picture in mind: every later slide zooms into one of these boxes.</aside>
+</section>

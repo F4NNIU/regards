@@ -1,0 +1,23 @@
+<section id="ipc">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 3: Architecture</p>
+<h2>Only your user can open the daemon’s pipe</h2>
+<div class="note analogy" style="margin-bottom:20px"><p class="tag">Analogy</p><p>An intercom between two rooms of your own flat, rather than a phone number that anyone in the building could dial.</p></div>
+<div class="cols2" style="gap:40px">
+<div class="card c-core" style="gap:12px">
+<p class="kicker">Windows</p>
+<p class="mono ink">\\.\pipe\regards-&lt;hash of the data folder&gt;</p>
+<p>A named pipe. Its security settings let only your user open it, and other computers are refused.</p>
+<p>The daemon must create the first pipe of that name.</p>
+<p>The client checks who owns the pipe before saying anything.</p>
+</div>
+<div class="card c-core" style="gap:12px">
+<p class="kicker">macOS and Linux</p>
+<p class="mono ink">…/Regards/run/daemon.sock</p>
+<p>A Unix socket, in the <span class="mono">run</span> folder of Regards’ data folder. Only you can enter that folder (mode 0700); the socket itself is 0600.</p>
+<p>The daemon asks the system which user is on the other end.</p>
+</div>
+</div>
+<div class="note why" style="margin-top:20px"><p class="tag">Why not localhost TCP?</p><p>A port on 127.0.0.1 can be reached by every user of the computer and, through mistakes such as DNS rebinding, even by web pages. The daemon has no TCP port at all.</p></div>
+<aside>How do the clients reach the daemon? Not over the network. On Windows it is a named pipe whose name ends with a short hash of Regards’ data folder, and whose permissions allow only your user; connections from other computers are refused. The daemon must create the first pipe of that name, and the client checks who owns the pipe before it sends anything, because another user could otherwise create the name first and pose as the daemon. On macOS and Linux it is a Unix socket called daemon.sock in the run folder inside Regards’ data folder, for example ~/.local/share/Regards/run/daemon.sock on Linux; the folder is private, and the daemon asks the system which user is connecting and refuses anyone else. ADR-0006 explains why not a local TCP port: other users on the same computer, and even web pages in some attacks, can reach a port. The daemon has none.</aside>
+</section>

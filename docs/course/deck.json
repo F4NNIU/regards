@@ -1,0 +1,182 @@
+{
+  "v": 5,
+  "createdOnFiles": {
+    "v": 1,
+    "at": "2026-12-10T11:01:46Z"
+  },
+  "lists": "css",
+  "format": {
+    "v": 1,
+    "shared": [
+      "project/deck.css"
+    ]
+  },
+  "title": "Regards, from zero: how a local email client is built",
+  "cover": "cover",
+  "order": [
+    "cover",
+    "how-to-read",
+    "course-map",
+    "p0-title",
+    "programs",
+    "daemon",
+    "client-server",
+    "network",
+    "protocols",
+    "data-basics",
+    "secrets",
+    "code-basics",
+    "recap-0",
+    "quiz-basics",
+    "p1-title",
+    "letter-analogy",
+    "journey",
+    "three-protocols",
+    "raw-message",
+    "mime-tree",
+    "message-ids",
+    "recap-1",
+    "p2-title",
+    "imap-session",
+    "mailboxes",
+    "uids",
+    "flags",
+    "condstore",
+    "idle",
+    "imap-extensions",
+    "recap-2",
+    "check-1",
+    "p3-title",
+    "local-first",
+    "vs-click",
+    "vs-table",
+    "vs-weight",
+    "vs-privacy",
+    "vs-fair",
+    "promises",
+    "big-picture",
+    "why-daemon",
+    "stack",
+    "crates",
+    "ipc",
+    "jsonrpc",
+    "principals",
+    "change-feed",
+    "app-window",
+    "recap-3",
+    "quiz-architecture",
+    "p4-title",
+    "data-dir",
+    "sqlite",
+    "schema",
+    "migrations",
+    "vault",
+    "recap-4",
+    "p5-title",
+    "sync-steps",
+    "sync-plan",
+    "backfill",
+    "push-loop",
+    "engine-rules",
+    "threading",
+    "recap-5",
+    "check-2",
+    "p6-title",
+    "optimistic",
+    "op-queue",
+    "moves-undo",
+    "compose-mime",
+    "outbox",
+    "at-most-once",
+    "scheduler",
+    "app-actions",
+    "recap-6",
+    "p7-title",
+    "hostile-html",
+    "tls",
+    "smart-inbox",
+    "search",
+    "app-reading",
+    "recap-7",
+    "p8-title",
+    "autoconfig",
+    "oauth",
+    "agents",
+    "access-levels",
+    "desktop",
+    "app-agents",
+    "recap-8",
+    "check-3",
+    "p9-title",
+    "testing",
+    "ci",
+    "clean-room",
+    "full-journey",
+    "recap-9",
+    "quiz-quality",
+    "glossary",
+    "exercises",
+    "closing"
+  ],
+  "sections": {
+    "s0": {
+      "description": "Welcome: what this course covers and how to read it.",
+      "start": "cover"
+    },
+    "s1": {
+      "description": "Part 0: Computer basics: programs, daemons, clients and servers, networks, data and secrets.",
+      "start": "p0-title"
+    },
+    "s2": {
+      "description": "Part 1: How email works, from a letter to a message on a screen.",
+      "start": "p1-title"
+    },
+    "s3": {
+      "description": "Part 2: IMAP, the protocol Regards uses to read and sync mail.",
+      "start": "p2-title"
+    },
+    "s4": {
+      "description": "Part 3: The architecture: one background service, several clients, and how that compares with webmail.",
+      "start": "p3-title"
+    },
+    "s5": {
+      "description": "Part 4: Storage: SQLite, blobs and the system’s credential store.",
+      "start": "p4-title"
+    },
+    "s6": {
+      "description": "Part 5: Sync: keeping the local copy in step with the server.",
+      "start": "p5-title"
+    },
+    "s7": {
+      "description": "Part 6: Acting on mail and sending it, offline and with undo.",
+      "start": "p6-title"
+    },
+    "s8": {
+      "description": "Part 7: Reading safely, sorting the inbox and searching.",
+      "start": "p7-title"
+    },
+    "s9": {
+      "description": "Part 8: Accounts, AI agents and the desktop app.",
+      "start": "p8-title"
+    },
+    "s10": {
+      "description": "Part 9: Quality, shipping and a full recap.",
+      "start": "p9-title"
+    }
+  },
+  "faces": {
+    "sora": {
+      "family": "Sora",
+      "href": "https://fonts.googleapis.com/css2?family=Sora:wght@400..800&display=swap"
+    },
+    "manrope": {
+      "family": "Manrope",
+      "href": "https://fonts.googleapis.com/css2?family=Manrope:wght@400..800&display=swap"
+    },
+    "jetbrains-mono": {
+      "family": "JetBrains Mono",
+      "href": "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&display=swap"
+    }
+  },
+  "designSystems": []
+}

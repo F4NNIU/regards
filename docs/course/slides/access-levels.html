@@ -1,0 +1,22 @@
+<section id="access-levels" class="alt">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 8: Agents</p>
+<h2>Access levels and holds keep each agent in check</h2>
+<div class="split grow" style="grid-template-columns:1000px 1fr; gap:48px">
+<div class="col" style="gap:20px">
+<table class="tbl">
+<tr><th style="width:26%">Level, per account</th><th>The agent may</th></tr>
+<tr><td><b>Off</b> (default)</td><td>Nothing. The account is invisible to it.</td></tr>
+<tr><td><b>Read</b></td><td>List, search and read mail, your voice and notes about people. Reading never marks mail as read.</td></tr>
+<tr><td><b>Triage</b></td><td>Read, plus drafts, archive, move, labels, flags, pin, snooze, sorting senders, notes.</td></tr>
+<tr><td><b>Send</b></td><td>Triage, plus asking to send, now or later.</td></tr>
+</table>
+<div class="note why"><p class="tag">Why per account, in the daemon</p><p>You may want your personal mail at Read and work at Send. Checked in the daemon, the rule holds for every client; a check inside the MCP program alone could be bypassed. Only the app can change a level, and one switch turns all agents off.</p></div>
+</div>
+<div class="col" style="gap:18px">
+<div class="card"><p class="kicker">Holds</p><p>A sent email can’t be called back, so these wait for you: an agent’s send (unless you gave the account an undo window), changes to more than 50 messages, deleting for good. Only you, in the app, can approve; the agent can only ask what became of it. After a day, a hold expires.</p></div>
+<div class="card c-store"><p class="kicker">Audit log</p><p>Every agent request, allowed or refused: when, which agent, what, on which messages, at which level, and the state before. Kept 90 days; a change can be undone for a day.</p></div>
+</div>
+</div>
+<aside>Agents are powerful, so their access is opt-in and narrow. Each account has its own level, and the default is Off: the agent doesn’t even see the account. Read lets it look, including your voice and notes about people; Triage lets it organise and write drafts; Send lets it ask to send, now or at a later time. The daemon enforces this on every call, which matters: if only the MCP program checked, any program could talk to the daemon directly and skip the check. Only the desktop app can change a level, and one switch in Settings › Agents turns every agent off at once. On top of levels, holds stop risky actions until you approve them in the app: every send by an agent, unless you gave that account an undo window of 10 seconds to 10 minutes; changes to more than 50 messages at once; deleting for good; and also a suggested voice, or a note about someone that holds a link, an address or bank details. The agent can only ask what became of its request; a hold nobody decides expires after a day. Undo can’t recall an email already delivered, which is why sending waits for you rather than relying on undo. And every agent request, allowed or refused, goes into an audit log with the state before it, kept for 90 days, so you can see what happened; an agent’s change can be undone there for a day.</aside>
+</section>

@@ -1,0 +1,31 @@
+<section id="three-protocols">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 1: How email works</p>
+<h2>SMTP sends, IMAP reads, DNS finds the servers</h2>
+<p class="lede">A protocol is the script two programs follow (Part 0). Email runs on three of them.</p>
+<div class="cols3 grow">
+<div class="card c-net" >
+<p class="kicker">Sending</p>
+<h3 style="font-size:56px">SMTP</h3>
+<p class="muted">Simple Mail Transfer Protocol</p>
+<p>Pushes a message one way, from an app to a server, or server to server.</p>
+<p>Apps use port 465 or 587 and must sign in. Servers talk on port 25.</p>
+</div>
+<div class="card c-net" >
+<p class="kicker">Reading</p>
+<h3 style="font-size:56px">IMAP</h3>
+<p class="muted">Internet Message Access Protocol</p>
+<p>Lets an app look into a mailbox that stays on the server: folders, read or unread, move, delete.</p>
+<p>Regards uses port 993, encrypted from the first byte.</p>
+</div>
+<div class="card c-net" >
+<p class="kicker">Finding</p>
+<h3 style="font-size:56px">DNS</h3>
+<p class="muted">Domain Name System</p>
+<p>Turns names into addresses. Its MX records say which server takes mail for a domain.</p>
+<p>Regards also uses it to find your servers when you add an account.</p>
+</div>
+</div>
+<p class="small muted" style="margin-top:24px">An older protocol, POP3, downloads mail and usually deletes it from the server. Regards doesn’t use it: IMAP keeps every device in step.</p>
+<aside>Three protocols carry almost all email. SMTP sends: it only knows how to push a message forward. IMAP reads: it lets a program look into a mailbox that stays on the server, with folders and flags such as read or unread. DNS finds things: it turns a domain name into the address of the right server. Regards speaks SMTP and IMAP directly, and uses DNS when it looks for your servers. POP3 exists too, but it moves mail off the server, which breaks the idea of the same mailbox on every device, so Regards does not use it.</aside>
+</section>

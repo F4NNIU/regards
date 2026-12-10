@@ -1,0 +1,27 @@
+<section id="sync-plan" class="alt">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 5: Sync</p>
+<h2>Each folder gets a plan from four questions</h2>
+<div class="split grow" style="grid-template-columns:900px 1fr; gap:48px">
+<div class="col" style="gap:14px">
+<div class="card" style="padding:16px 24px; gap:4px"><p class="ink"><b>1. Did UIDVALIDITY change?</b></p><p>Yes: forget the folder’s UIDs and start it over. Your pins and snoozes survive: they are filed by Message-ID.</p></div>
+<div class="card" style="padding:16px 24px; gap:4px"><p class="ink"><b>2. What is new?</b></p><p>First time: the newest 2,000 by position. Later: <span class="mono">UID FETCH &lt;stored UIDNEXT&gt;:*</span>, or nothing if UIDNEXT hasn’t moved.</p></div>
+<div class="card" style="padding:16px 24px; gap:4px"><p class="ink"><b>3. Which flags changed?</b></p><p>With CONDSTORE: only changes since the stored MODSEQ, if it moved. Without: re-read the flags of the stored range.</p></div>
+<div class="card" style="padding:16px 24px; gap:4px"><p class="ink"><b>4. What was deleted?</b></p><p>Only on later syncs, from QRESYNC’s VANISHED list or a complete UID list.</p></div>
+</div>
+<div class="col" style="gap:20px">
+<pre class="code" style="font-size:24px"><span class="ck">struct</span> Plan {
+  reset: bool,
+  new: Option&lt;MessageSet&gt;,
+  new_from: u32,
+  flags: Option&lt;FlagCheck&gt;,
+  check_deletions: bool,
+}
+<span class="cm">// FlagCheck:</span>
+<span class="cm">//   ChangedSince(modseq)</span>
+<span class="cm">//   Range(low, high)</span></pre>
+<div class="note why"><p class="tag">Why a separate plan</p><p><span class="mono">plan()</span> only looks at numbers: what is stored, what SELECT said. No network, no database. Tests check every case without a server.</p></div>
+</div>
+</div>
+<aside>For each folder, the engine compares what it stored last time with what the server just said in its SELECT answer, and answers four questions. Did the folder’s UIDVALIDITY change? Then the folder starts over; marks such as pins and snoozes survive, because they are filed by Message-ID, not by UID. What is new? On a first sync, the newest 2,000 messages by position; afterwards, every UID from the stored UIDNEXT on. Which flags changed? With CONDSTORE, only the changes since the stored MODSEQ, and only if the server’s highest MODSEQ moved; otherwise, the flags of the whole stored range. What was deleted? Never on a first sync; afterwards from QRESYNC’s VANISHED list when the server has it, or else from a complete list of UIDs. The answers form a Plan value. Because plan is a pure function, with no network or database, it is easy to test every combination.</aside>
+</section>

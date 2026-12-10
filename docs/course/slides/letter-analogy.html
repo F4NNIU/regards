@@ -1,0 +1,31 @@
+<section id="letter-analogy">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 1: How email works</p>
+<h2>Email moves like a letter but stays on the server</h2>
+<div class="row" style="gap:0; align-items:stretch">
+<div class="card" style="width:268px; padding:22px 22px; gap:14px"><p class="ink">Alice writes a letter</p><p class="chip b">Alice’s mail app</p></div>
+<x-connector class="ln" style="width:72px; height:0; align-self:center"></x-connector>
+<div class="card" style="width:268px; padding:22px 22px; gap:14px"><p class="ink">Her post office takes it</p><p class="chip a">Her outgoing server</p></div>
+<x-connector class="ln" style="width:72px; height:0; align-self:center"></x-connector>
+<div class="card" style="width:268px; padding:22px 22px; gap:14px"><p class="ink">A directory says who serves Bob’s address</p><p class="chip a">DNS</p></div>
+<x-connector class="ln" style="width:72px; height:0; align-self:center"></x-connector>
+<div class="card" style="width:268px; padding:22px 22px; gap:14px"><p class="ink">Bob’s post office files it in his box</p><p class="chip a">Bob’s mail server</p></div>
+<x-connector class="ln" style="width:72px; height:0; align-self:center"></x-connector>
+<div class="card" style="width:268px; padding:22px 22px; gap:14px"><p class="ink">Bob opens the box and reads</p><p class="chip b">Bob’s mail app</p></div>
+</div>
+<div class="cols3" style="margin-top:40px; gap:24px">
+<div class="note analogy">
+<p class="tag">The twist</p>
+<p>A paper letter leaves the box when you take it. An email stays in the box on the server. Your app only reads a copy, which is why the same mail shows on your phone and your laptop.</p>
+</div>
+<div class="note why">
+<p class="tag">Why it matters</p>
+<p>An app never takes the mail away: it keeps its own copy in step with the box on the server. That is called sync, and much of Regards is about doing it well (Part 5).</p>
+</div>
+<div class="note inreg">
+<p class="tag">In Regards</p>
+<p>Regards is a mail app: the first and last boxes. It never becomes a post office. Your provider (Gmail, Outlook, Infomaniak…) still carries and keeps the mail.</p>
+</div>
+</div>
+<aside>Think of email as a postal system. Alice writes a letter in her mail app. Her provider’s outgoing server is her local post office. To know where to send it, the post office looks up a directory, the DNS, which says which post office serves Bob’s address. That post office files the letter in Bob’s box. Then Bob’s app opens the box and reads it. The twist: the email stays on the server, and apps work on copies. So an app does not take mail away; it keeps its own copy in step with the server, which is called sync and is the subject of Part 5. Regards is only the app at each end: it never carries mail between strangers.</aside>
+</section>

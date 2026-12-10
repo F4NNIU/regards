@@ -1,0 +1,20 @@
+<section id="jsonrpc" class="alt">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 3: Architecture</p>
+<h2>JSON-RPC messages travel one frame at a time</h2>
+<div class="row" style="gap:0; margin-bottom:24px">
+<div class="card" style="width:300px; padding:14px 20px; align-items:center; border-radius:10px 0 0 10px; background:#EEF1F0"><p class="mono ink"><b>4 bytes</b></p><p>the length</p></div>
+<div class="card" style="flex:1; padding:14px 20px; align-items:center; border-left:none; border-radius:0 10px 10px 0"><p class="mono ink"><b>{ … JSON … }</b></p><p>the message itself: at most 16 MB, so a faulty peer cannot fill the memory</p></div>
+</div>
+<pre class="code"><span class="cm">// 1. Say hello: versions, build id, who you are</span>
+<span class="cb">→</span> {"method":"hello","id":1,"params":{"protocol_versions":[1],
+     "build_id":"…","client_kind":"desktop","ui_token":"…"}}
+<span class="ck">←</span> {"id":1,"result":{"protocol_version":1,"principal":"ui",…}}
+<span class="cm">// 2. Ask for something</span>
+<span class="cb">→</span> {"method":"message.list","id":2,"params":{"mailbox_id":7,"limit":50}}
+<span class="ck">←</span> {"id":2,"result":{"messages":[…],"next":{…}}}
+<span class="cm">// 3. The daemon speaks first when something changed</span>
+<span class="ck">←</span> {"method":"changes","params":{"version":312,"revision":4182}}</pre>
+<p class="small" style="margin-top:20px"><b class="ink">JSON-RPC 2.0</b> is a small standard: a request names a method and carries an id; the answer has the same id and a result or an error. Every message also carries <span class="mono">"jsonrpc":"2.0"</span> (left out here). Errors come back with stable numeric codes, never as text to guess from. All 145 methods, <span class="mono">hello</span> included, are written once as Rust types in <span class="mono">regards-ipc</span>.</p>
+<aside>Inside the pipe, every message is a frame: four bytes giving the length, then a JSON document of at most 16 megabytes, so a bad peer can’t exhaust memory. The JSON follows JSON-RPC 2.0, a small standard: a request has a method, an id and parameters; the answer has the same id and a result or an error. The first message is always hello, where the client lists the protocol versions it speaks, its build id and what kind of client it is. Then come ordinary calls such as message.list. And the daemon can send notifications on its own; there is one, changes, which we will see in two slides. There are 145 methods, hello included, all defined as Rust types in regards-ipc.</aside>
+</section>
