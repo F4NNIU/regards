@@ -1308,6 +1308,6 @@ function correspondent(item: ListItem, own: ReadonlySet<string>) {
 /** "Lena Okafor", or for mail one sent, "to Lena Okafor, Bob" (summaries carry the first three). */
 function who(item: ListItem, own: ReadonlySet<string>): string {
   if (!mine(item, own) || item.to.length === 0) return personName(item.from);
-  const named = peopleShort(item.to.slice(0, 2));
-  return `to ${named}${item.to.length > 2 ? " and others" : ""}`;
+  const people = peopleShort(item.to.slice(0, 2));
+  return item.to.length > 2 ? t("to {people} and others", { people }) : t("to {people}", { people });
 }

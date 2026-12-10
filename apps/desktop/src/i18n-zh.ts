@@ -519,6 +519,7 @@ export const ZH: Record<string, Entry> = {
   "To": "收件人",
   "Cc": "抄送",
   "to {people}": "发给{people}",
+  "to {people} and others": "发给{people}等人",
   "To someone; cc:marco for copied only": "发给某人；cc:marco 仅匹配抄送",
   "Today": "今天",
   "Today, this week, last month… in English or French": "今天、本周、上个月……需用英语或法语输入",

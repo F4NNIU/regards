@@ -536,6 +536,7 @@ export const FR: Record<string, Entry> = {
   "To": "À",
   "Cc": "Cc",
   "to {people}": "à {people}",
+  "to {people} and others": "à {people} et d’autres",
   "To someone; cc:marco for copied only": "À quelqu’un ; cc:marco pour les copies seulement",
   "Today": "Aujourd’hui",
   "Today, this week, last month… in English or French": "Aujourd’hui, cette semaine, le mois dernier… en anglais ou en français",
