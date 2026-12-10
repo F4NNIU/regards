@@ -15,6 +15,7 @@ import type { Invitation, InvitationAnswer } from "../invitations";
 import type { AgentAccess, AgentActivity, Hold } from "../agents";
 import { type Explanation, type Policy, type Screening, SECTIONS, type Section } from "../smart";
 import { type FixtureAccount, type FixtureMessage, ME, PERSONAL, WORK, addedAccount, fixtureMessages } from "./fixtures";
+import { forwardSubject, replySubject } from "./subject";
 
 type Args = Record<string, unknown>;
 
@@ -1170,7 +1171,7 @@ function handle(cmd: string, args: Args): unknown {
       const owner = accountOfMailbox(message.mailboxId);
       const draft = newDraftFor(owner?.account.id ?? "", {
         to: [message.from],
-        subject: message.subject.startsWith("Re:") ? message.subject : `Re: ${message.subject}`,
+        subject: replySubject(message.subject),
         body: `${text}${quote(message)}`,
         replying_to: message.id,
       });
@@ -1720,7 +1721,7 @@ function handle(cmd: string, args: Args): unknown {
       const others: Person[] = args.all ? [...message.to, ...message.cc].filter((p) => p.address !== owner?.account.email) : [];
       return newDraftFor(owner?.account.id ?? "", {
         to: [message.from, ...others.slice(0, 3)],
-        subject: message.subject.startsWith("Re:") ? message.subject : `Re: ${message.subject}`,
+        subject: replySubject(message.subject),
         body: quote(message),
         replying_to: message.id,
       });
@@ -1728,7 +1729,7 @@ function handle(cmd: string, args: Args): unknown {
     case "draft_forward": {
       const message = byId(args.messageId as number);
       return newDraftFor(accountOfMailbox(message.mailboxId)?.account.id ?? "", {
-        subject: `Fwd: ${message.subject}`,
+        subject: forwardSubject(message.subject),
         body: `\n\n---------- Forwarded message ----------\nFrom: ${message.from.name} <${message.from.address}>\nSubject: ${message.subject}\n\n${message.text}`,
       });
     }
