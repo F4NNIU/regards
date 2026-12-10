@@ -25,6 +25,8 @@ Development builds don't need any of this: Cargo builds `regards` into the same 
    - `apps/desktop/src-tauri/tauri.conf.json`.
 
    Commit through a pull request, as usual. CI fails when they differ ([`scripts/check-version.mjs`](../apps/desktop/scripts/check-version.mjs)).
+
+   Before the tag, look for an open issue with the label `advisories`: the dependencies are checked for known vulnerabilities every day on `main` ([CONTRIBUTING.md](../CONTRIBUTING.md#7-advisories)), not at the tag. No release is cut with one open; to check again right now, start the *Advisories* workflow by hand.
 2. **Tag the merged commit** `v<version>`, for example `git tag v0.1.0 && git push origin v0.1.0`. The workflow then:
    - checks that the tag matches the version;
    - creates a **draft** release;
