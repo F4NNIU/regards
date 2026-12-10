@@ -1,10 +1,13 @@
 name: Retry
 
-# Runs the failed jobs of a CI run once more when none of them got as far as
-# judging the code: GitHub gave the job no runner (macOS, mostly), or a step
-# that only prepares the job failed (a download, a package to install). A
-# failure in a step that judges the code (format, Clippy, tests, a build) is
-# left as it is, and so is a second failure, whatever it is.
+# Runs the failed jobs of a CI run again when none of them got as far as
+# judging the code:
+# - GitHub gave the job no runner, so no step ran (macOS, mostly: on a slow
+#   day a job waits 15 minutes and is given up). Tried three times in all;
+# - a step that only prepares the job failed (a download, a package to
+#   install). Tried twice in all.
+# A failure in a step that judges the code (format, Clippy, tests, a build) is
+# left as it is.
 #
 # This runs from main, whatever branch the CI run was for, with a token that
 # may re-run workflows. It checks out nothing and runs no code from the pull
@@ -20,7 +23,7 @@ permissions: {}
 jobs:
   retry:
     name: Failed before judging the code?
-    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt <= 2
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -31,23 +34,35 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           EVENT: ${{ github.event.workflow_run.event }}
           BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
           # `prepares` names the steps that only prepare a job. Any other step
           # judges the code: a step added to ci.yml is one of those until it
-          # is named here. The last line of the answer is the decision.
-          answer="$(gh api "repos/$GH_REPO/actions/runs/$RUN/attempts/1/jobs?per_page=100" --jq '
+          # is named here. The last line of the answer is the decision:
+          # "runner" (no failed job ran a step), "prepare", or "leave".
+          answer="$(gh api "repos/$GH_REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" --jq '
             def stopped: .conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out";
             def prepares: test("^(Set up job|Run actions/|Run dtolnay/|Run Swatinem/|Linux system libraries|Fetch the crates|Run npm ci|Install$|Throwaway CA and Dovecot|cargo-about|Post |Complete job)");
             [.jobs[] | select(stopped) | {name, step: ([.steps[]? | select(stopped) | .name][0] // "")}]
             | (.[] | "\(.name): \(if .step == "" then "no runner, no step ran" else .step end)"),
-              (if length > 0 and all(.[]; .step == "" or (.step | prepares)) then "retry" else "leave" end)')"
+              (if length == 0 then "leave"
+               elif all(.[]; .step == "") then "runner"
+               elif all(.[]; .step == "" or (.step | prepares)) then "prepare"
+               else "leave" end)')"
           echo "$answer"
-          if [ "$(tail -n 1 <<<"$answer")" != retry ]; then
-            echo "A step that judges the code failed: left as it is."
-            exit 0
-          fi
+          case "$(tail -n 1 <<<"$answer")" in
+            runner) ;;
+            prepare)
+              if [ "$ATTEMPT" -gt 1 ]; then
+                echo "A step that prepares the job failed a second time: left as it is."
+                exit 0
+              fi ;;
+            *)
+              echo "A step that judges the code failed: left as it is."
+              exit 0 ;;
+          esac
           # Re-running the run of an older commit would cancel the newer run of
           # the same pull request (they share a concurrency group in ci.yml).
           if [ "$EVENT" = pull_request ]; then
@@ -58,5 +73,5 @@ jobs:
               exit 0
             fi
           fi
-          echo "No job got as far as the code: running the failed jobs once more."
+          echo "No job got as far as the code: running the failed jobs again (this was attempt $ATTEMPT)."
           gh run rerun "$RUN" --failed
