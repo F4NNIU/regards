@@ -25,6 +25,16 @@ By contributing, you agree that your contribution is licensed under **Apache-2.0
 
 ## 3. Code standards
 
+Before you push, run what CI will run:
+
+```sh
+node scripts/check.mjs
+```
+
+It compares your branch with `main` and runs the checks of the CI jobs your files can change, with CI's commands; a change to the documents runs none. It also says when this computer cannot give CI's answer: a Rust older than the latest stable, which CI builds with (`rustup update stable`), or installed web packages that are not the lock file's (`npm ci`). `--all` runs every check, `--list` only says which would run.
+
+What CI asks:
+
 - `cargo fmt --all` (120 columns, see `rustfmt.toml`)
 - `cargo clippy --workspace --all-targets -- -D warnings`
 - `cargo test --workspace`; new behaviour comes with tests
