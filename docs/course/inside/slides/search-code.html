@@ -1,0 +1,27 @@
+<section id="search-code">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 4: Storage</p>
+<h2>Search quotes every word, then asks FTS5</h2>
+<div class="split" style="grid-template-columns:800px 1fr; gap:32px; font-variant-ligatures:none">
+<div class="col" style="gap:20px">
+<table class="tbl gloss tight" style="table-layout:fixed">
+<tr><th style="width:300px">Typed</th><th><span class="mono">parse(…).text</span>, tested</th></tr>
+<tr><td class="mono" style="font-size:24px">garden plot</td><td class="mono" style="font-size:24px">"garden" "plot"*</td></tr>
+<tr><td class="mono" style="font-size:24px">"seed order" spring</td><td class="mono" style="font-size:24px">"seed order" "spring"*</td></tr>
+<tr><td class="mono" style="font-size:24px">tickets -lugano</td><td class="mono" style="font-size:24px">"tickets"* NOT "lugano"</td></tr>
+<tr><td class="mono" style="font-size:24px">a" OR bc*</td><td class="mono" style="font-size:24px">"a" "or" "bc"*</td></tr>
+<tr><td class="mono" style="font-size:24px">plan -from:shop</td><td class="mono" style="font-size:24px">"plan"* NOT sender : "shop"*</td></tr>
+<tr><td class="mono" style="font-size:24px">is:unread in:Inbox</td><td>no words: two filters</td></tr>
+</table>
+<div class="card c-core" style="padding:18px 24px; gap:6px"><p class="kicker">Filters, not words</p><p><span class="mono">has:pdf</span>, <span class="mono">filename:</span>, <span class="mono">is:</span>, <span class="mono">in:</span>, <span class="mono">before:</span> become SQL conditions. Trash and Junk count only if <span class="mono">in:</span> names them.</p></div>
+</div>
+<div class="col" style="gap:16px">
+<div class="card c-store" style="padding:18px 24px; gap:6px"><p class="kicker"><span class="mono">search.db</span>, beside <span class="mono">mail.db</span></p><p><span class="mono">mail</span> (FTS5: subject, sender, recipients, body), <span class="mono">texts</span>, <span class="mono">dirty</span>, <span class="mono">vocab</span>.</p></div>
+<div class="card c-core" style="padding:18px 24px; gap:6px"><p class="kicker">Kept current</p><p>Triggers queue changed rows in <span class="mono">dirty</span>; the daemon indexes 500 at a time, with <span class="mono">write_quiet</span>.</p></div>
+<div class="card c-core" style="padding:18px 24px; gap:6px"><p class="kicker">Ranked, then corrected</p><p>Up to 2,000 matches: the 3 best by <span class="mono">bm25</span> first. None: <span class="mono">suggest</span> asks <span class="mono">vocab</span>.</p></div>
+</div>
+</div>
+<div class="note why" style="margin-top:24px"><p class="tag">Why a database of its own</p><p>An index can be deleted and rebuilt, so it stays out of <span class="mono">mail.db</span>; if a crash leaves it behind, only results suffer.</p></div>
+<p class="files"><b>Files</b>crates/regards-core/src/search.rs, crates/regards-store/src/search.rs</p>
+<aside>Search has two halves. regards-core’s search.rs is the language: parse turns what the person typed into a Query, with filters such as from:, has:pdf, is:unread, in: and before: taken out, and the remaining words turned into an FTS5 expression in which every word is quoted, so a typed OR, star or quote is only a word. The last word also matches as a prefix, so results come while typing. The examples on the left are the crate’s own tests. regards-store’s search.rs is the index: an FTS5 table in search.db, a file beside mail.db attached to every connection, with one row per message: subject, sender, recipients and up to 64 KB of text. TEMP triggers on the writer put every changed message in a dirty queue; the daemon’s search task waits 300 ms for a sync to settle, indexes 500 rows per quiet write, then moves the change feed so a search on screen refetches. When the words match up to 2,000 messages, the three best by BM25, which weighs the subject most, head the first page. When nothing matches, suggest looks for a known word one or two edits away in the index’s own vocabulary.</aside>
+</section>

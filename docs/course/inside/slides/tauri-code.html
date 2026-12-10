@@ -1,0 +1,36 @@
+<section id="tauri-code">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 7: Agents and the app</p>
+<h2>The web view reaches the daemon only through Rust</h2>
+<div class="split" style="grid-template-columns:780px 1fr; gap:48px">
+<!-- page 0,0,470,110  main.rs 0,206,470,140  daemon 0,466,470,120 ; return line x 530 -->
+<div class="host" style="width:780px; height:586px">
+<div class="node n-ui" style="left:0px; top:0px; width:470px; height:110px"><p><b>The React page</b></p><p class="sub mono">invoke("message_archive", …)</p></div>
+<div class="node n-core" style="left:0px; top:206px; width:470px; height:140px"><p><b>main.rs: <span class="mono">message_archive</span></b></p><p class="sub"><span class="mono">Bridge::connect</span> holds the token the daemon gave at launch</p></div>
+<div class="node n-core" style="left:0px; top:466px; width:470px; height:120px"><p><b>The daemon</b></p><p class="sub"><span class="mono">Principal::Ui</span>: may change accounts and settings</p></div>
+<x-connector class="ln" x1="110" y1="110" x2="110" y2="206" head="both"></x-connector>
+<x-connector class="ln-g" x1="110" y1="346" x2="110" y2="466" head="both"></x-connector>
+<x-connector class="ln-g" x1="470" y1="526" x2="530" y2="526" head="none"></x-connector>
+<x-connector class="ln-g" x1="530" y1="526" x2="530" y2="55" head="none"></x-connector>
+<x-connector class="ln-g" x1="530" y1="55" x2="470" y2="55"></x-connector>
+<p class="lbl" style="left:136px; top:128px; width:320px">one of 166 Tauri commands</p>
+<p class="lbl lbl-g" style="left:136px; top:356px; width:320px">the pipe, <span class="mono">ClientKind::Desktop</span> and the UI token</p>
+<p class="lbl lbl-g" style="left:548px; top:226px; width:232px"><span class="mono">changes</span> events, from <span class="mono">forward_changes</span></p>
+</div>
+<div class="col" style="gap:22px">
+<table class="tbl gloss tight" style="table-layout:fixed">
+<tr><th style="width:236px">src-tauri/src</th><th>What it does</th></tr>
+<tr><td class="mono">background.rs</td><td>Tray, start at login, close to tray (ADR-0017)</td></tr>
+<tr><td class="mono">notify.rs</td><td>Notifications from the daemon’s notices</td></tr>
+<tr><td class="mono">lang.rs</td><td>The shell’s own words in three languages</td></tr>
+<tr><td class="mono">updates.rs</td><td>Update checks, off until turned on</td></tr>
+<tr><td class="mono">links.rs</td><td>Opens <span class="mono">regards://</span>, <span class="mono">mailto:</span> links</td></tr>
+<tr><td class="mono">mail_frame.rs</td><td>Message HTML in a sandboxed frame</td></tr>
+<tr><td class="mono">system.rs</td><td><span class="mono">open_url</span>: <span class="mono">https://</span> pages only</td></tr>
+</table>
+<div class="note why"><p class="tag">Why so narrow</p><p>Only the shell holds the UI token (ADR-0006). The page gets Tauri’s core defaults and window controls (<span class="mono">capabilities/default.json</span>); the updater, dialog and notification plugins are used from Rust only.</p></div>
+</div>
+</div>
+<p class="files"><b>Files</b>apps/desktop/src-tauri/src/main.rs, apps/desktop/src-tauri/capabilities/default.json</p>
+<aside>The desktop app is a Tauri 2 shell around the React page, in apps/desktop/src-tauri. The page never talks to the daemon. It calls one of 166 Tauri commands registered in generate_handler! in main.rs, such as message_archive, which takes the Bridge, connects as ClientKind::Desktop with the per-launch token the daemon handed the app when it started it, and makes the matching IPC call. That token is what makes the app the ui principal, allowed to change accounts and agent settings. Changes come back the other way: forward_changes keeps one subscribed connection and re-emits each change as a changes event to the page, reconnecting with back-off up to 30 seconds. Around that, the shell does what a browser page cannot: background.rs keeps the tray and starts Regards at login, as ADR-0017 makes the default; notify.rs shows the daemon's notices; lang.rs translates the tray and dialogs; updates.rs runs Tauri's updater, which checks each download's signature; links.rs takes regards:// and mailto: links; mail_frame.rs serves a message's sanitised HTML through the regards-mail scheme into a sandboxed frame, and opens its links in the browser; system.rs opens only https pages.</aside>
+</section>

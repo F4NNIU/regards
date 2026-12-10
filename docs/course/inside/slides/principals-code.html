@@ -1,0 +1,30 @@
+<section id="principals-code">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 3: The protocol</p>
+<h2>One token in hello tells the app from agents</h2>
+<!-- clients 0,{0,110,220},520x80 (mids 40,150,260); hello 640,0,400x300; Ui 1200,20,464x100 (mid 70); Agent 1200,180,464x100 (mid 230) -->
+<div class="host" style="height:300px">
+<div class="node n-ui" style="left:0px; top:0px; width:520px; height:80px"><p><b>The desktop app</b>, <span class="mono">Bridge::connect</span></p><p class="sub mono">ClientKind::Desktop + ui_token</p></div>
+<div class="node n-ui" style="left:0px; top:110px; width:520px; height:80px"><p><b>The CLI</b>, <span class="mono">regards …</span></p><p class="sub mono">ClientKind::Cli, no token</p></div>
+<div class="node n-ui" style="left:0px; top:220px; width:520px; height:80px"><p><b>An agent</b>, <span class="mono">regards mcp</span></p><p class="sub mono">ClientKind::Mcp, its app’s name</p></div>
+<div class="node n-core" style="left:640px; top:0px; width:400px; height:300px"><p class="mono"><b>Session::hello</b></p><p class="sub"><span class="mono">negotiate</span> a protocol version</p><p class="sub">compare <span class="mono">ui_token</span> with the one the daemon printed at start</p><p class="sub">a wrong token: <span class="mono">FORBIDDEN</span>, never a downgrade</p></div>
+<div class="node n-core" style="left:1200px; top:20px; width:464px; height:100px"><p class="mono"><b>Principal::Ui</b></p><p class="sub">may call all 145 methods</p></div>
+<div class="node n-core" style="left:1200px; top:180px; width:464px; height:100px"><p class="mono"><b>Principal::Agent</b></p><p class="sub">51 methods, per account’s access</p></div>
+<x-connector class="ln-g" x1="520" y1="40" x2="640" y2="40"></x-connector>
+<x-connector class="ln" x1="520" y1="150" x2="640" y2="150"></x-connector>
+<x-connector class="ln" x1="520" y1="260" x2="640" y2="260"></x-connector>
+<x-connector class="ln-g" x1="1040" y1="70" x2="1200" y2="70"></x-connector>
+<x-connector class="ln" x1="1040" y1="230" x2="1200" y2="230"></x-connector>
+<p class="lbl lbl-g" style="left:1050px; top:28px; width:140px; text-align:center">it matches</p>
+<p class="lbl" style="left:1050px; top:188px; width:140px; text-align:center">no token</p>
+</div>
+<table class="tbl gloss tight" style="table-layout:fixed; margin-top:26px">
+<tr><th style="width:330px">In session.rs</th><th>What it decides, for every request</th></tr>
+<tr><td class="mono" style="font-size:24px">Session::handle</td><td>agents only: <span class="mono">limits.take(method)</span> first, <span class="mono">audit::record</span> after the answer</td></tr>
+<tr><td class="mono" style="font-size:24px">Session::dispatch</td><td><span class="mono">require_ui()</span> in 94 arms; <span class="mono">allow_message</span>, <span class="mono">allow_change</span>, <span class="mono">scope</span>… in 47</td></tr>
+<tr><td class="mono" style="font-size:24px">access::permit</td><td>the account’s <span class="mono">agent_access</span> ≥ what is needed: Off &lt; Read &lt; Triage &lt; Send</td></tr>
+</table>
+<p class="small" style="margin-top:18px"><b class="ink">Why <span class="mono">ui</span> alone changes accounts, credentials and access:</b> otherwise an agent could raise its own access (ADR-0006).</p>
+<p class="files"><b>Files</b>crates/regards-daemon/src/session.rs, crates/regards-daemon/src/access.rs</p>
+<aside>Every connection gets a principal in its first request, hello, and keeps it. The app’s Rust side starts the daemon with --ui-handoff; the daemon prints one Announcement line on its stdout with a fresh UiToken, 256 random bits never written to disk, and the bridge presents it as ui_token in hello. Session::hello compares it in constant time with the token in the daemon’s state: a match gives Principal::Ui, no token gives Principal::Agent plus a new agent session id, and a wrong token is refused with FORBIDDEN rather than downgraded, so an app whose daemon was replaced notices. The CLI and regards mcp never send a token, so they are always agents; the MCP server also passes the name of the app it runs in. After that, three places decide. Session::handle applies an agent’s rate limits and records each answer in the audit log. Each arm of dispatch either calls require_ui or checks the account through allow_account, allow_message, allow_change or scope, which end in access::permit. Part 7 covers levels, holds and limits.</aside>
+</section>

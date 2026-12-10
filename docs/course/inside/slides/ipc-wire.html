@@ -1,0 +1,33 @@
+<section id="ipc-wire">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 3: The protocol</p>
+<h2>Each data folder gets one private pipe, no port</h2>
+<div class="cols2" style="gap:32px">
+<div class="card c-core" style="padding:20px 28px; gap:8px">
+<p class="kicker">Windows: a named pipe</p>
+<p class="mono ink">\\.\pipe\regards-&lt;scope_id&gt;</p>
+<p>Its DACL admits your SID only, <span class="mono">D:P(A;;GA;;;S-1-5-…)</span>, and it is made with <span class="mono">first_pipe_instance(true)</span> and <span class="mono">reject_remote_clients(true)</span>.</p>
+<p>Before sending a byte, the client’s <span class="mono">check_owner</span> refuses a pipe owned by anyone but you, Administrators or SYSTEM.</p>
+</div>
+<div class="card c-core" style="padding:20px 28px; gap:8px">
+<p class="kicker">macOS and Linux: a Unix socket</p>
+<p class="mono ink">&lt;data folder&gt;/run/daemon.sock</p>
+<p>The <span class="mono">run</span> folder is set to 0700, the socket to 0600.</p>
+<p><span class="mono">accept</span> drops a peer whose <span class="mono">peer_cred().uid()</span> is not <span class="mono">geteuid()</span>. A socket that still answers means another daemon: <span class="mono">AddrInUse</span>.</p>
+</div>
+</div>
+<div class="row" style="gap:0; margin-top:24px">
+<div class="card" style="width:420px; padding:14px 24px; align-items:center; border-radius:10px 0 0 10px; background:#EEF1F0"><p class="mono ink"><b>4 bytes, big-endian</b></p><p>the length</p></div>
+<div class="card" style="flex:1; padding:14px 24px; align-items:center; border-left:none; border-radius:0 10px 10px 0"><p class="mono ink"><b>one JSON-RPC 2.0 message</b></p><p>at most <span class="mono">MAX_FRAME_BYTES</span> = 16 MiB, by tokio-util’s <span class="mono">LengthDelimitedCodec</span></p></div>
+</div>
+<div class="cols2" style="gap:32px; margin-top:24px">
+<div class="col" style="gap:6px">
+<p class="small"><b class="ink"><span class="mono">HANDSHAKE_TIMEOUT</span>, 10 s:</b> no <span class="mono">hello</span> by then and the daemon hangs up.</p>
+<p class="small"><b class="ink">Too big a frame</b> ends the connection; bad JSON gets error −32700.</p>
+<p class="small"><b class="ink"><span class="mono">BUSY_WAIT</span>, 5 s:</b> a Windows client retries a busy pipe.</p>
+</div>
+<div class="note why"><p class="tag">Why no TCP port</p><p>Every local user, and web pages through DNS rebinding, can reach 127.0.0.1, so the API has no port (ADR-0006).</p></div>
+</div>
+<p class="files"><b>Files</b>crates/regards-ipc/src/transport/, crates/regards-ipc/src/framing.rs</p>
+<aside>Every client reaches the daemon through one local pipe per data folder; there is no network port. Endpoint::for_dirs names it. On Windows it is a named pipe called regards- followed by the data folder’s scope id, sixteen hex digits from a hash of its path, so a development build, the tests and the installed app each get their own. The daemon creates the pipe with a security descriptor that lets in only your user’s SID, as the first instance of that name, and refuses remote clients. A client then checks who owns the pipe before it sends anything, because another user could create the name while no daemon runs. On macOS and Linux it is daemon.sock in the run folder, which is private, and the daemon compares each peer’s user id with its own. On the wire, each message is one frame: a four-byte big-endian length, then one JSON document of at most 16 MiB. A client has ten seconds to say hello. ADR-0006 explains why not a loopback port: other users, and web pages, can reach one. The only port Regards opens is an OAuth sign-in’s one-redirect listener.</aside>
+</section>

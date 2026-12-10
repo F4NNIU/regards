@@ -1,0 +1,34 @@
+<section id="jsonrpc-wire">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 3: The protocol</p>
+<h2>One request, one reply, errors by stable code</h2>
+<div class="split" style="grid-template-columns:940px 1fr; gap:44px">
+<pre class="code" style="align-self:flex-start"><span class="cm">// the app archives message 42</span>
+<span class="cb">→</span> {"jsonrpc":"2.0","id":7,"method":"message.archive",
+   "params":{"ids":[42]}}
+<span class="ck">←</span> {"jsonrpc":"2.0","id":7,"result":{"moved":1,
+   "undo":{"description":"Archived","id":3}}}
+<span class="cm">// the same call from an agent allowed only Read</span>
+<span class="ck">←</span> {"jsonrpc":"2.0","id":7,"error":{"code":-32003,
+   "message":"alice@alice.example allows agents only to
+   read its mail; this needs agent access Triage. …",
+   "data":{"account_id":"…","current":"read",
+   "needed":"triage","setting":"agent_access"}}}</pre>
+<div class="col" style="gap:14px">
+<p class="small ink"><b>Raised before any handler runs</b></p>
+<table class="tbl">
+<tr><td class="mono" style="font-size:24px">-32700</td><td class="mono ink" style="font-size:24px">PARSE_ERROR</td><td>not JSON</td></tr>
+<tr><td class="mono" style="font-size:24px">-32600</td><td class="mono ink" style="font-size:24px">INVALID_REQUEST</td><td>not a request</td></tr>
+<tr><td class="mono" style="font-size:24px">-32001</td><td class="mono ink" style="font-size:24px">HANDSHAKE_REQUIRED</td><td>before <span class="mono">hello</span></td></tr>
+<tr><td class="mono" style="font-size:24px">-32002</td><td class="mono ink" style="font-size:24px">UNSUPPORTED_PROTOCOL</td><td>no shared version</td></tr>
+<tr><td class="mono" style="font-size:24px">-32601</td><td class="mono ink" style="font-size:24px">METHOD_NOT_FOUND</td><td>no such arm</td></tr>
+<tr><td class="mono" style="font-size:24px">-32602</td><td class="mono ink" style="font-size:24px">INVALID_PARAMS</td><td>bad params</td></tr>
+<tr><td class="mono" style="font-size:24px">-32003</td><td class="mono ink" style="font-size:24px">FORBIDDEN</td><td>not for this caller</td></tr>
+<tr><td class="mono" style="font-size:24px">-32015</td><td class="mono ink" style="font-size:24px">RATE_LIMITED</td><td>agent too fast</td></tr>
+</table>
+</div>
+</div>
+<div class="note why" style="margin-top:24px"><p class="tag">Why codes and data, not text</p><p>Clients branch on <span class="mono">code</span> and read <span class="mono">data</span>; nobody parses the message (ADR-0006). The text is written for people, so the app shows it as it is, and <span class="mono">INTERNAL_ERROR</span> (-32603) only says “internal error; see the daemon log”.</p></div>
+<p class="files"><b>Files</b>crates/regards-ipc/src/protocol.rs, crates/regards-daemon/src/session.rs</p>
+<aside>Here is one real call as it travels. The app archives message 42: a Request struct with jsonrpc, a numeric id, the method name and its params. The daemon answers with the same id and a result, here a MoveResult with an undo entry. Keys inside the result come out sorted because handlers build a serde_json Value and the workspace does not turn on preserve_order. Send the same call from an agent whose account allows only Read, and the reply carries an error object instead: code, message and data. FORBIDDEN, -32003, with data naming the setting, the account, and the needed and current levels. These eight codes are raised by Session::handle and dispatch before any handler runs; the others, from NOT_FOUND to ASSISTANT_FAILED, come from handlers, as in Part 2. A request that cannot be parsed gets a reply with no id. Codes are stable, so clients branch on them; the message is for people, and the app shows it as written.</aside>
+</section>

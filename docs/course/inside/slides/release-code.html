@@ -1,0 +1,27 @@
+<section id="release-code">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 8: Ship and contribute</p>
+<h2>A tag builds the installers; a person publishes</h2>
+<!-- V 0,0,360,120  T 434,0,360,120  W 868,0,360,120  P 1302,0,362,120 -->
+<div class="host" style="height:120px">
+<div class="node n-core" style="left:0px; top:0px; width:360px; height:120px"><p><b>One version: 0.5.0</b></p><p class="sub">the same in every file</p></div>
+<div class="node" style="left:434px; top:0px; width:360px; height:120px"><p><b>Tag <span class="mono">v0.5.0</span></b></p><p class="sub">on the merged commit</p></div>
+<div class="node n-core" style="left:868px; top:0px; width:360px; height:120px"><p><b>release.yml</b></p><p class="sub"><span class="mono">draft</span>, <span class="mono">bundle</span> ×6, <span class="mono">manifest</span></p></div>
+<div class="node n-net" style="left:1302px; top:0px; width:362px; height:120px"><p><b>A draft release on GitHub</b></p><p class="sub">tried, then published by hand</p></div>
+<x-connector class="ln" x1="360" y1="60" x2="434" y2="60"></x-connector>
+<x-connector class="ln" x1="794" y1="60" x2="868" y2="60"></x-connector>
+<x-connector class="ln" x1="1228" y1="60" x2="1302" y2="60"></x-connector>
+</div>
+<table class="tbl gloss" style="table-layout:fixed; margin-top:28px">
+<tr><th style="width:420px">Built on</th><th style="width:560px">Installers</th><th>Signed, as the repo says</th></tr>
+<tr><td>Windows x64, ARM64</td><td>NSIS <span class="mono">…-setup.exe</span></td><td>Not yet: SignPath Foundation, applied for</td></tr>
+<tr><td>macOS, Apple silicon and Intel</td><td>DMG; <span class="mono">.app.tar.gz</span> for updates</td><td>Ad hoc: <span class="mono">signingIdentity</span> <span class="mono">"-"</span></td></tr>
+<tr><td>Linux x64, ARM64</td><td>deb, rpm, AppImage, on Ubuntu 22.04</td><td>Not signed</td></tr>
+</table>
+<div class="cols2" style="gap:32px; margin-top:24px">
+<div class="note inreg"><p class="tag">Updates</p><p>Each file gets a <span class="mono">.sig</span> from <span class="mono">TAURI_SIGNING_PRIVATE_KEY</span>; <span class="mono">latest.json</span> lists them. An installed copy installs only what matches <span class="mono">plugins.updater.pubkey</span>.</p></div>
+<div class="note why"><p class="tag">Why a draft, and a check</p><p>Nothing is published before a person has tried the installers. Every file also gets a build attestation, for <span class="mono">gh attestation verify</span>.</p></div>
+</div>
+<p class="files"><b>Files</b>.github/workflows/release.yml, docs/releasing.md, docs/code-signing.md</p>
+<aside>Regards has one version everywhere, now 0.5.0: in the workspace Cargo.toml, in apps/desktop/package.json and in tauri.conf.json, with npm writing it into the lock file too. CI's check-version.mjs fails when they differ, so the release workflow never refuses a tag on release day. To release, a maintainer merges the version change through a pull request and tags the merged commit v and the version. release.yml then runs three jobs. draft checks that the tag matches the version and creates a draft release. bundle builds on six runners, nothing cross-compiled: NSIS installers for Windows x64 and ARM64; DMGs for Apple silicon and Intel; deb, rpm and AppImage for Linux x64 and ARM64, built on Ubuntu 22.04 so they run on more systems. Each bundle carries the regards program as a sidecar, placed by apps/desktop/scripts/sidecar.mjs, and each file gets an update signature and a build attestation. manifest writes latest.json from those signatures. Signing, as docs/code-signing.md and releasing.md state it: Windows signing through the SignPath Foundation is applied for and not yet in place; macOS is signed ad hoc only; Linux is not signed. The update key is separate: installed copies trust only it, so it must never be lost or changed. A person tries the installers and publishes the draft; installed copies with update checks on then find it.</aside>
+</section>

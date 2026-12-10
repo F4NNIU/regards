@@ -1,9 +1,13 @@
 #!/usr/bin/env node
-// The course, laid out as the slide viewer lays it out, checked in headless Chrome.
+// A course, laid out as the slide viewer lays it out, checked in headless Chrome.
 //
 //   node docs/course/tools/check.mjs                      every slide; exits 1 on a problem
 //   node docs/course/tools/check.mjs cover ipc …           only these slides
 //   node docs/course/tools/check.mjs --shot out.png a,b,c  a picture of those slides, half size, two per row
+//   node docs/course/tools/check.mjs --pdf out.pdf         the whole course as a PDF, one slide a page
+//
+// "Regards, from zero" is checked by default; put --deck inside first for
+// "Regards, inside", the course for contributors in docs/course/inside.
 //
 // It looks for text out of its box or off the slide, text on text, a line through
 // text, text too small (reading text under 26px; diagram labels, code and table
@@ -16,13 +20,18 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const course = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const fontDir = resolve(course, "..", "..", "website", "assets", "fonts");
+const tools = dirname(fileURLToPath(import.meta.url));
+const repo = resolve(tools, "..", "..", "..");
+const args = process.argv.slice(2);
+const deck = args[0] === "--deck" ? args.splice(0, 2)[1] : "";
+const course = resolve(tools, "..", deck);
+const fontDir = resolve(repo, "website", "assets", "fonts");
 const font = (file) => pathToFileURL(join(fontDir, file)).href;
 const d = JSON.parse(readFileSync(join(course, "deck.json"), "utf8"));
 const css = readFileSync(join(course, "deck.css"), "utf8");
 // Pictures are /_blob/<id> in the published deck; here they are images/<file> (images/images.json).
-const blobs = JSON.parse(readFileSync(join(course, "images", "images.json"), "utf8"));
+const imagesJson = join(course, "images", "images.json");
+const blobs = existsSync(imagesJson) ? JSON.parse(readFileSync(imagesJson, "utf8")) : {};
 const slides = d.order
   .map((id) => readFileSync(join(course, "slides", id + ".html"), "utf8"))
   .join("\n")
@@ -182,7 +191,7 @@ ${slides}
     for (const t of texts) {
       if (t.el.closest('.route')) continue;
       const fs = parseFloat(getComputedStyle(t.el).fontSize);
-      const min = t.el.closest(".node, .lbl, .code, th, .chip, .host, .mono, .tag, kbd, code") ? 24 : 26;
+      const min = t.el.closest(".node, .lbl, .code, th, .chip, .host, .mono, .tag, .files, kbd, code") ? 24 : 26;
       if (fs < min) { const k = fs + 'px'; if (!small.has(k)) small.set(k, short(t.node.textContent)); }
     }
     for (const [k, v] of small) issues.push('SMALL ' + k + ': ' + v);
@@ -222,9 +231,14 @@ const dir = mkdtempSync(join(tmpdir(), "course-check-"));
 const file = join(dir, "check.html");
 writeFileSync(file, html);
 const flags = ["--headless=new", "--disable-gpu", "--allow-file-access-from-files", "--hide-scrollbars", "--user-data-dir=" + join(dir, "profile"), "--virtual-time-budget=20000"];
-const args = process.argv.slice(2);
 try {
-  if (args[0] === "--shot") {
+  if (args[0] === "--pdf") {
+    // One slide a page, 1920 by 1080: every step shown, no motion, no report.
+    const print = "<style>@page{size:1920px 1080px;margin:0}html,body{margin:0;padding:0;background:#fff}body>section{break-after:page;break-inside:avoid;margin:0!important}#report{display:none!important}*{animation:none!important;transition:none!important}</style>";
+    writeFileSync(file, html.replace("</head>", print + "</head>"));
+    execFileSync(chrome, [...flags, "--no-pdf-header-footer", "--print-to-pdf=" + resolve(args[1]), pathToFileURL(file).href], { stdio: "ignore" });
+    console.log("wrote", resolve(args[1]));
+  } else if (args[0] === "--shot") {
     const [, out, ids] = args;
     const n = ids.split(",").filter(Boolean).length;
     execFileSync(chrome, [...flags, "--window-size=1920," + Math.ceil(n / 2) * 540, "--screenshot=" + resolve(out), pathToFileURL(file).href + "#sheet:" + ids], { stdio: "ignore" });
@@ -242,5 +256,6 @@ try {
     process.exitCode = problems.length ? 1 : 0;
   }
 } finally {
-  rmSync(dir, { recursive: true, force: true });
+  // Chrome may hold its profile for a moment after it exits.
+  rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 }

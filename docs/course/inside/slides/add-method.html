@@ -1,0 +1,23 @@
+<section id="add-method">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 3: The protocol</p>
+<h2>Adding a method touches eight places, in order</h2>
+<table class="tbl gloss tight" style="table-layout:fixed; font-variant-ligatures:none">
+<tr><th style="width:56px"></th><th style="width:610px">Where</th><th>What PR #278 added for <span class="mono">message.priority</span></th></tr>
+<tr><td><b class="ink">1</b></td><td class="mono" style="font-size:24px">crates/regards-ipc/src/protocol.rs</td><td><span class="mono">MESSAGE_PRIORITY</span> and <span class="mono">PriorityParams { ids, priority }</span></td></tr>
+<tr><td><b class="ink">2</b></td><td class="mono" style="font-size:24px">crates/regards-daemon/src/session.rs</td><td>its arm in <span class="mono">dispatch</span>, below: decode, check access, call</td></tr>
+<tr><td><b class="ink">3</b></td><td class="mono" style="font-size:24px">crates/regards-daemon/src/actions.rs</td><td><span class="mono">actions::priority</span>: mark the conversation, with an undo</td></tr>
+<tr><td><b class="ink">4</b></td><td class="mono" style="font-size:24px">crates/regards-store/</td><td>migration 43 (<span class="mono">marks.priority_at</span>), <span class="mono">marks.rs</span>, <span class="mono">smart.rs</span></td></tr>
+<tr><td><b class="ink">5</b></td><td class="mono" style="font-size:24px">apps/desktop/src-tauri/src/main.rs</td><td><span class="mono">#[tauri::command] message_priority</span>, in <span class="mono">generate_handler!</span></td></tr>
+<tr><td><b class="ink">6</b></td><td class="mono" style="font-size:24px">apps/desktop/src/accounts.ts</td><td><span class="mono">prioritizeMessages()</span> calls <span class="mono">invoke("message_priority")</span></td></tr>
+<tr><td><b class="ink">7</b></td><td class="mono" style="font-size:24px">apps/desktop/src/preview/mock.ts</td><td><span class="mono">case "message_priority"</span>, so the browser preview answers</td></tr>
+<tr><td><b class="ink">8</b></td><td class="mono" style="font-size:24px">smart.rs, actions.test.ts</td><td>a store test of the sorting; a vitest of the action</td></tr>
+</table>
+<pre class="code" style="margin-top:22px"><span class="ck">methods::MESSAGE_PRIORITY</span> =&gt; {
+    let params: PriorityParams = params(request)?;
+    self.<span class="ck">allow_change</span>(Access::Triage, &amp;params.ids, request).await?;
+    actions::priority(&amp;self.state, params).await
+}</pre>
+<p class="files"><b>Files</b>crates/regards-daemon/src/session.rs, apps/desktop/src-tauri/src/main.rs</p>
+<aside>Here is a real method added end to end: message.priority, “make the conversation a priority”, commit 1c4d898, merged as PR #278. First the contract in protocol.rs: the constant with a doc comment saying params, result and who may call, and a PriorityParams struct; the result reuses MarkResult. Second, an arm in Session::dispatch: decode the params, then the access check, here allow_change at Triage for agents, or require_ui() for a method only the app may call. A method that only reads should also join READING in limits.rs. Third, the handler, in the daemon module of its area. Fourth, storage if it needs any: a migration and store functions, as Part 4 shows. Fifth, the Tauri command in src-tauri: ADR-0006 gives the web view a narrow, explicit command set, with no generic way through to the daemon. Sixth, the TypeScript call, then the UI and the daemon’s messages in i18n-daemon.ts and French. Seventh, the preview mock. Last, tests on both sides.</aside>
+</section>

@@ -1,0 +1,22 @@
+<section id="dev-loop">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 1: Find your way</p>
+<h2>Develop against a scratch folder, never your mail</h2>
+<div style="display:grid; grid-template-columns:620px 1fr; gap:26px 48px; align-items:start">
+<div class="col" style="gap:6px"><h3>Your own daemon</h3><p class="small">In a throwaway data folder. Every command must see the same <span class="mono">REGARDS_DATA_DIR</span>, or it talks to another daemon.</p></div>
+<pre class="code">cargo build -p regards-cli
+export REGARDS_DATA_DIR=/tmp/regards-dev REGARDS_LOG=debug
+target/debug/regards daemon run      <span class="cm"># Ctrl+C stops it</span>
+target/debug/regards daemon status   <span class="cm"># exit 0, or 3: not running</span></pre>
+<div class="col" style="gap:6px"><h3>The app, in dev mode</h3><p class="small"><span class="mono">tauri dev</span> builds <span class="mono">regards-cli</span> first. The app replaces any daemon it did not start: only its own gives it desktop access. To test, add an account on the Dovecot of <span class="mono">spikes/imap-trial</span>: <span class="mono">localhost</span>, port 31993, password <span class="mono">pass</span>.</p></div>
+<pre class="code">cd apps/desktop &amp;&amp; npm install
+export REGARDS_DATA_DIR=/tmp/regards-dev
+export REGARDS_DEV_EXTRA_CA=/path/to/ca.pem   <span class="cm"># debug builds</span>
+npm run tauri dev</pre>
+<div class="col" style="gap:6px"><h3>The interface in a browser</h3><p class="small"><span class="mono">src/preview/mock.ts</span> answers every call with sample mail. No daemon runs at all.</p></div>
+<pre class="code">npm run dev     <span class="cm"># then open http://localhost:1420/preview.html</span>
+<span class="cm"># add ?accounts=2, ?accounts=0, ?theme=dark or ?layout=single</span></pre>
+</div>
+<p class="files"><b>Files</b>README.md, crates/regards-core/src/paths.rs, apps/desktop/src/preview/mock.ts</p>
+<aside>There are three ways to run Regards while you work on it, and none of them should touch your own mail. First, a daemon of your own: build the regards program with cargo build -p regards-cli, point REGARDS_DATA_DIR at a throwaway folder, set REGARDS_LOG to debug, and run regards daemon run in the foreground; Ctrl+C stops it. In a second terminal, with the same REGARDS_DATA_DIR, daemon status answers with exit code 0 when it runs and 3 when it does not. On Windows PowerShell, set the variable with $env:REGARDS_DATA_DIR. Second, the whole app: npm run tauri dev in apps/desktop builds the regards program first, then starts the app with hot reload. The app replaces a daemon it did not start itself, because only a daemon it launched hands it the token for desktop access; so let the app own the daemon while it runs. To add an account safely, start the Dovecot container from spikes/imap-trial and trust its CA with REGARDS_DEV_EXTRA_CA, which only debug builds read. Third, the interface alone: npm run dev, then preview.html in a browser, where a mock answers every call with sample mail.</aside>
+</section>

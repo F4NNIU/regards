@@ -1,0 +1,36 @@
+<section id="state-struct">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 2: The daemon</p>
+<h2>Every task and session shares one Arc&lt;State&gt;</h2>
+<div class="cols2" style="gap:48px">
+<table class="tbl gloss tight" style="table-layout:fixed">
+<tr><td class="mono" style="width:250px">started</td><td>An <span class="mono">Instant</span>, for the uptime</td></tr>
+<tr><td class="mono">stop</td><td>A <span class="mono">watch</span>: true ends <span class="mono">serve</span></td></tr>
+<tr><td class="mono">ui_token</td><td>The app’s per-launch secret</td></tr>
+<tr><td class="mono">dirs</td><td><span class="mono">DataDirs</span>: where everything is</td></tr>
+<tr><td class="mono">store</td><td><span class="mono">Store</span>: one writer, 4 readers</td></tr>
+<tr><td class="mono">blobs</td><td><span class="mono">Blobs</span>: downloaded messages</td></tr>
+<tr><td class="mono">vault</td><td>The credential store, opened late</td></tr>
+<tr><td class="mono">attachments</td><td>Last opened attachments, parsed</td></tr>
+<tr><td class="mono">feed</td><td><span class="mono">Arc&lt;Feed&gt;</span>: the change feed</td></tr>
+<tr><td class="mono">agents</td><td><span class="mono">agents::Gate</span>: all agents on, off</td></tr>
+<tr><td class="mono">oauth</td><td>Microsoft and Google sign-in</td></tr>
+</table>
+<table class="tbl gloss tight" style="table-layout:fixed">
+<tr><td class="mono" style="width:250px">tls</td><td>Certificates IMAP and SMTP trust</td></tr>
+<tr><td class="mono">sync</td><td><span class="mono">sync::Tracker</span>: status per account</td></tr>
+<tr><td class="mono">watchers</td><td>The IDLE connections, per account</td></tr>
+<tr><td class="mono">backfills</td><td>Older-mail tasks, per account</td></tr>
+<tr><td class="mono">queue</td><td>Op runners per account; refusals</td></tr>
+<tr><td class="mono">outbox</td><td>A <span class="mono">Notify</span> that wakes the sender</td></tr>
+<tr><td class="mono">scheduler</td><td>Wakes snoozes and reminders</td></tr>
+<tr><td class="mono">prefetch</td><td>Wakes downloading ahead</td></tr>
+<tr><td class="mono">limits</td><td><span class="mono">SyncLimits</span>: 2000, then 500</td></tr>
+<tr><td class="mono">late_send_grace</td><td><span class="mono">DEFAULT_LATE_SEND_GRACE</span>, 1 h</td></tr>
+<tr><td class="mono">draft_pace</td><td>10 s a pass, 5 s left alone</td></tr>
+</table>
+</div>
+<div class="note why" style="margin-top:28px"><p><b class="ink">Why no lock around it:</b> each field brings its own synchronisation (a <span class="mono">watch</span>, a <span class="mono">Notify</span>, a <span class="mono">Mutex</span> inside, a <span class="mono">OnceCell</span>), so a slow sync never blocks a request. The <span class="mono">vault</span> opens on first use: a missing Secret Service on Linux does not stop the daemon.</p></div>
+<p class="files"><b>Files</b>crates/regards-daemon/src/lib.rs, crates/regards-daemon/src/session.rs</p>
+<aside>State is the one struct every part of the daemon sees. serve builds it once, wraps it in an Arc, and hands a clone to every background task and to every client session: the daemon crate has no statics. The left column is what the daemon has: when it started, the stop channel that daemon.shutdown sets, the desktop token, the data folder, the store, the blob store, the credential store, the attachments of the messages opened last, the change feed, the switch that turns every agent on or off, and the OAuth state. The right column is what it runs: the TLS settings, sync status per account, the push connections, the backfill tasks, the operation queue runners, and the wake-up handles of the outbox sender, the scheduler and downloading ahead. The last three are tuning: SyncLimits fetches the newest 2000 messages of a folder first, then older ones 500 at a time, and syncs other folders every 5 minutes; a scheduled send more than an hour late, DEFAULT_LATE_SEND_GRACE, waits for the person; drafts sync every 10 seconds once left alone for 5. Tests set all of these through the builder on Daemon, such as with_sync_limits.</aside>
+</section>

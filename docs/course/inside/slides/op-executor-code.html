@@ -1,0 +1,26 @@
+<section id="op-executor-code">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 6: Actions and sending</p>
+<h2>The queue retries lost links and drops refusals</h2>
+<table class="tbl" style="table-layout:fixed">
+<tr><th style="width:560px">Server answer, per op (oldest first)</th><th style="width:500px">queue.rs calls</th><th>Then</th></tr>
+<tr><td>OK</td><td><span class="mono">finish</span>, <span class="mono">complete_move</span></td><td>Op removed; new UIDs from COPYUID</td></tr>
+<tr><td class="mono">Connect, Timeout, Tls, NotImap</td><td><span class="mono">postpone</span>: this op and the rest</td><td>5 s, doubling, at most 10 min</td></tr>
+<tr><td>A refusal, or a new UIDVALIDITY</td><td><span class="mono">give_up</span>, <span class="mono">note_refused</span></td><td>Shown where it is; folder resynced</td></tr>
+</table>
+<div class="split" style="grid-template-columns:1000px 1fr; gap:40px; margin-top:28px">
+<pre class="code">if self.has_capability("MOVE") {
+    <span class="cm">// …</span>
+        .run(CommandBody::<span class="ck">Move</span> {
+<span class="cm">// …</span>
+if !self.has_capability("UIDPLUS") {
+    return Err(ImapError::Protocol(
+<span class="cm">// …</span>
+self.store_flags(uids, true, &amp;[SystemFlag::Deleted]).await?;
+<span class="cm">// …</span>
+    .run(CommandBody::<span class="ck">ExpungeUid</span> {</pre>
+<div class="note why"><p class="tag">Why never a plain EXPUNGE</p><p>It removes every message marked deleted in the folder, not only ours. Without MOVE or UIDPLUS the move is refused, and the refusal is shown (ADR-0010).</p></div>
+</div>
+<p class="files"><b>Files</b>crates/regards-daemon/src/queue.rs, crates/regards-imap/src/messages.rs</p>
+<aside>One runner per account works through the operations table. Queue::wake starts it after an action; it reads the due rows with operations::due, oldest first by id, signs in once, and re-reads each row before sending, since an undo may have withdrawn it. It selects each folder once and compares the UIDVALIDITY saved with the op: if the folder was rebuilt, the UIDs mean other messages, so the op is dropped. A move goes through Session::move_messages: UID MOVE when the server has MOVE; else UID COPY, STORE \Deleted and UID EXPUNGE of exactly these UIDs, which needs UIDPLUS; else a Protocol error. COPYUID tells the new UIDs; without it, complete_move leaves the rows to the target's sync, which finds them by Message-ID, issue 353. A lost connection, a timeout, TLS trouble or a non-IMAP answer postpones this op and every later one, 5 seconds doubling up to 10 minutes, FIRST_RETRY and MAX_RETRY. Anything else is a refusal: give_up removes the op, puts the message back where the server has it, keeps the refusal for server.status, at most 200, MAX_REFUSED, and resyncs the folder.</aside>
+</section>

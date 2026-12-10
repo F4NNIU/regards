@@ -1,0 +1,23 @@
+<section id="single-instance">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 2: The daemon</p>
+<h2>A file lock keeps one daemon per data folder</h2>
+<div class="cols3" style="gap:28px">
+<div class="card c-core" style="gap:12px; padding:24px 28px"><p class="kicker">Enforced</p>
+<p><span class="mono">take_lock</span>: <span class="mono">try_lock()</span> on <span class="mono">daemon.lock</span>. Held: <span class="mono">AlreadyRunning</span>, exit code 4.</p>
+<p>The system drops the lock with the process, so a crash leaves none behind.</p>
+<p>The listener checks too: the first pipe instance on Windows; a live socket on Unix refuses, a dead one is replaced.</p></div>
+<div class="card c-ui" style="gap:12px; padding:24px 28px"><p class="kicker">Started by</p>
+<p><span class="mono">Launcher::connect_or_start</span>: the app, the CLI and <span class="mono">regards mcp</span>.</p>
+<p>It runs <span class="mono">regards daemon run</span> <span class="mono" style="white-space:nowrap">--ui-handoff</span>, detached, and waits 15&nbsp;s for Ready.</p>
+<p>At login the app starts with <span class="mono" style="white-space:nowrap">--background</span>, in the tray <span style="white-space:nowrap">(ADR-0017 §1)</span>.</p></div>
+<div class="card" style="gap:12px; padding:24px 28px"><p class="kicker">Stopped by</p>
+<p><span class="mono">daemon.shutdown</span>: <span class="mono">regards daemon stop</span> waits up to 15 s for the lock.</p>
+<p>Ctrl+C, for <span class="mono">daemon run</span> in a terminal.</p>
+<p>Quit in the app: <span class="mono">stop_own_daemon</span>, if the daemon still knows its token.</p>
+<p>Replaced by a client: the same request, then 10 s to go, <span class="mono">STOP_TIMEOUT</span>.</p></div>
+</div>
+<div class="note why" style="margin-top:28px"><p class="tag">Why the app replaces a daemon it did not start</p><p>Only a daemon it launched gives it the token for the <span class="mono">ui</span> principal (ADR-0006). The app asks for it (<span class="mono">require_ui</span>), so it stops any other daemon and starts its own; the CLI replaces only a daemon from another build.</p></div>
+<p class="files"><b>Files</b>crates/regards-daemon/src/lib.rs, crates/regards-ipc/src/launcher.rs, apps/desktop/src-tauri/src/main.rs</p>
+<aside>Two daemons on the same data would sync twice and fight over mail.db, so the daemon enforces one per data folder. take_lock opens daemon.lock and calls try_lock; if another process holds it, bind fails with AlreadyRunning and regards daemon run exits with code 4. The operating system releases the lock when the process ends, even in a crash, so no stale lock is left. The listener is a second guard: on Windows the daemon must create the first instance of its pipe, and on Unix a socket that still answers means another daemon, while a dead one is removed. Every client goes through Launcher::connect_or_start in regards-ipc: it tries to connect, and if nothing answers it runs regards daemon run with the ui-handoff flag, detached from the terminal, and waits up to 15 seconds for the Ready line. In background mode, ADR-0017, the app starts at login with the background flag and lives in the tray. It stops on a daemon.shutdown request, sent by regards daemon stop, or by a client replacing a stale daemon, which waits up to 10 seconds; on Ctrl+C in a terminal; or on Quit in the app, which stops only the daemon it started.</aside>
+</section>

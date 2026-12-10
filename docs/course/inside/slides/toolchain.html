@@ -1,0 +1,28 @@
+<section id="toolchain">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 1: Find your way</p>
+<h2>Install three things, then run what CI runs</h2>
+<div class="split" style="grid-template-columns:1fr 840px; gap:48px">
+<div class="col" style="gap:22px">
+<p><b class="ink">Rust, stable, through rustup.</b> <span class="mono">rust-toolchain.toml</span> pins the channel with rustfmt and clippy; the workspace needs 1.95 or later.</p>
+<p><b class="ink">Node.js 22 or newer</b> for <span class="mono">apps/desktop</span>; CI uses 24.</p>
+<p><b class="ink">Tauri’s system parts.</b> Windows: Visual Studio Build Tools, “Desktop development with C++”. Linux: <span class="mono">build-essential</span>, <span class="mono">libwebkit2gtk-4.1-dev</span> and four more, in the README.</p>
+<p><b class="ink">To match CI:</b> cargo-deny; Docker for the live Dovecot tests.</p>
+</div>
+<pre class="code" style="align-self:flex-start"><span class="cm"># rust: Windows, macOS, Ubuntu, RUSTFLAGS=-D warnings</span>
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+<span class="cm"># deny</span>
+cargo deny check
+<span class="cm"># frontend, in apps/desktop</span>
+node scripts/check-version.mjs
+npm ci
+npm audit --audit-level=moderate
+npm run build    <span class="cm"># tsc --noEmit &amp;&amp; vite build</span>
+npm test         <span class="cm"># vitest run</span></pre>
+</div>
+<div class="note why" style="margin-top:28px"><p><b class="ink">Why run them first:</b> CI sets <span class="mono">RUSTFLAGS: -D warnings</span>, so a single warning fails all three Rust jobs. Windows, macOS and Linux are all first-class (ADR-0013): a pull request must pass on each.</p></div>
+<p class="files"><b>Files</b>rust-toolchain.toml, .github/workflows/ci.yml, apps/desktop/package.json, CONTRIBUTING.md</p>
+<aside>To build Regards you need three things. Rust, stable, through rustup: the repository’s rust-toolchain.toml pins the stable channel with rustfmt and clippy, and the workspace declares rust-version 1.95 and edition 2024. Node.js 22 or newer for the desktop app; CI itself runs Node 24. And Tauri’s system parts: on Windows the Visual Studio Build Tools with the C++ desktop workload, since WebView2 already ships with Windows 10 and 11; on Linux build-essential plus five development libraries, WebKitGTK among them, all listed in the README. The right-hand side is exactly what ci.yml runs. The Rust job runs the format check, clippy with warnings as errors, and the whole workspace’s tests on Windows, macOS and Ubuntu, with a 30-minute limit; rustfmt.toml sets 120 columns. Windows, macOS and Linux are all first-class platforms, ADR-0013, so a pull request must pass on all three. The deny job checks licences, advisories and sources. The frontend job, in apps/desktop, checks that the version is the same everywhere, installs with npm ci, audits the packages, type-checks and builds, then runs vitest. Run the same commands before you push. A separate job runs the live IMAP tests against Dovecot, which part 5 covers.</aside>
+</section>
