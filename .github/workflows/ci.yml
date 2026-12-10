@@ -54,7 +54,8 @@ jobs:
       # after it is about the code. --locked: what is built is Cargo.lock.
       - name: Fetch the crates
         shell: bash
-        run: cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
+        run: |
+          cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
       - name: Format
         run: cargo fmt --all -- --check
       - name: Clippy
@@ -96,7 +97,8 @@ jobs:
           docker logs dovecot
           exit 1
       - name: Fetch the crates
-        run: cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
+        run: |
+          cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
       - name: Live tests
         env:
           REGARDS_TEST_IMAP: localhost:31993
