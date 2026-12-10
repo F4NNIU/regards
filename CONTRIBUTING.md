@@ -43,3 +43,19 @@ Regards collects no data and ships no third-party analytics ([ADR-0015](docs/adr
 ## 6. The website
 
 The public page in [`website/`](website/README.md) says what Regards does. Keep it true: a change to what it describes (a feature, what agents can do, the supported email providers, the platforms, the installers and how they are signed or updated, the price) changes the page in the same pull request, in English and in French.
+
+## 7. Advisories
+
+A known vulnerability in a dependency, or a version its authors withdrew (yanked), is not something a pull request causes: it appears on a given day, for everyone. So it is checked apart from the rest ([`advisories.yml`](.github/workflows/advisories.yml)):
+
+- **every day on `main`.** A failure opens an issue with the label `advisories`; the issue closes by itself when the check passes again;
+- **on a pull request that changes the dependencies** (`Cargo.lock`, `apps/desktop/package-lock.json`) or the policy (`deny.toml`), where it must pass like any other check.
+
+Other pull requests are not held up by it, and need no update once the answer is on `main`.
+
+One pull request answers the issue:
+
+- **take the fixed version** (`cargo update -p <crate>`; for a web package, `npm audit fix`), when it was published at least two weeks ago;
+- **or wait for it.** When the fix is younger than that, or there is none, and Regards is not exposed: add the advisory to `ignore` in `deny.toml`, with the reason Regards is not exposed and the day from which the fix can be taken. The entries already there show how.
+
+The same check on your computer: `cargo deny check advisories`, and `npm audit --package-lock-only` in `apps/desktop`.

@@ -12,13 +12,18 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request replaces the run of the older one. On main
+# each merge keeps its own run to the end: with one group for the branch,
+# merging several pull requests in a row left all but the last "cancelled".
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
+  # Cargo's default is 3 tries for a download.
+  CARGO_NET_RETRY: 10
 
 jobs:
   rust:
@@ -44,6 +49,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+      # The downloads have a step of their own: when the network fails, it
+      # fails here and retry.yml runs the job again; a failure in the steps
+      # after it is about the code. --locked: what is built is Cargo.lock.
+      - name: Fetch the crates
+        shell: bash
+        run: cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
       - name: Format
         run: cargo fmt --all -- --check
       - name: Clippy
@@ -84,6 +95,8 @@ jobs:
           done
           docker logs dovecot
           exit 1
+      - name: Fetch the crates
+        run: cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
       - name: Live tests
         env:
           REGARDS_TEST_IMAP: localhost:31993
@@ -110,15 +123,16 @@ jobs:
       - name: One version everywhere
         run: node scripts/check-version.mjs
       - run: npm ci
-      - name: Known vulnerabilities in the web packages
-        run: npm audit --audit-level=moderate
       - name: Type-check and build
         run: npm run build
       - name: Unit tests
         run: npm test
 
+  # What a pull request can change: the licences, where the crates come from,
+  # the crates we refuse. Known vulnerabilities and withdrawn versions change
+  # with the day, not with the pull request: advisories.yml checks them.
   deny:
-    name: Licences and advisories
+    name: Licences
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -129,6 +143,7 @@ jobs:
       - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
         with:
           command: check
+          command-arguments: bans licenses sources
 
   # The installers are otherwise only built for a version tag (release.yml),
   # so a change that breaks them would show on release day. A pull request
