@@ -1,0 +1,32 @@
+<section id="push-loop" class="alt">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 5: Sync</p>
+<h2>Each account keeps one push connection open</h2>
+<!-- C 0,190,340,100  I 660,190,340,100  S 660,0,340,100  F 1324,190,340,100  W 660,380,340,100 -->
+<div class="host" style="height:480px">
+<div class="node n-core" style="left:0px; top:190px; width:340px; height:100px"><p><b>Connect and sign in</b></p></div>
+<div class="node n-core" style="left:660px; top:190px; width:340px; height:100px"><p><b>IDLE on the inbox</b></p><p class="sub">waiting, costs nothing</p></div>
+<div class="node n-core" style="left:660px; top:0px; width:340px; height:100px"><p><b>Sync the inbox</b></p><p class="sub">fetch what changed</p></div>
+<div class="node n-core" style="left:1324px; top:190px; width:340px; height:100px"><p><b>Sync the other folders</b></p><p class="sub">then the inbox again</p></div>
+<div class="node n-core" style="left:660px; top:380px; width:340px; height:100px"><p><b>Wait</b></p><p class="sub">1 s, 2 s, 4 s … up to 5 min</p></div>
+<x-connector class="ln" x1="340" y1="240" x2="660" y2="240"></x-connector>
+<x-connector class="ln-g" x1="780" y1="190" x2="780" y2="100"></x-connector>
+<x-connector class="ln-g" x1="880" y1="100" x2="880" y2="190"></x-connector>
+<x-connector class="ln" x1="1000" y1="215" x2="1324" y2="215"></x-connector>
+<x-connector class="ln" x1="1324" y1="265" x2="1000" y2="265"></x-connector>
+<x-connector class="ln-a" x1="830" y1="290" x2="830" y2="380"></x-connector>
+<x-connector class="ln-a" x1="660" y1="430" x2="170" y2="290" route="hv"></x-connector>
+<p class="lbl" style="left:352px; top:196px; width:296px">signed in, inbox synced</p>
+<p class="lbl lbl-g" style="left:500px; top:114px; width:264px">the server reports a change</p>
+<p class="lbl lbl-g" style="left:896px; top:114px; width:290px">stored: back to waiting</p>
+<p class="lbl" style="left:1040px; top:172px; width:270px">every 5 minutes</p>
+<p class="lbl" style="left:1040px; top:277px; width:270px">IDLE again</p>
+<p class="lbl lbl-a" style="left:846px; top:318px; width:240px">connection lost</p>
+<p class="lbl lbl-a" style="left:200px; top:386px; width:200px">try again</p>
+</div>
+<div class="cols2" style="margin-top:28px; gap:28px">
+<div class="note inreg"><p class="tag">IDLE is renewed often</p><p>Every 5 minutes the other folders sync on the same connection, then IDLE starts again. It never lasts over 25 minutes: servers may drop a silent session after 30.</p></div>
+<div class="note inreg"><p class="tag">No IDLE, or no network</p><p>No IDLE on the server: sync, wait 5 minutes, repeat. After three failed tries in a row, the account says why. Check for mail ends the wait at once.</p></div>
+</div>
+<aside>Each account has one long-lived connection, the watcher, running this loop. It signs in, first sends any actions or messages that were waiting for a retry, catches up on the inbox, and then waits in IDLE on the inbox, which costs almost nothing. When the server reports a change, the watcher syncs the inbox and goes back to waiting. Every 5 minutes it also syncs the other folders on the same connection, so mail filed by server rules or sent from your phone appears without a restart, and then starts IDLE on the inbox again. So in practice IDLE is renewed every few minutes; the code also caps one IDLE at 25 minutes, because servers may drop a silent session after 30. If the connection breaks, it waits one second, then two, then four, up to five minutes, and tries again; pressing Check for mail cuts the wait short. After three failures in a row, the account status says what went wrong. A server without IDLE is simply synced every 5 minutes.</aside>
+</section>

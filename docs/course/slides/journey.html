@@ -1,0 +1,29 @@
+<section id="journey" class="alt">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 1: How email works</p>
+<h2>Alice’s email reaches Bob through two providers</h2>
+<!-- A 0,0,300,150  B 440,0,340,150  D 1324,0,340,150  C 880,230,340,120  E 1324,380,340,150  F 0,380,300,150 -->
+<div class="host" style="height:530px">
+<div class="node n-ui" style="left:0px; top:0px; width:300px; height:150px"><p><b>Alice’s app</b></p><p class="sub">writes and sends</p></div>
+<div class="node n-net" style="left:440px; top:0px; width:340px; height:150px"><p><b>Alice’s provider</b></p><p class="sub mono">smtp.alice.example</p></div>
+<div class="node n-net" style="left:1324px; top:0px; width:340px; height:150px"><p><b>Bob’s provider</b></p><p class="sub mono">mx.bob.example</p></div>
+<div class="node n-net" style="left:880px; top:230px; width:340px; height:120px"><p><b>DNS</b></p><p class="sub">the internet’s address book</p></div>
+<div class="node n-store" style="left:1324px; top:380px; width:340px; height:150px"><p><b>Bob’s mailbox</b></p><p class="sub">INBOX, kept on the server</p></div>
+<div class="node n-ui" style="left:0px; top:380px; width:300px; height:150px"><p><b>Bob’s app</b></p><p class="sub">reads a copy</p></div>
+<x-connector class="ln" x1="300" y1="75" x2="440" y2="75"></x-connector>
+<x-connector class="ln-d" x1="610" y1="150" x2="880" y2="290" route="vh"></x-connector>
+<x-connector class="ln" x1="780" y1="75" x2="1324" y2="75"></x-connector>
+<x-connector class="ln" x1="1494" y1="150" x2="1494" y2="380"></x-connector>
+<x-connector class="ln" x1="1324" y1="455" x2="300" y2="455"></x-connector>
+<p class="lbl" style="left:312px; top:18px; width:120px"><b>1</b> SMTP</p>
+<p class="lbl" style="left:626px; top:166px; width:240px"><b>2</b> asks: who takes mail for bob.example?</p>
+<p class="lbl" style="left:880px; top:18px; width:400px"><b>3</b> SMTP to that server</p>
+<p class="lbl" style="left:1514px; top:245px; width:140px"><b>4</b> stored</p>
+<p class="lbl" style="left:640px; top:398px; width:420px"><b>5</b> IMAP: Bob’s app reads it</p>
+</div>
+<div class="note inreg" style="margin-top:24px">
+<p class="tag">In Regards</p>
+<p>Regards plays the blue boxes: it speaks SMTP to hand a message to your provider (step 1) and IMAP to read your mailbox (step 5). Steps 2 to 4 happen between providers, and Regards never sees them.</p>
+</div>
+<aside>Here is the same journey with real names. Step 1: Alice’s app signs in to her provider’s submission server and hands over the message with SMTP. Step 2: her provider asks DNS which server receives mail for bob.example; the answer is called an MX record. Step 3: her provider delivers the message to that server, again with SMTP. Step 4: Bob’s provider stores it in Bob’s inbox. Step 5: whenever Bob’s app connects with IMAP, it sees the new message and downloads a copy. Regards only ever does steps 1 and 5.</aside>
+</section>

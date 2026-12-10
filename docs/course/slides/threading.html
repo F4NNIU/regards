@@ -1,0 +1,19 @@
+<section id="threading" class="alt">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 5: Sync</p>
+<h2>Shared Message-IDs group mail into conversations</h2>
+<p class="lede" style="margin-bottom:24px">A message carries its own Message-ID, and in In-Reply-To and References the IDs of the mail it answers. Regards files every ID under one conversation, in a table called <span class="mono">thread_ids</span>. Order doesn’t matter:</p>
+<table class="tbl">
+<tr><th style="width:30%">What is stored, in order</th><th style="width:26%">The IDs it carries</th><th>What happens in <span class="mono">thread_ids</span></th></tr>
+<tr><td>1. Bob’s “Re: Lunch on Friday?” (the inbox syncs first)</td><td class="mono">b7, refers to a1</td><td>No ID known: new conversation T1. a1 → T1, b7 → T1</td></tr>
+<tr><td>2. Alice’s “Lunch on Friday?”, in Sent</td><td class="mono">a1</td><td>a1 is already known: it joins T1</td></tr>
+<tr><td>3. Carol’s message</td><td class="mono">c3, refers to b7 and x9</td><td>b7 is in T1 and x9 in T2: the two merge into one</td></tr>
+</table>
+<div class="cols3" style="margin-top:32px; gap:28px">
+<div class="note analogy"><p class="tag">Analogy</p><p>Guests holding name tags. Anyone who knows someone already at a table sits with them; two tables that share a friend are pushed together.</p></div>
+<div class="note inreg"><p class="tag">Across folders</p><p>Copies of one message in Inbox, Sent or All Mail share its Message-ID, so they share a conversation. It opens oldest first, each message once.</p></div>
+<div class="note inreg"><p class="tag">When</p><p>Each message is threaded as sync stores it. Mail stored before threading existed is done in the background, 500 at a time.</p></div>
+</div>
+<p class="small muted" style="margin-top:24px">A message with no ID at all gets a conversation of its own. Grouping by subject, and a tree of who answered whom, are not built yet.</p>
+<aside>Remember Message-ID, In-Reply-To and References from Part 1. Regards keeps a table, thread_ids, mapping every Message-ID it has seen, whether a message has it or mentions it, to one conversation. When a message is stored, Regards looks up all its IDs. If none is known, it starts a conversation. If one is known, it joins it. If its IDs point at two conversations, they merge. Order doesn’t matter, which is important because a reply often arrives before the message it answers: on a first sync the inbox is synced before Sent, so Bob’s reply is stored before Alice’s own question. Copies of the same message in Inbox, Sent or Gmail’s All Mail share a Message-ID and so the conversation, and the conversation lists each message once, oldest first. A message with no ID at all is a conversation on its own. Not built yet: the full reply tree, grouping by subject as a last resort, and Gmail’s own thread IDs.</aside>
+</section>

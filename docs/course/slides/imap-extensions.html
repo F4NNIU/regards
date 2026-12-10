@@ -1,0 +1,21 @@
+<section id="imap-extensions">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 2: IMAP</p>
+<h2>Use extensions if offered, stay safe without</h2>
+<table class="tbl">
+<tr><th style="width:19%">Extension</th><th style="width:40%">What it gives</th><th>Without it, Regards…</th></tr>
+<tr><td class="mono">IDLE</td><td>Push of new mail</td><td>syncs every 5 minutes</td></tr>
+<tr><td class="mono">CONDSTORE</td><td>Only what changed since a MODSEQ</td><td>re-reads the flags of the stored range</td></tr>
+<tr><td class="mono">QRESYNC</td><td>Changes and deletions on SELECT</td><td>compares UID lists (UID SEARCH ALL)</td></tr>
+<tr><td class="mono">MOVE</td><td>Move a message in one step</td><td>COPY, then \Deleted, then UID EXPUNGE</td></tr>
+<tr><td class="mono">UIDPLUS</td><td>New UIDs after a copy; expunge only chosen UIDs</td><td>refuses to delete, or to move without MOVE, rather than risk a plain EXPUNGE</td></tr>
+<tr><td class="mono">SPECIAL-USE</td><td>Folder roles (\Sent, \Trash…)</td><td>recognises common folder names</td></tr>
+<tr><td class="mono">X-GM-EXT-1</td><td>Says “this is Gmail”: folders are labels</td><td>treats folders as plain folders</td></tr>
+<tr><td class="mono">AUTH=XOAUTH2</td><td>Sign-in with a Google or Microsoft token</td><td>can only sign in with a password</td></tr>
+</table>
+<div class="note why" style="margin-top:28px">
+<p class="tag">Why this way</p>
+<p>A server says what it supports in its CAPABILITY list. Regards plans each step from that list, never from a guess. A plain EXPUNGE would also remove messages another device marked \Deleted, so when the safe tool is missing, Regards refuses and tells you why.</p>
+</div>
+<aside>IMAP is old and has grown by extensions. Each server lists the ones it supports in its capabilities. Regards’ rule is simple: use an extension when it is there, and have a correct, if slower, path when it is not. Look at the UIDPLUS row: without it, the only way to delete is a plain EXPUNGE, which removes every message flagged Deleted in the folder, including ones another device flagged. Rather than risk losing mail, Regards refuses and explains why. With MOVE a move is one command; without it, Regards copies, flags and expunges only those UIDs, which again needs UIDPLUS. QRESYNC must also be switched on with an ENABLE command after sign-in, which Regards does whenever the server lists it. On Gmail, X-GM-EXT-1 tells Regards that folders are really labels, so it can offer labels there. AUTH=XOAUTH2 is how a Google or Microsoft token is presented at sign-in. This “refuse rather than guess” attitude appears all through the code.</aside>
+</section>

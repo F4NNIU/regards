@@ -1,0 +1,21 @@
+<section id="code-basics" class="alt">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 0: Computer basics</p>
+<h2>Regards’ code rests on a language and libraries</h2>
+<div class="row grow" style="gap:56px">
+<!-- stack 760 wide: layers at 0/124/248/372, h 110 -->
+<div class="host" style="width:760px; height:530px; flex:none">
+<div class="node n-core" style="left:0px; top:0px; width:760px; height:110px"><p><b>Regards’ own code</b></p><p class="sub">sync, storage, screens, rules</p></div>
+<div class="node" style="left:0px; top:124px; width:760px; height:110px"><p><b>Libraries</b></p><p class="sub">imap-next, SQLite, rustls, React, and more</p></div>
+<div class="node" style="left:0px; top:248px; width:760px; height:110px"><p><b>Languages</b></p><p class="sub">Rust for the daemon, TypeScript for the window</p></div>
+<div class="node n-ink" style="left:0px; top:372px; width:760px; height:110px"><p><b>The operating system</b></p><p class="sub">Windows, macOS, Linux</p></div>
+<p class="lbl small muted" style="left:0px; top:496px; width:760px; text-align:center">Each layer is built on the one below it.</p>
+</div>
+<div class="col grow" style="gap:20px">
+<div class="card" style="padding:22px 30px; gap:6px"><p class="kicker">A language</p><p>A strict way to write instructions. Rust is turned into machine code before it ships: fast, and its compiler refuses many memory mistakes. TypeScript is JavaScript with types, run by a web view.</p></div>
+<div class="card" style="padding:22px 30px; gap:6px"><p class="kicker">A library</p><p>Code others wrote, reused, so Regards does not rewrite what already works, like TLS. Rust calls them crates; the web calls them packages. Regards checks each one’s licence and age before taking it (Part 9).</p></div>
+<div class="card" style="padding:22px 30px; gap:6px"><p class="kicker">A framework</p><p>A library that gives your program its shape. React draws the screens; Tauri puts them in a light native window.</p></div>
+</div>
+</div>
+<aside>Software is built in layers. At the bottom, the operating system. On it, a programming language: Regards’ daemon is written in Rust, which is compiled into machine code before it ships, runs fast, and has a compiler that refuses whole families of memory mistakes. The window is written in TypeScript, JavaScript with types, and runs inside the system’s web view. On top of the language come libraries, code other people wrote and published for reuse: in Rust they are called crates. A framework is a library that shapes your whole program: React organises the screens, and Tauri wraps them in a small native window. At the top sits Regards’ own code. Part 3 shows this stack in more detail, and Part 9 how each library is checked before it is let in.</aside>
+</section>

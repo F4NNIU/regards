@@ -1,0 +1,28 @@
+<section id="compose-mime">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 6: Sending</p>
+<h2>Pressing Send freezes the exact bytes that leave</h2>
+<div class="row" style="gap:0; align-items:stretch">
+<div class="card c-ui" style="width:500px; padding:22px 26px"><p class="kicker">1. The draft</p><p>Editable. Saved on this device; if the server has UIDPLUS, copied to its Drafts folder after 5 quiet seconds, so webmail and your phone see it.</p></div>
+<x-connector class="ln" style="width:82px; height:0; align-self:center"></x-connector>
+<div class="card c-core" style="width:500px; padding:22px 26px"><p class="kicker">2. You press Send</p><p><span class="mono">mail-builder</span> writes the MIME: a new random Message-ID on your domain, the date in UTC, Bcc only on the envelope.</p></div>
+<x-connector class="ln" style="width:82px; height:0; align-self:center"></x-connector>
+<div class="card c-store" style="width:500px; padding:22px 26px"><p class="kicker">3. Frozen</p><p>The exact bytes and their SHA-256 go into the outbox. The draft is locked; editing it means undoing the send.</p></div>
+</div>
+<div class="split" style="margin-top:32px; grid-template-columns:760px 1fr; gap:40px">
+<div class="col" style="gap:12px">
+<p class="small muted">The top of Alice’s message, as built:</p>
+<pre class="code">From: Alice &lt;alice@alice.example&gt;
+To: Bob &lt;bob@bob.example&gt;
+Subject: Lunch on Friday?
+Date: Thu, 10 Dec 2026 09:12:00 +0000
+Message-ID: &lt;5f0c…a91e@alice.example&gt;
+<span class="cm">(no Bcc line, ever)</span></pre>
+</div>
+<div class="col" style="gap:20px">
+<div class="note why"><p class="tag">Why freeze the bytes</p><p>What you saw is exactly what leaves. Rebuilt hours later, for send later, it could differ: a new signature, a moved file.</p></div>
+<div class="note inreg"><p class="tag">Bcc, done right</p><p>Bcc addresses go to the SMTP server as recipients but are never written in the message, so no one else sees them.</p></div>
+</div>
+</div>
+<aside>While you write, a draft is just data you can change. It is saved locally and, on servers with UIDPLUS, copied to the server’s Drafts folder once it has been left alone for five seconds, so other devices see it. When you press Send, the daemon builds the final MIME message with the mail-builder library: a fresh random Message-ID on your own domain, never your computer’s name; the date in UTC, so the message does not reveal your time zone; and the Bcc recipients kept off the message and only given to the server as envelope recipients. Those exact bytes are stored in the outbox with their SHA-256 fingerprint, and the draft is frozen. From now on, nothing can change what goes out; if you want to edit, you undo the send, which brings the draft back.</aside>
+</section>

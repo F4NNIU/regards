@@ -1,0 +1,21 @@
+<section id="hostile-html" class="alt">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 7: Reading</p>
+<h2>Three layers stand between hostile HTML and you</h2>
+<div class="row" style="gap:0; align-items:stretch">
+<div class="card" style="width:374px; padding:20px 22px"><p class="kicker">The message</p><p>HTML from anyone. It may try to run scripts, track you, or fake a sign-in form.</p></div>
+<x-connector class="ln" style="width:56px; height:0; align-self:center"></x-connector>
+<div class="card c-core" style="width:374px; padding:20px 22px"><p class="kicker">1. Cleaned</p><p>In the daemon, <span class="mono">ammonia</span> removes scripts, event handlers, forms, frames and objects. Only http(s) and mailto links stay.</p></div>
+<x-connector class="ln" style="width:56px; height:0; align-self:center"></x-connector>
+<div class="card c-ui" style="width:374px; padding:20px 22px"><p class="kicker">2. Own origin</p><p>The app serves it from <span class="mono">regards-mail:</span>, with a strict policy: <span class="mono">default-src 'none'</span>, pictures only as data.</p></div>
+<x-connector class="ln" style="width:56px; height:0; align-self:center"></x-connector>
+<div class="card c-ui" style="width:374px; padding:20px 22px"><p class="kicker">3. Sandboxed</p><p>A frame with no same-origin access, no forms, no popups, no way to move the app. Only our own small script runs.</p></div>
+</div>
+<div class="note why" style="margin-top:28px"><p class="tag">Why three layers</p><p>Each one alone stops most attacks. A bug in one is caught by the next, so a hostile message would need three holes at once.</p></div>
+<div class="cols3" style="margin-top:28px; gap:28px">
+<div class="note inreg"><p class="tag">Remote images</p><p>Blocked until you allow them, for a message or a sender: loading one tells the sender you opened it. Inline <span class="mono">cid:</span> pictures are embedded.</p></div>
+<div class="note inreg"><p class="tag">Links</p><p>Rewritten to the app’s opener with a secret made at each launch. Only a click opens them, only http(s), in your browser. URLs are never logged.</p></div>
+<div class="note inreg"><p class="tag">Even absurd mail</p><p>Cleaning cost grows with the square of the nesting depth. Above 15,000 tags, Regards shows the text with a note instead of freezing.</p></div>
+</div>
+<aside>HTML email is a web page written by a stranger, so Regards treats it as hostile and puts three independent layers in its way. First, in the daemon, the ammonia library removes everything active: scripts, event handlers, forms, frames, plug-ins, and any link that isn’t a web or mail link. Second, the desktop app serves the cleaned page from its own address scheme, regards-mail, under a content security policy that forbids loading anything from outside: pictures only as embedded data, unless you allow remote ones. Third, it is shown in a sandboxed frame that can’t reach the app, submit forms, open windows or move the app elsewhere. The only script that runs is Regards’ own, with a one-time key: it tells the app how tall the message is, passes on keyboard shortcuts and finds words in the message. Each layer would stop most attacks alone; together they cover each other’s gaps. Remote images are blocked by default, and counted, because loading one tells the sender you opened the message; you can allow them for one message, or always for a sender or their whole domain. Links go through a small opener that only answers real clicks, and only for web addresses. And a message built to be pathologically nested is shown as plain text rather than hanging the app.</aside>
+</section>

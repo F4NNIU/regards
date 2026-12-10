@@ -1,0 +1,25 @@
+<section id="p4-title" class="divider">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<div class="route">
+<p class="done">Part 0<br>Basics</p>
+<p class="done">Part 1<br>Email</p>
+<p class="done">Part 2<br>IMAP</p>
+<p class="done">Part 3<br>Architecture</p>
+<p class="on">Part 4<br>Storage</p>
+<p>Part 5<br>Sync</p>
+<p>Part 6<br>Sending</p>
+<p>Part 7<br>Reading</p>
+<p>Part 8<br>Agents</p>
+<p>Part 9<br>Quality</p>
+</div>
+<p class="eyebrow">Session 4 of 6</p>
+<h1>Where the data lives</h1>
+<p class="lede">The daemon keeps your mail in a few files in one private folder. Here is what each holds, how it is written safely, and where your passwords go instead.</p>
+<p style="font-family:'Sora', Arial, sans-serif; font-size:26px; font-weight:600; color:#22DD98; margin:40px 0 0">After this part you can</p>
+<div class="topics" style="margin-top:16px">
+<p class="topic">Name the files in the data folder and what each holds</p>
+<p class="topic">Explain how one writer and four readers share SQLite</p>
+<p class="topic">Say where passwords go and why mail.db has none</p>
+</div>
+<aside>Part 4 opens the storage box from the big picture. Everything here is designed around three goals: lists that open instantly even with a hundred thousand messages, never losing data during an update, and never writing a password where it could leak.</aside>
+</section>

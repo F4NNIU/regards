@@ -1,0 +1,16 @@
+<section id="scheduler" class="alt">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 6: Time</p>
+<h2>Snooze, reminders and send later run on time</h2>
+<div class="cols3" style="gap:28px">
+<div class="card" ><p class="kicker">Snooze</p><p>The message leaves the inbox until a time. When it comes, Regards marks it unread, here and on the server, and it is back on top. A reply from someone else ends it early.</p></div>
+<div class="card" ><p class="kicker">Reminder</p><p>“Tell me if nobody answers by Friday.” If someone else has written since, it quietly ends. Otherwise the message comes back on top until done.</p></div>
+<div class="card" ><p class="kicker">Send later</p><p>An outbox entry with a send time. Up to 1 hour late, it still goes by itself. Later than that, it waits for you to confirm.</p></div>
+</div>
+<div class="cols2" style="margin-top:32px; gap:40px">
+<div class="note inreg"><p class="tag">The clock, checked often</p><p>The scheduler (snoozes, reminders) and the outbox runner (sends) never sleep more than 30 seconds before reading the wall clock again. A laptop asleep past a wake-up, or a time-zone change, delays it by seconds, not hours.</p></div>
+<div class="note why"><p class="tag">Why ask after an hour</p><p>A “9:00 Monday” email sent at 15:00 may no longer be right. Catching up blindly would be worse than asking.</p></div>
+</div>
+<p class="small" style="margin-top:24px">All of this runs only while the computer is on and Regards runs, which is why closing the window leaves Regards in the tray (background mode, on by default). Sending while the computer is off comes in 1.1, with the Send Service.</p>
+<aside>Some actions happen at a time: a snoozed message coming back, a reminder, an email scheduled for Monday at nine. Two tasks in the daemon handle them: the scheduler wakes snoozes and reminders, and the outbox runner sends scheduled mail. Neither sleeps more than 30 seconds without checking the real clock, because on some systems a timer stops counting while the computer sleeps; this way a laptop that wakes up late catches up within seconds. Things that came due while Regards was closed happen as soon as it starts. Scheduled sends are the exception: if one is more than an hour late, Regards holds it in the outbox and asks, because a message planned for the morning might be wrong in the afternoon. A reply from someone else also ends a snooze early, and ends a reminder quietly. Since everything is local, Regards keeps running in the tray when you close the window, as long as background mode is on, which it is by default.</aside>
+</section>

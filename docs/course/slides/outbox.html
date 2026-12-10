@@ -1,0 +1,32 @@
+<section id="outbox" class="alt">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 6: Sending</p>
+<h2>In the outbox, undo and sending never both win</h2>
+<!-- draft 0,200,260,120  queued 420,200,260,120  sending 840,200,260,120  sent 1300,0,364,120  failed 1300,200,364,120  uncertain 1300,400,364,120 -->
+<div class="host" style="height:520px">
+<div class="node n-ui" style="left:0px; top:200px; width:260px; height:120px"><p><b>draft</b></p><p class="sub">you can edit</p></div>
+<div class="node n-core" style="left:420px; top:200px; width:260px; height:120px"><p><b>queued</b></p><p class="sub">10 s to undo, or its send time</p></div>
+<div class="node n-core" style="left:840px; top:200px; width:260px; height:120px"><p><b>sending</b></p><p class="sub">claimed by the runner</p></div>
+<div class="node n-core" style="left:1300px; top:0px; width:364px; height:120px"><p><b>sent</b></p><p class="sub">a copy goes to Sent</p></div>
+<div class="node" style="left:1300px; top:200px; width:364px; height:120px"><p><b>failed</b></p><p class="sub">reason shown; edit and resend</p></div>
+<div class="node" style="left:1300px; top:400px; width:364px; height:120px"><p><b>uncertain</b></p><p class="sub">never retried alone: you choose</p></div>
+<x-connector class="ln" x1="260" y1="240" x2="420" y2="240"></x-connector>
+<x-connector class="ln" x1="420" y1="280" x2="260" y2="280"></x-connector>
+<x-connector class="ln-g" x1="680" y1="260" x2="840" y2="260"></x-connector>
+<x-connector class="ln-g" x1="970" y1="200" x2="1300" y2="60" route="vh"></x-connector>
+<x-connector class="ln-a" x1="1100" y1="260" x2="1300" y2="260"></x-connector>
+<x-connector class="ln-a" x1="1030" y1="320" x2="1300" y2="460" route="vh"></x-connector>
+<x-connector class="ln" x1="900" y1="320" x2="900" y2="370" head="none"></x-connector>
+<x-connector class="ln" x1="900" y1="370" x2="550" y2="370" head="none"></x-connector>
+<x-connector class="ln" x1="550" y1="370" x2="550" y2="320"></x-connector>
+<p class="lbl" style="left:272px; top:199px; width:136px">Send</p>
+<p class="lbl" style="left:272px; top:292px; width:136px">Undo</p>
+<p class="lbl lbl-g" style="left:692px; top:219px; width:136px">claim</p>
+<p class="lbl lbl-g" style="left:990px; top:18px; width:290px">accepted by the server</p>
+<p class="lbl lbl-a" style="left:1112px; top:219px; width:176px">refused</p>
+<p class="lbl lbl-a" style="left:1050px; top:386px; width:240px">line cut after the final dot</p>
+<p class="lbl" style="left:566px; top:382px; width:320px">not sent: retry later</p>
+</div>
+<p class="small" style="margin-top:24px">Each arrow is one guarded write. Undo only wins while the entry is <span class="mono">queued</span>; the runner only claims it once the undo window is over. Exactly one of them can succeed.</p>
+<aside>Here is the state machine of the outbox, from ADR-0010. Pressing Send moves a draft to queued, with two times: when it may be sent, and until when you can undo it, ten seconds by default; Settings offer from 5 seconds to a minute. Undo takes it back to draft. After the window, one runner claims it, which moves it to sending. From there: accepted means sent, and a copy is appended to the Sent folder, except on Gmail and Microsoft, which save their own. A permanent refusal means failed, with the reason; you can edit and resend. A temporary problem before the end of the message means back to queued, to retry after 5 seconds, then 10, 20 and so on up to 10 minutes. And a connection cut after the final dot of the message means uncertain, the subject of the next slide. Every one of these moves is a single guarded database write, so two parts of the program can never both win.</aside>
+</section>

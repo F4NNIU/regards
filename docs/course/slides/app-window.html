@@ -1,0 +1,14 @@
+<section id="app-window">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 3: In the app</p>
+<h2>The window is only one client of the daemon</h2>
+<div class="row" style="gap:48px; align-items:flex-start">
+<img src="/_blob/412a8bf2ff5f5eec0ef72ffe3c86fd9c" alt="The Regards window: folders on the left, the inbox list in the middle, a conversation open on the right" style="width:1100px; height:688px; border:1px solid #D5DCD9; border-radius:10px; display:block">
+<div class="col" style="gap:30px; width:516px">
+<p class="small"><b>What you see.</b> The folders and the list come from the daemon, which reads them from its database on your disk.</p>
+<p class="small"><b>What you do.</b> Each click becomes a request to the daemon, in JSON-RPC over the local connection you met in this part.</p>
+<p class="small"><b>When you close it.</b> By default Regards keeps running in the tray, so snoozed mail comes back and scheduled mail goes out. Quit stops the daemon too.</p>
+</div>
+</div>
+<aside>A real screen from the app, with its sample mail. Everything in it comes through the daemon: the window holds no mail of its own and asks for each list and message. Closing the window only hides it while background mode is on, which is the default; quitting from the tray stops the daemon and with it scheduled work.</aside>
+</section>

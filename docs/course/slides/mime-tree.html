@@ -1,0 +1,39 @@
+<section id="mime-tree" class="alt">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 1: How email works</p>
+<h2>MIME turns one message into a tree of parts</h2>
+<!-- R 0,205  Alt 434,80  Pdf 434,330  Plain 868,0  Rel 868,160  Html 1302,100  Png 1302,230 (all 360x90) -->
+<div class="host" style="height:420px">
+<div class="node n-ink" style="left:0px; top:205px; width:360px; height:90px"><p class="mono"><b>multipart/mixed</b></p><p class="sub">the whole message</p></div>
+<div class="node n-ink" style="left:434px; top:80px; width:360px; height:90px"><p class="mono"><b>multipart/alternative</b></p><p class="sub">pick one version</p></div>
+<div class="node" style="left:434px; top:330px; width:360px; height:90px"><p class="mono"><b>application/pdf</b></p><p class="sub">invoice.pdf, attached</p></div>
+<div class="node" style="left:868px; top:0px; width:360px; height:90px"><p class="mono"><b>text/plain</b></p><p class="sub">for simple readers</p></div>
+<div class="node n-ink" style="left:868px; top:160px; width:360px; height:90px"><p class="mono"><b>multipart/related</b></p><p class="sub">HTML and its pictures</p></div>
+<div class="node" style="left:1302px; top:100px; width:360px; height:90px"><p class="mono"><b>text/html</b></p><p class="sub">the formatted version</p></div>
+<div class="node" style="left:1302px; top:230px; width:360px; height:90px"><p class="mono"><b>image/png</b></p><p class="sub">logo, shown inline (cid:)</p></div>
+<x-connector class="ln" x1="360" y1="250" x2="397" y2="250" head="none"></x-connector>
+<x-connector class="ln" x1="397" y1="125" x2="397" y2="375" head="none"></x-connector>
+<x-connector class="ln" x1="397" y1="125" x2="434" y2="125"></x-connector>
+<x-connector class="ln" x1="397" y1="375" x2="434" y2="375"></x-connector>
+<x-connector class="ln" x1="794" y1="125" x2="831" y2="125" head="none"></x-connector>
+<x-connector class="ln" x1="831" y1="45" x2="831" y2="205" head="none"></x-connector>
+<x-connector class="ln" x1="831" y1="45" x2="868" y2="45"></x-connector>
+<x-connector class="ln" x1="831" y1="205" x2="868" y2="205"></x-connector>
+<x-connector class="ln" x1="1228" y1="205" x2="1265" y2="205" head="none"></x-connector>
+<x-connector class="ln" x1="1265" y1="145" x2="1265" y2="275" head="none"></x-connector>
+<x-connector class="ln" x1="1265" y1="145" x2="1302" y2="145"></x-connector>
+<x-connector class="ln" x1="1265" y1="275" x2="1302" y2="275"></x-connector>
+<p class="lbl muted" style="left:0px; top:330px; width:360px">Dark boxes hold other parts; white boxes hold content.</p>
+</div>
+<div class="cols2" style="margin-top:32px; gap:24px">
+<div class="note why">
+<p class="tag">Why a tree</p>
+<p>Email began as plain text only. MIME lets one message carry the same words twice, plain and formatted, plus pictures and files, each part labelled with its type.</p>
+</div>
+<div class="note inreg">
+<p class="tag">In Regards</p>
+<p>The <span class="mono">mail-parser</span> crate reads this tree; <span class="mono">mail-builder</span> writes it when you send. The reader shows the HTML part, swaps each <span class="mono">cid:</span> picture for its attached image, and lists the PDF as an attachment.</p>
+</div>
+</div>
+<aside>Plain text was all early email could carry. MIME, Multipurpose Internet Mail Extensions, turns a body into a tree of parts, each with its own Content-Type. A typical message is multipart/mixed at the top: the readable body plus attachments. The body is multipart/alternative: the same words as plain text and as HTML, and the app picks the best one it can show. The HTML part may sit in multipart/related with the pictures it uses, referred to by cid: addresses. In the picture, the dark boxes only hold other parts; the white boxes carry the content. Regards uses the mail-parser crate to read these trees and mail-builder to write them, both open-source Rust libraries.</aside>
+</section>

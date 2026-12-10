@@ -1,0 +1,28 @@
+<section id="local-first">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 3: Architecture</p>
+<h2>Local-first means you work on your own copy</h2>
+<div class="cols2 grow" style="gap:64px">
+<div class="col" style="gap:0">
+<p style="font-family:'Sora', Arial, sans-serif; font-size:26px; font-weight:600; color:#A14E12; margin:0 0 16px">Webmail</p>
+<div class="card c-ui" style="padding:16px 24px; align-items:center"><p class="ink"><b>Your browser</b></p><p class="small">draws a page, keeps nothing</p></div>
+<x-connector class="ln" head="both" style="height:36px; width:0; align-self:center"></x-connector>
+<div class="card c-net" style="padding:16px 24px; align-items:center"><p class="ink"><b>The provider’s web app</b></p><p class="small">every click is a trip over the internet</p></div>
+<x-connector class="ln" head="both" style="height:36px; width:0; align-self:center"></x-connector>
+<div class="card c-net" style="padding:16px 24px; align-items:center"><p class="ink"><b>The provider’s mail storage</b></p></div>
+<p class="small" style="margin-top:16px">Offline, you see nothing. Search, sorting and features are the provider’s choice.</p>
+</div>
+<div class="col" style="gap:0">
+<p style="font-family:'Sora', Arial, sans-serif; font-size:26px; font-weight:600; color:#17654F; margin:0 0 16px">A local client: Regards</p>
+<div class="card c-core" style="padding:16px 24px; align-items:center"><p class="ink"><b>Regards, on your computer</b></p><p class="small">its own copy of your mail, in a database</p></div>
+<div style="position:relative; height:84px; display:flex; justify-content:center">
+<x-connector class="ln-g" head="both" style="height:84px; width:0"></x-connector>
+<p class="small" style="position:absolute; left:calc(50% + 22px); top:6px; margin:0; color:#17654F; white-space:nowrap">IMAP and SMTP,<br>in the background</p>
+</div>
+<div class="card c-net" style="padding:16px 24px; align-items:center"><p class="ink"><b>The provider’s mail server</b></p><p class="small">stores and carries, as before</p></div>
+<p class="small" style="margin-top:16px">Offline, you still sort, write and read what you have opened. Lists and search answer from the disk, so they never wait for the network.</p>
+</div>
+</div>
+<div class="note inreg" style="margin-top:20px"><p class="tag">Local-first</p><p>You always work on the copy on your device. The network is only there to keep that copy in step with the server, never to show you something.</p></div>
+<aside>There are two ways to use email. With webmail, your browser shows pages drawn by the provider’s servers; every click travels over the internet, and nothing stays on your computer. A local client like Regards keeps its own copy of your mail in a database on your disk. You read, sort and search that copy, instantly and even offline, while Regards keeps it in step with the server in the background, over IMAP for reading and SMTP for sending. Offline, everything you have already opened stays readable; the next slides are exact about what is copied when. That is what “local-first” means: the local copy comes first, the network second.</aside>
+</section>
