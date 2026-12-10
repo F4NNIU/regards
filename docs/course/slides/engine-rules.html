@@ -1,0 +1,15 @@
+<section id="engine-rules">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 5: Sync</p>
+<h2>Six rules that keep sync from losing mail</h2>
+<div class="cols3" style="gap:24px; grid-template-rows:1fr 1fr">
+<div class="card" style="padding:22px 26px"><p class="kicker">1. Complete answers only</p><p>Deletions come only from a full UID list or QRESYNC’s VANISHED. A cut-off answer never deletes anything.</p></div>
+<div class="card" style="padding:22px 26px"><p class="kicker">2. Skip, count, carry on</p><p>A response that can’t be read is skipped and counted in the log. Sync carries on; it never crashes.</p></div>
+<div class="card" style="padding:22px 26px"><p class="kicker">3. Expect missing numbers</p><p>Some servers leave out values such as HIGHESTMODSEQ. The engine copes.</p></div>
+<div class="card" style="padding:22px 26px"><p class="kicker">4. Peek, don’t touch</p><p>Headers are fetched with <span class="mono">BODY.PEEK</span>: syncing never marks your mail as read.</p></div>
+<div class="card" style="padding:22px 26px"><p class="kicker">5. Your actions win</p><p>Server flags are written first, then your unsent actions are applied again on top.</p></div>
+<div class="card" style="padding:22px 26px"><p class="kicker">6. No blind EXPUNGE</p><p>Only the exact UIDs Regards marked are ever removed.</p></div>
+</div>
+<div class="note why" style="margin-top:28px"><p class="tag">Why imap-next, not the popular library</p><p>Before writing the engine, a test bench pitted two Rust IMAP libraries against good and hostile servers. async-imap lost 60 of 151 QRESYNC changes, took a dropped connection for a complete answer, and crashed on a hostile server. imap-next delivered every change and survived every case.</p></div>
+<aside>Correct sync is mostly about what not to do. These six rules come from ADR-0009 and the library test that preceded it. The first is the most important: a connection that drops in the middle of a list looks exactly like a folder with fewer messages, so deletions are only ever inferred from a complete answer. The spike is also why Regards uses the less famous imap-next library: in the tests, the widely used async-imap silently lost changes and treated a broken connection as success. To contain the risk of depending on a young library, only the regards-imap crate may use it, at exact pinned versions.</aside>
+</section>

@@ -1,0 +1,21 @@
+<section id="backfill">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 5: Sync</p>
+<h2>The backfill brings older mail after the newest</h2>
+<p class="small muted" style="margin-bottom:12px">One folder of 30,000 messages on the server, oldest on the left:</p>
+<div class="row" style="gap:0">
+<div style="flex:1; background:#FFFFFF; border:3px solid #C9D0CD; border-radius:10px 0 0 10px; padding:22px 28px"><p class="ink"><b>28,000 older messages</b>: fetched by the backfill, 500 at a time</p></div>
+<div style="width:440px; background:#0C1210; border:3px solid #0C1210; border-radius:0 10px 10px 0; padding:22px 28px"><p style="color:#EEF5F1"><b>Newest 2,000</b>: first sync</p></div>
+</div>
+<div class="row" style="gap:16px; align-items:center; margin-top:14px">
+<x-connector class="ln-g" from="tr" style="width:1140px; height:0"></x-connector>
+<p class="small" style="color:#17654F">backfill moves this way</p>
+</div>
+<div class="cols3" style="margin-top:36px; gap:28px">
+<div class="card c-core"><p class="kicker">Step 1</p><p>The first sync of a folder fetches only its newest 2,000 headers. Your inbox is there within seconds.</p></div>
+<div class="card c-core"><p class="kicker">Step 2</p><p>One background task per account asks for every UID (<span class="mono">UID SEARCH ALL</span>), then fetches the 500 just below the oldest one stored, and again.</p></div>
+<div class="card"><p class="kicker">Politeness and safety</p><p>A 200 ms pause between batches leaves the server free for other work. A batch is kept only if UIDVALIDITY hasn’t changed meanwhile.</p></div>
+</div>
+<div class="note inreg" style="margin-top:28px"><p class="tag">In what order</p><p>Folder by folder, in the sync’s order: inbox first, then Drafts, Sent, Archive and the rest. Within each folder, newest first, until nothing older is left. It starts after the first sync each time the daemon starts.</p></div>
+<aside>A mailbox can hold tens of thousands of messages, and downloading them all before showing anything would make a new account feel broken. So the first sync of each folder only fetches the 2,000 newest headers. Then a backfill task, one per account, works backwards through history, folder by folder in the same order as sync, inbox first: it asks the server for the complete list of UIDs, takes the 500 just below the oldest message it has, stores them, pauses 200 milliseconds so it never hogs the server, and repeats until the folder is complete. If the folder was rebuilt meanwhile, which a changed UIDVALIDITY reveals, the batch is thrown away and the newer sync wins. The backfill starts after the first successful sync each time the daemon starts, and again after you ask for mail.</aside>
+</section>

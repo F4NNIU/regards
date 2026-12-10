@@ -1,0 +1,19 @@
+<section id="oauth" class="alt">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 8: Accounts</p>
+<h2>With OAuth, Regards never sees your password</h2>
+<div class="note analogy" style="margin-bottom:28px"><p class="tag">Analogy</p><p>A hotel key card. The front desk checks your passport and hands you a card that opens your room only, for a while. The cleaner never sees your passport.</p></div>
+<div class="row" style="gap:0; align-items:stretch">
+<div class="card c-core" style="width:512px; padding:18px 24px"><p class="kicker">1. You click Sign in</p><p>The daemon makes a one-time secret (PKCE), which makes a stolen code useless, and listens on 127.0.0.1.</p></div>
+<x-connector class="ln" style="width:64px; height:0; align-self:center"></x-connector>
+<div class="card c-ui" style="width:512px; padding:18px 24px"><p class="kicker">2. In your browser</p><p>Google’s or Microsoft’s own page asks for your password. Regards never sees it.</p></div>
+<x-connector class="ln" style="width:64px; height:0; align-self:center"></x-connector>
+<div class="card c-core" style="width:512px; padding:18px 24px"><p class="kicker">3. Back to Regards</p><p>Your browser comes back to 127.0.0.1 with a one-time code. The daemon trades it, plus the secret, for tokens.</p></div>
+</div>
+<div class="cols3" style="margin-top:28px; gap:28px">
+<div class="card c-store"><p class="kicker">Kept in the vault</p><p>The long-lived refresh token. The access token lasts about an hour, stays in memory, and is renewed 2 minutes before it runs out.</p></div>
+<div class="card c-core"><p class="kicker">Used for IMAP and SMTP</p><p>Regards signs in with the access token (XOAUTH2) instead of a password.</p></div>
+<div class="card"><p class="kicker">Elsewhere</p><p>Other hosts, or a build without Google’s or Microsoft’s app id, use a password or an app password, kept in the vault the same way.</p></div>
+</div>
+<aside>OAuth is how Google and Microsoft let an app read your mail without ever learning your password. When you click Sign in, the daemon creates a one-time secret, called a PKCE verifier, and starts listening on a local address, 127.0.0.1, for the answer. Your normal browser opens the provider’s page, where you sign in and agree. The provider sends your browser back to that local address with a one-time code, and the daemon exchanges the code plus the secret for tokens. The refresh token goes into the credential store; the access token lasts about an hour, is kept only in memory, and is renewed automatically two minutes before it expires, or when a server turns it down. IMAP and SMTP then accept the token, with the XOAUTH2 mechanism, instead of a password. The PKCE secret makes a stolen code useless to anyone else. Sign-in works for Microsoft and Google in builds made with an app id registered with each; other accounts use a password or an app password.</aside>
+</section>

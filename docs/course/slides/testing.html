@@ -1,0 +1,23 @@
+<section id="testing">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 9: Quality</p>
+<h2>Tests go from pure functions to a real server</h2>
+<div class="cols4" style="gap:24px">
+<div class="card c-core" style="padding:22px 26px; gap:8px"><p class="kicker">Unit tests</p><p>Pure functions such as <span class="mono">plan()</span>, <span class="mono">classify()</span> and the search parser: data in, data out.</p><p class="mono" style="font-size:24px; margin-top:auto">src/*.rs, mod tests</p></div>
+<div class="card" style="padding:22px 26px; gap:8px"><p class="kicker">Broken on purpose</p><p>3,000 mangled messages hit every parser. A fake server answers in garbage, such as a 4 GB promise. Nothing may crash or hang.</p><p class="mono" style="font-size:24px; margin-top:auto">tests/malformed.rs<br>tests/hostile.rs</p></div>
+<div class="card c-net" style="padding:22px 26px; gap:8px"><p class="kicker">A real server</p><p>Dovecot, a real IMAP server, runs in Docker. Tests named <span class="mono">live_</span> run only when asked for, with its address in <span class="mono">REGARDS_TEST_IMAP</span>.</p><p class="mono" style="font-size:24px; margin-top:auto">tests/live.rs</p></div>
+<div class="card c-net" style="padding:22px 26px; gap:8px"><p class="kicker">Pull the plug</p><p>A proxy sits between the daemon and Dovecot. The test cuts the line, reads and archives mail offline, reconnects, and checks the server caught up.</p><p class="mono" style="font-size:24px; margin-top:auto">support/proxy.rs</p></div>
+</div>
+<!-- axis: left lbl 0..400, line 420..1244, right lbl 1264..1664 -->
+<div class="host" style="height:44px; margin-top:20px">
+<p class="lbl" style="left:0px; top:5px; width:400px">no server, runs anywhere</p>
+<x-connector class="ln-d" x1="420" y1="22" x2="1244" y2="22"></x-connector>
+<p class="lbl" style="left:1264px; top:5px; width:400px; text-align:right">needs Docker, closest to real</p>
+</div>
+<div class="cols3" style="gap:24px; margin-top:24px">
+<div class="note why"><p class="tag">Why so much is pure</p><p>Code that touches no network, disk or clock can be fed any input, so most decisions are tested without a server.</p></div>
+<div class="note inreg"><p class="tag">Running them</p><p><span class="mono">cargo test --workspace</span> runs all but the live tests. Those need Dovecot, then <span class="mono">-- --ignored live_</span>.</p></div>
+<div class="card c-ui" style="padding:22px 30px; gap:6px"><p class="kicker">The interface too</p><p><span class="mono">npm test</span> checks the screens. <span class="mono">preview.html</span> shows the whole app with made-up mail: no daemon, no account.</p></div>
+</div>
+<aside>Tests come in layers, from the fastest to the closest to real life. Unit tests are the base: most of Regards’ decisions, such as the sync plan, the Smart Inbox sections and the search language, are made by pure functions, which take data and return data, so they are checked without any server; they sit in a tests module at the end of the file they test. Then come tests that break things on purpose: a seeded generator mangles real messages three thousand ways and feeds them to every parser, and a fake IMAP server answers each command with a set of broken replies; every call must come back with a result or an error, quickly, never a crash or a hang. These run on any machine with cargo test. Live tests talk to a real Dovecot server in Docker; they are marked ignored, so a normal test run doesn’t need Docker, and you run them with REGARDS_TEST_IMAP and REGARDS_TEST_IMAP_CA set and -- --ignored live_. CI runs them on every change. The fault-injection test routes the daemon through a small proxy that can go offline: it marks one message read and archives another while the line is cut, checks the server heard nothing, then brings the line back and checks that the server received both changes within seconds. For the interface, npm test runs the screen tests, and the preview page shows the app with sample mail so you can work on screens without any server.</aside>
+</section>

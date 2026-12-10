@@ -1,0 +1,32 @@
+<section id="crates" class="alt">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 3: Architecture</p>
+<h2>Ten crates under <span class="mono">crates/</span>, each with one job</h2>
+<div class="col" style="gap:16px">
+<div class="row" style="gap:16px">
+<div style="width:180px; flex:none; display:flex; align-items:center"><p class="small ink"><b>Programs</b></p></div>
+<div class="card c-ui" style="flex:1; padding:12px 20px; gap:2px"><p class="mono ink"><b>regards-cli</b></p><p>the <span class="mono">regards</span> program: CLI, daemon, MCP</p></div>
+<div class="card c-ui" style="flex:1; padding:12px 20px; gap:2px"><p class="mono ink"><b>apps/desktop</b></p><p>the Tauri app and its React screens</p></div>
+</div>
+<div class="row" style="gap:16px">
+<div style="width:180px; flex:none; display:flex; align-items:center"><p class="small ink"><b>Service</b></p></div>
+<div class="card c-core" style="flex:1; padding:12px 20px; gap:2px"><p class="mono ink"><b>regards-daemon</b></p><p>the service: sync, push, queue, outbox, agents</p></div>
+<div class="card c-core" style="flex:1; padding:12px 20px; gap:2px"><p class="mono ink"><b>regards-ipc</b></p><p>the contract: methods, types, frames, pipe</p></div>
+</div>
+<div class="row" style="gap:16px">
+<div style="width:180px; flex:none; display:flex; align-items:center"><p class="small ink"><b>Workers</b></p></div>
+<div class="card c-core" style="flex:1; padding:12px 20px; gap:2px"><p class="mono ink"><b>regards-store</b></p><p>SQLite, migrations, search index</p></div>
+<div class="card c-core" style="flex:1; padding:12px 20px; gap:2px"><p class="mono ink"><b>regards-imap</b></p><p>IMAP sessions, on imap-next</p></div>
+<div class="card c-core" style="flex:1; padding:12px 20px; gap:2px"><p class="mono ink"><b>regards-smtp</b></p><p>our own small sending client</p></div>
+<div class="card c-core" style="flex:1; padding:12px 20px; gap:2px"><p class="mono ink"><b>regards-vault</b></p><p>the system’s credential store</p></div>
+</div>
+<div class="row" style="gap:16px">
+<div style="width:180px; flex:none; display:flex; align-items:center"><p class="small ink"><b>Foundations</b></p></div>
+<div class="card c-core" style="flex:1; padding:12px 20px; gap:2px"><p class="mono ink"><b>regards-core</b></p><p>the logic: MIME, HTML, search words, sorting rules</p></div>
+<div class="card c-core" style="flex:1; padding:12px 20px; gap:2px"><p class="mono ink"><b>regards-net</b></p><p>every connection: TCP, TLS, HTTPS</p></div>
+<div class="card c-core" style="flex:1; padding:12px 20px; gap:2px"><p class="mono ink"><b>regards-ispdb</b></p><p>Thunderbird’s provider list, built in</p></div>
+</div>
+</div>
+<div class="note why" style="margin-top:22px"><p class="tag">Why strict borders</p><p>Only <span class="mono">regards-imap</span> uses the IMAP library, only <span class="mono">regards-net</span> opens connections, and <span class="mono">regards-core</span> touches no network and no database. A risky library stays in one place, and the privacy test has one crate to watch.</p></div>
+<aside>A Rust project is split into crates, which are libraries or programs. Regards has ten, plus the desktop app, whose Rust side is an eleventh member of the same workspace. Read the rows from bottom to top: the foundations know nothing about the rest. regards-core holds the logic and touches no network and no database, so tests can run it directly. regards-net is the only crate allowed to open a network connection: TCP, TLS and HTTPS all go through it, which is what makes the privacy test possible. regards-ispdb carries Thunderbird’s public list of mail providers’ settings, built into the program. The workers each wrap one outside thing: the database, IMAP, SMTP, the credential store. regards-ipc defines the contract between clients and the daemon. regards-daemon puts everything together. And regards-cli builds the single regards program, which is the CLI, the daemon and the MCP server at once. These borders keep a risky library, like the IMAP codec, contained in one place.</aside>
+</section>

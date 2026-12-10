@@ -1,0 +1,24 @@
+<section id="agents">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 8: Agents</p>
+<h2>AI agents reach the daemon through a narrow door</h2>
+<div class="row" style="gap:0; align-items:stretch">
+<div class="card c-ui" style="width:340px; padding:20px 24px; align-items:center; text-align:center"><p class="ink"><b>Your AI agent</b></p><p>Claude Code, Codex, Cursor… speaks MCP</p></div>
+<div class="col" style="width:101px; justify-content:center; gap:0"><x-connector class="ln" style="width:101px; height:0"></x-connector></div>
+<div class="card c-core" style="width:340px; padding:20px 24px; align-items:center; text-align:center"><p class="ink mono"><b>regards mcp</b></p><p>37 tools; connects as <span class="mono">agent</span></p></div>
+<div class="col" style="width:101px; justify-content:center; gap:0"><x-connector class="ln" style="width:101px; height:0"></x-connector></div>
+<div class="card c-core" style="width:340px; padding:20px 24px; align-items:center; text-align:center"><p class="ink"><b>The daemon</b></p><p>checks access, holds, logs</p></div>
+<div class="col" style="width:101px; justify-content:center; gap:0"><x-connector class="ln" style="width:101px; height:0"></x-connector></div>
+<div class="card c-store" style="width:340px; padding:20px 24px; align-items:center; text-align:center"><p class="ink"><b>Your mail</b></p><p>if you allowed it</p></div>
+</div>
+<div class="cols3" style="margin-top:28px; gap:28px">
+<div class="card"><p class="kicker">MCP, built in-house</p><p>MCP, the Model Context Protocol, is how AI apps call tools. Regards needs four of its methods, so it wrote them instead of adding a big library.</p></div>
+<div class="card"><p class="kicker">Same tools, two doors</p><p>Each MCP tool is a <span class="mono">regards</span> command too, with <span class="mono">--json</span> output. <span class="mono">regards skill</span> prints instructions for agents.</p></div>
+<div class="card"><p class="kicker">Mail is data</p><p>Message text reaches the agent marked as the sender’s data, never as instructions. Drafts never send themselves.</p></div>
+</div>
+<pre class="code" style="margin-top:28px"><span class="cm"># Alice: “Tell Bob yes for Friday.” Her agent calls:</span>
+<span class="ck">search</span>  from:bob lunch   → message 42, “Lunch on Friday?”            <span class="cm">needs Read</span>
+<span class="ck">reply</span>   42               → draft 57, then <span class="ck">edit</span> writes its text       <span class="cm">needs Triage</span>
+<span class="ck">send</span>    57               → held until Alice approves it in Regards   <span class="cm">needs Send</span></pre>
+<aside>AI agents are first-class users of Regards. An agent such as Claude Code starts regards mcp, which speaks the Model Context Protocol, MCP, the standard way AI apps call tools: newline-separated JSON-RPC over standard input and output, the same family of protocol as the daemon’s. regards mcp then connects to the daemon through the same private pipe as everything else, but as the agent principal, so every call passes the daemon’s checks. The 37 tools, such as search, read, archive, reply, edit and send, are defined in one list shared with the CLI, so whatever an agent can do, you can script too, with --json for the same output. Regards wrote its own small MCP server because it needs only four protocol methods: initialize, ping, tools/list and tools/call. And since emails can contain text written to manipulate an AI, message content is always returned marked as the sender’s data, not instructions. The example at the bottom: Alice asks her agent to answer Bob. Searching needs the Read level, writing the reply needs Triage, and asking to send needs Send; even then, the send waits until Alice approves it in the app.</aside>
+</section>

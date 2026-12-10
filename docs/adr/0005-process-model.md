@@ -21,7 +21,7 @@ Several clients must see the same mail, drafts and state: the desktop UI, the CL
    - Any client auto-starts the daemon if it isn't running.
    - The daemon takes an **exclusive lock** on the data directory, so a second daemon fails fast.
    - On connect, client and daemon exchange a **protocol version and build identity**. A mismatched daemon is asked to shut down and is replaced, so a client never talks to a stale daemon after an update.
-   - The daemon keeps running when windows close. The user chooses between quitting with the app (the default) and **background mode**, which starts at login and is required for reliable scheduled work (ADR-0011).
+   - The daemon keeps running when windows close. The user chooses between quitting with the app (the default at first; ADR-0017 made background mode the default) and **background mode**, which starts at login and is required for reliable scheduled work (ADR-0011).
    - `regards daemon status|stop` exist for diagnostics.
    - **Implementation (Phase 0):**
      - **Locating the program:** clients start `regards daemon run --ui-handoff` from the `regards` program next to their own executable. Tauri installs sidecars there, and Cargo builds there in development.

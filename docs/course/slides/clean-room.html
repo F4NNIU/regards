@@ -1,0 +1,27 @@
+<section id="clean-room">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 9: Rules</p>
+<h2>Review guards the clean room; CI guards privacy</h2>
+<div class="split grow" style="grid-template-columns:1fr 760px; gap:48px">
+<div class="col" style="gap:16px">
+<div class="card" style="padding:20px 26px; gap:6px"><p class="kicker">Clean room (ADR-0001), in review</p><p>Ideas may come from other mail apps, but never their code, icons, CSS, wording or names. We work from RFCs, provider docs and our own specs. AI agents never get other products’ files.</p></div>
+<div class="card" style="padding:20px 26px; gap:6px"><p class="kicker">Licence and sign-off</p><p>Regards is <b>Apache-2.0 OR MIT</b>, your choice. Every commit must carry a <span class="mono">Signed-off-by</span> line (the DCO): the author certifies they have the right to give it.</p></div>
+<div class="card" style="padding:20px 26px; gap:6px"><p class="kicker">Dependencies, in CI</p><p>cargo-deny accepts only licences on its list, such as MIT, and crates from crates.io. A new version waits until it is two weeks old, so a bad release has time to be noticed.</p></div>
+</div>
+<div class="col" style="gap:20px">
+<pre class="code" style="padding:22px 28px"><span class="cm">// regards-net/tests/egress.rs, shortened</span>
+<span class="ck">const</span> ALLOWED: &amp;[(&amp;str, &amp;str)] = &amp;[
+  (<span class="cs">"accounts.google.com"</span>, <span class="cs">"Google sign-in"</span>),
+  (<span class="cs">"login.microsoftonline.com"</span>,
+    <span class="cs">"Microsoft sign-in"</span>),
+  (<span class="cs">"api.github.com"</span>, <span class="cs">"update check"</span>),
+  (<span class="cs">"api.anthropic.com"</span>, <span class="cs">"assistant"</span>),
+  (<span class="cs">"autoconfig."</span>, <span class="cs">"your domain’s file"</span>),
+  (<span class="cs">"localhost"</span>, <span class="cs">"this computer"</span>),
+  <span class="cm">// … every host has its reason</span>
+];</pre>
+<div class="note inreg"><p class="tag">Privacy is a test</p><p>It reads every Rust file that ships. A web address not on this list fails CI; adding one means a reason here and a line on the privacy page. Only <span class="mono">regards-net</span> may open a connection.</p></div>
+</div>
+</div>
+<aside>Each rule here has a guard. The clean-room policy, ADR-0001: Regards may borrow good ideas about how an email app should feel, but never another product’s code, assets, text or names; contributors work from open standards, provider documentation and the project’s own specs, and AI coding agents are never given other products’ files. Reviewers check it, and a pull request that breaks it is closed. The licence is Apache-2.0 or MIT, at your choice, which lets anyone use the code; every commit must carry the Developer Certificate of Origin sign-off, a Signed-off-by line, in which the author certifies they have the right to contribute it. Dependencies and privacy are checked by machines, in CI. cargo-deny refuses any crate whose licence is not on its allowed list or that comes from anywhere but crates.io, and fails on known security advisories. The project also takes a new version only once it has been public for two weeks, so that a broken or compromised release has time to be spotted. Privacy works the same way: a test scans the shipped Rust code for web addresses and fails if one is not on this list, so the app cannot quietly start talking to a new server; a second test fails if anything outside regards-net opens a connection.</aside>
+</section>

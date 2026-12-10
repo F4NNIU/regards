@@ -1,0 +1,19 @@
+<section id="search" class="alt">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 7: Finding</p>
+<h2>Search reads an index, like the back of a book</h2>
+<div class="row" style="gap:28px; align-items:center">
+<div style="flex:1; background:#FFFFFF; border:3px solid #3B7DD8; border-radius:10px; padding:16px 30px; display:flex; gap:16px; align-items:center"><x-icon name="Search" style="color:#3B7DD8; width:36px; height:36px"></x-icon><p class="mono ink">from:bob lunsh after:2026-12-01</p></div>
+<p style="flex:none; color:#2B63B5">Did you mean <b>lunch</b>?</p>
+</div>
+<div class="cols3" style="margin-top:36px; gap:28px">
+<div class="card c-store"><p class="kicker">The index</p><p>An SQLite FTS5 table in <span class="mono">search.db</span>: subject, sender, recipients and text (the preview until the message is downloaded). Word → messages, like a book’s index.</p></div>
+<div class="card"><p class="kicker">The language</p><p><span class="mono">from:</span> <span class="mono">to:</span> <span class="mono">subject:</span> <span class="mono">has:pdf</span> <span class="mono">is:unread</span> <span class="mono">in:</span> <span class="mono">before:</span> <span class="mono">after:</span> <span class="mono">"a phrase"</span> <span class="mono">-word</span>, plus “today” or “last week”.</p></div>
+<div class="card"><p class="kicker">The order</p><p>Newest first. With up to 2,000 matches, BM25 also puts the 3 best on top: rare words count more, and a word in the subject counts 5 times one in the text.</p></div>
+</div>
+<div class="cols2" style="margin-top:28px; gap:40px">
+<div class="note inreg"><p class="tag">Typos</p><p>If nothing matches, each unknown word is compared with indexed words that start with the same letter: one letter off, or two from five letters on. The closest, then the most common, is offered only if it finds something.</p></div>
+<div class="note why"><p class="tag">Why a separate file</p><p>The index can be rebuilt from mail.db at any time, so it is kept apart. If it breaks, mail keeps working; search comes back after a rebuild.</p></div>
+</div>
+<aside>Search works like the index at the back of a book: for each word, the list of messages that contain it. SQLite’s FTS5 extension builds and queries such an index; it lives in search.db, next to mail.db, and holds each message’s subject, sender, recipients and text: its preview at first, then its whole text, up to 64 KB, once the message has been downloaded. The search language copies Gmail’s: from:, to:, subject:, has:pdf, is:unread, in:folder, before: and after: dates, phrases and words to leave out, plus “today” or “last week”. Everything you type is quoted before it reaches FTS5, so no input can break the query. Results come newest first; when there are at most 2,000 matches, BM25, the classic formula that rewards rare words, also picks the three best to show on top, with a word in the subject weighing five times one in the text. When nothing matches, Regards looks for a close spelling among the words actually in your mail, starting with the same letter, and offers “did you mean” only if the corrected search finds something. Messages that aren’t on the device yet can also be searched on the server.</aside>
+</section>

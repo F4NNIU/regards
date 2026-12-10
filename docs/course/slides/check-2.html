@@ -1,0 +1,15 @@
+<section id="check-2">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Check yourself: Parts 3 to 5</p>
+<h2>Six questions on the engine room</h2>
+<p class="small muted" style="margin:-12px 0 28px">Think of your answer, then click to show it.</p>
+<div class="cols2 grow" style="gap:30px 56px; grid-template-rows:1fr 1fr 1fr">
+<div class="q"><p class="qn">1</p><div class="col" style="gap:6px"><p class="ink">Why a daemon instead of everything inside the app?</p><p class="fragment small" style="color:#17654F">So the CLI, agents and scheduled sends work without the window, and each feature exists once.</p></div></div>
+<div class="q"><p class="qn">2</p><div class="col" style="gap:6px"><p class="ink">How does the daemon tell the app from an agent?</p><p class="fragment small" style="color:#17654F">The app shows a random token the daemon gave it privately at start-up.</p></div></div>
+<div class="q"><p class="qn">3</p><div class="col" style="gap:6px"><p class="ink">How does the window learn that new mail arrived?</p><p class="fragment small" style="color:#17654F">A <span class="mono">changes</span> nudge on the feed; it then fetches what it shows.</p></div></div>
+<div class="q"><p class="qn">4</p><div class="col" style="gap:6px"><p class="ink">Where is your IMAP password kept?</p><p class="fragment small" style="color:#17654F">In the system’s credential store. mail.db only names the entry.</p></div></div>
+<div class="q"><p class="qn">5</p><div class="col" style="gap:6px"><p class="ink">Why fetch only 2,000 messages at first?</p><p class="fragment small" style="color:#17654F">To be usable in seconds. The backfill fetches the rest, newest first.</p></div></div>
+<div class="q"><p class="qn">6</p><div class="col" style="gap:6px"><p class="ink">A connection drops while listing UIDs. May sync delete the missing ones?</p><p class="fragment small" style="color:#17654F">Never. Deletions come only from a complete answer.</p></div></div>
+</div>
+<aside>Second check, on Parts 3 to 5. Answers: 1, so the command line, agents and scheduled work run without the window, and every feature is written once. 2, the desktop app presents a random token that the daemon printed on the app’s private pipe when it started. 3, the change feed sends a nudge with the new revision, and the window re-fetches what it shows. 4, in the operating system’s credential store; the database only stores the name of the entry. 5, to show the newest mail within seconds; the backfill completes history afterwards. 6, no: deletions are only inferred from a complete list.</aside>
+</section>

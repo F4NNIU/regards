@@ -1,0 +1,27 @@
+<section id="schema">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 4: Storage</p>
+<h2>Linked tables hold accounts, folders and mail</h2>
+<!-- A 0,0,340,260  M 441,0,340,260  G 882,0,340,260  T 1323,0,340,260 -->
+<div class="host" style="height:260px">
+<div class="node n-store" style="left:0px; top:0px; width:340px; height:260px; justify-content:flex-start; align-items:flex-start; text-align:left"><p class="mono"><b>accounts</b></p><p class="sub">id, email</p><p class="sub">imap_host, smtp_host</p><p class="sub">secret_key (a name only)</p></div>
+<div class="node n-store" style="left:441px; top:0px; width:340px; height:260px; justify-content:flex-start; align-items:flex-start; text-align:left"><p class="mono"><b>mailboxes</b></p><p class="sub">account_id, role</p><p class="sub">remote_name</p><p class="sub">uid_validity, uid_next</p><p class="sub">highest_modseq</p></div>
+<div class="node n-store" style="left:882px; top:0px; width:340px; height:260px; justify-content:flex-start; align-items:flex-start; text-align:left"><p class="mono"><b>messages</b></p><p class="sub">mailbox_id, uid</p><p class="sub">seen, flagged, …</p><p class="sub">subject, from_address</p><p class="sub">received_at</p><p class="sub">message_id_header</p><p class="sub">thread_id</p></div>
+<div class="node n-store" style="left:1323px; top:0px; width:340px; height:260px; justify-content:flex-start; align-items:flex-start; text-align:left"><p class="mono"><b>threads</b></p><p class="sub">one row per conversation</p><p class="mono" style="margin-top:10px"><b>thread_ids</b></p><p class="sub">Message-ID → thread</p></div>
+<x-connector class="ln" x1="340" y1="130" x2="441" y2="130"></x-connector>
+<x-connector class="ln" x1="781" y1="130" x2="882" y2="130"></x-connector>
+<x-connector class="ln" x1="1222" y1="130" x2="1323" y2="130"></x-connector>
+<p class="lbl mono" style="left:350px; top:84px; width:80px; text-align:center">1→n</p>
+<p class="lbl mono" style="left:791px; top:84px; width:80px; text-align:center">1→n</p>
+<p class="lbl mono" style="left:1232px; top:84px; width:80px; text-align:center">n→1</p>
+</div>
+<p class="small ink" style="margin:32px 0 14px"><b>Around them, tables for what IMAP doesn’t know (mail.db has 29 tables in all)</b></p>
+<div class="cols4" style="gap:22px">
+<div class="card c-store" style="padding:18px 22px"><p class="mono ink"><b>operations</b></p><p>What the server still has to be told: kind, UIDs, next try.</p></div>
+<div class="card c-store" style="padding:18px 22px"><p class="mono ink"><b>marks</b></p><p>Pin, set aside, snooze, mute. By Message-ID, on this device.</p></div>
+<div class="card c-store" style="padding:18px 22px"><p class="mono ink"><b>drafts, outbox</b></p><p>What you write, then the exact bytes to send, their SHA-256, state, send time.</p></div>
+<div class="card c-store" style="padding:18px 22px"><p class="mono ink"><b>undo_log</b></p><p>The opposite of each action, usable once, for 10 minutes.</p></div>
+</div>
+<div class="note why" style="margin-top:28px"><p class="tag">Why one row per copy</p><p>“1→n” means one account has many folders, and one folder many messages. The same message in Inbox and Archive is two rows, because IMAP gives each copy its own UID in its own folder. Their shared Message-ID joins them in one conversation.</p></div>
+<aside>Here is the heart of mail.db. An account has many mailboxes, a mailbox has many messages, and messages belong to conversations through threads and thread_ids. Notice that one message in two folders is two rows: IMAP sees them as separate copies, and threading joins them by Message-ID. The accounts table only stores the name of a secret in the credential store, never the password. Around these four are tables for things the server doesn’t know about: the operations queue of changes still to send, local marks such as pins, snoozes and mutes, drafts and the outbox, where a queued message’s exact bytes are frozen, and the undo log, whose entries last 10 minutes for your own actions. In total mail.db has 29 tables, built up through 48 migrations.</aside>
+</section>

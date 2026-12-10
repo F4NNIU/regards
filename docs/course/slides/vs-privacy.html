@@ -1,0 +1,30 @@
+<section id="vs-privacy" class="alt">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 3: Regards versus webmail</p>
+<h2>Regards keeps your clicks and searches at home</h2>
+<!-- left: browser 0,48,220,330 / provider 580,48,220,330, lines y 118/198/278. right: computer 864,48,260,330 / provider 1444,48,220,190 / none 1444,262,220,116, lines y 110 (in) / 200 (out) -->
+<div class="host" style="height:380px">
+<p class="lbl" style="left:0px; top:0px; width:600px; font-family:'Sora', Arial, sans-serif; font-size:26px; font-weight:600; color:#A14E12">Webmail</p>
+<div class="node n-ui" style="left:0px; top:48px; width:220px; height:330px"><p><b>Your browser</b></p><p class="sub">shows pages</p></div>
+<div class="node n-net" style="left:580px; top:48px; width:220px; height:330px"><p><b>Your provider</b></p><p class="sub">runs the app and keeps your mail</p></div>
+<x-connector class="ln-a" x1="220" y1="118" x2="580" y2="118"></x-connector>
+<x-connector class="ln-a" x1="220" y1="198" x2="580" y2="198"></x-connector>
+<x-connector class="ln-a" x1="220" y1="278" x2="580" y2="278"></x-connector>
+<p class="lbl lbl-a" style="left:232px; top:76px; width:336px">every click</p>
+<p class="lbl lbl-a" style="left:232px; top:156px; width:336px">every search you type</p>
+<p class="lbl lbl-a" style="left:232px; top:236px; width:336px">what you open, and when</p>
+<p class="lbl" style="left:864px; top:0px; width:600px; font-family:'Sora', Arial, sans-serif; font-size:26px; font-weight:600; color:#17654F">Regards</p>
+<div class="node n-core" style="left:864px; top:48px; width:260px; height:330px"><p><b>Your computer</b></p><p class="sub">window, daemon, <span class="mono">mail.db</span>: reading, sorting and searching happen here</p></div>
+<div class="node n-net" style="left:1444px; top:48px; width:220px; height:190px"><p><b>Your provider</b></p><p class="sub">keeps your mail</p></div>
+<div class="node" style="left:1444px; top:262px; width:220px; height:116px; border-style:dashed"><p><b>Regards’ servers</b></p><p class="sub">there are none</p></div>
+<x-connector class="ln-g" x1="1444" y1="110" x2="1124" y2="110"></x-connector>
+<x-connector class="ln-g" x1="1124" y1="200" x2="1444" y2="200"></x-connector>
+<p class="lbl lbl-g" style="left:1136px; top:64px; width:296px">new mail (IMAP)</p>
+<p class="lbl lbl-g" style="left:1136px; top:130px; width:296px">your changes and sent mail (IMAP, SMTP)</p>
+</div>
+<div class="cols2" style="gap:48px; margin-top:32px">
+<div class="note inreg"><p class="tag">Honest about the provider</p><p>Your provider still keeps your mail: that is how IMAP works. Regards adds nothing extra: no server of its own, no analytics, and tracking pictures stay blocked. An update check or an AI assistant stays off until you turn it on.</p></div>
+<div class="note why"><p class="tag">Checked, not promised</p><p>A test fails the build if the code names a web address that isn’t on the published allow-list, with its reason (Part 9).</p></div>
+</div>
+<aside>Privacy is easiest to understand as a question: what leaves your computer? With webmail, the application itself lives at the provider, so everything you do travels there: every click, every search, what you open and when. That is not a reproach; it is how a web application has to work. With Regards, the mail traffic is two things: new mail coming in over IMAP, and your own changes and sent mail going out over IMAP and SMTP. Reading, sorting and searching happen on your computer; a search goes to the server only when you ask it to look there for older mail. Anything else is off until you turn it on: an update check, an AI assistant with your own key, the pictures in a message. Regards has no server of its own to send anything to, no analytics, and it blocks the remote pictures senders use to track opening. Be precise about one point: your provider still stores your mail, because that is how IMAP works, and it is exactly what lets you use Regards and webmail side by side. And these promises are enforced by a test in the build, not by good intentions.</aside>
+</section>

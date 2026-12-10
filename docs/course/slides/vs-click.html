@@ -1,0 +1,36 @@
+<section id="vs-click">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 3: Regards versus webmail</p>
+<h2>Most clicks in Regards never leave your computer</h2>
+<!-- lanes: title y0 / nodes y44 h110 / note y166 ; lane B title y232 / nodes y276 h110 / note y398. x: 0 w220, 300 w280, 660 w280, 1020 w300, 1400 w264 -->
+<div class="host" style="height:432px">
+<p class="lbl" style="left:0px; top:0px; width:600px; font-family:'Sora', Arial, sans-serif; font-size:26px; font-weight:600; color:#A14E12">Webmail</p>
+<div class="node n-ui" style="left:0px; top:44px; width:220px; height:110px"><p><b>You click</b></p></div>
+<div class="node n-ui" style="left:300px; top:44px; width:280px; height:110px"><p><b>Browser tab</b></p><p class="sub">draws the reply</p></div>
+<div class="node" style="left:660px; top:44px; width:280px; height:110px; border-style:dashed"><p><b>The internet</b></p><p class="sub">your line, their line</p></div>
+<div class="node n-net" style="left:1020px; top:44px; width:300px; height:110px"><p><b>Provider’s web app</b></p><p class="sub">builds the page</p></div>
+<div class="node n-net" style="left:1400px; top:44px; width:264px; height:110px"><p><b>Provider’s storage</b></p><p class="sub">your mail</p></div>
+<x-connector class="ln" head="both" x1="220" y1="99" x2="300" y2="99"></x-connector>
+<x-connector class="ln" head="both" x1="580" y1="99" x2="660" y2="99"></x-connector>
+<x-connector class="ln" head="both" x1="940" y1="99" x2="1020" y2="99"></x-connector>
+<x-connector class="ln" head="both" x1="1320" y1="99" x2="1400" y2="99"></x-connector>
+<p class="lbl small" style="left:300px; top:166px; width:1364px">Every click goes there and back over the internet. A slow line means slow mail; no line, no mail.</p>
+<p class="lbl" style="left:0px; top:232px; width:600px; font-family:'Sora', Arial, sans-serif; font-size:26px; font-weight:600; color:#17654F">Regards</p>
+<div class="node n-ui" style="left:0px; top:276px; width:220px; height:110px"><p><b>You click</b></p></div>
+<div class="node n-ui" style="left:300px; top:276px; width:280px; height:110px"><p><b>Regards window</b></p><p class="sub">draws the list</p></div>
+<div class="node" style="left:660px; top:276px; width:280px; height:110px"><p><b>Private pipe</b></p><p class="sub">inside this computer</p></div>
+<div class="node n-core" style="left:1020px; top:276px; width:300px; height:110px"><p><b>Daemon</b></p><p class="sub">reads the disk</p></div>
+<div class="node n-store" style="left:1400px; top:276px; width:264px; height:110px"><p><b class="mono">mail.db</b></p><p class="sub">already in step</p></div>
+<x-connector class="ln-g" head="both" x1="220" y1="331" x2="300" y2="331"></x-connector>
+<x-connector class="ln-g" head="both" x1="580" y1="331" x2="660" y2="331"></x-connector>
+<x-connector class="ln-g" head="both" x1="940" y1="331" x2="1020" y2="331"></x-connector>
+<x-connector class="ln-g" head="both" x1="1320" y1="331" x2="1400" y2="331"></x-connector>
+<p class="lbl small lbl-g" style="left:300px; top:398px; width:1364px">An inbox page is ready in 1.2 ms, with 100,000 messages stored. The network only brings news, in the background.</p>
+</div>
+<div class="cols3" style="gap:24px; margin-top:32px">
+<div class="card" style="padding:22px 28px; gap:6px"><p class="kicker">Lists and search</p><p>Read from the disk, not the network. Slowest search on 100,000 messages: 38 ms (Regards’ own test, 15 November 2026).</p></div>
+<div class="card" style="padding:22px 28px; gap:6px"><p class="kicker">A message’s full text</p><p>Fetched once, the first time you open it, then kept. Or turn on “Download recent mail ahead of time” to get the inbox’s last 30 days early.</p></div>
+<div class="note inreg"><p class="tag">Offline</p><p>Every list, the first lines of every message, and all you have downloaded stay readable. Your actions wait in the queue (Part 6).</p></div>
+</div>
+<aside>Here is the deepest difference between webmail and Regards, in one picture. In webmail, the application runs on the provider’s computers. When you click, your browser asks over the internet, the provider’s web app reads your mail from its storage, builds a page and sends it back. Every click makes that round trip, so the speed of your mail is the speed of your connection, and with no connection there is no mail. In Regards, the application runs on your computer. A click goes from the window through a private pipe to the daemon, which reads the database on your disk. That database is already in step with the server, because the daemon keeps it so in the background. Regards’ own test, run on 15 November 2026 and published on the project’s website, measures a page of the inbox at 1.2 milliseconds and the slowest search at 38 milliseconds, on a mailbox of 100,000 generated messages. To be exact about it: Regards stores each message’s sender, subject and first lines, and fetches the full text the first time you open a message, then keeps it. If you turn on “Download recent mail ahead of time” in the settings, the last 30 days of your inbox are fetched in advance, so they open at once even offline.</aside>
+</section>
