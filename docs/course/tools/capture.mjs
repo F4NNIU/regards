@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The course's pictures of the app: screenshots of the desktop app's preview
+// Pictures of the app for a course: screenshots of the desktop app's preview
 // (its sample mail, no daemon), one per stop of the preview's tour.
 //
 //   cd apps/desktop && npm run dev          (the preview, on port 1420)
@@ -7,11 +7,7 @@
 //
 // stop is a tour stop's id (apps/desktop/src/preview/stops.ts); theme is light
 // or dark; x,y,w,h crops, in the window's own pixels (1440 by 900, drawn at
-// 1.5x). The app is shown in English. The pictures in docs/course/images came from:
-//   thread (whole window), undo:light:240,600,470,300, outbox:light:0,0,720,380,
-//   reader:light:690,40,750,420, smart-inbox:light:240,0,460,820,
-//   did-you-mean:light:290,315,360,175, signup-found:light:500,240,440,460,
-//   holds:light:400,0,640,620
+// 1.5x). The app is shown in English.
 // Chrome is found in the usual places; set CHROME to its path otherwise, and
 // PREVIEW_URL if the preview runs elsewhere. Needs Node 22 or later (WebSocket).
 import { spawn } from "node:child_process";

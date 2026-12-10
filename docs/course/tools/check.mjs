@@ -6,8 +6,8 @@
 //   node docs/course/tools/check.mjs --shot out.png a,b,c  a picture of those slides, half size, two per row
 //   node docs/course/tools/check.mjs --pdf out.pdf         the whole course as a PDF, one slide a page
 //
-// "Regards, from zero" is checked by default; put --deck inside first for
-// "Regards, inside", the course for contributors in docs/course/inside.
+// The course in docs/course is checked by default; put --deck NAME first for a
+// course kept in docs/course/NAME.
 //
 // It looks for text out of its box or off the slide, text on text, a line through
 // text, text too small (reading text under 26px; diagram labels, code and table

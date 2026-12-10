@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Keeps the course in step with the code.
 //
-//   node docs/course/tools/facts.mjs                 "Regards, from zero"
-//   node docs/course/tools/facts.mjs --deck inside   "Regards, inside", in docs/course/inside
+//   node docs/course/tools/facts.mjs                the course in docs/course
+//   node docs/course/tools/facts.mjs --deck NAME     a course kept in docs/course/NAME
 //
 // 1. Recounts the numbers the slides state (crates, the daemon's methods, the
 //    agents' tools, mail.db's tables, migrations, the version) and says where a
@@ -21,13 +21,16 @@ const repo = resolve(tools, "..", "..", "..");
 const args = process.argv.slice(2);
 const deck = args[0] === "--deck" ? args[1] : "";
 const course = resolve(tools, "..", deck);
-// The slides that state each number, in each course.
-const stating = {
-  "": { version: ["cover"], crates: ["crates"], methods: ["jsonrpc"], tools: ["agents"], tables: ["schema"], migrations: ["schema"] },
-  inside: { version: ["cover"], crates: ["repo-map"], methods: ["method-map"], tools: ["mcp-code"], tables: ["schema-groups"], migrations: ["migrations-code"] },
-}[deck];
-if (!stating) {
-  console.error(`No course "${deck}": use --deck inside, or nothing for the first course.`);
+// The slides that state each number: the course in docs/course states them
+// here; a course in a folder of its own may name them in its facts.json.
+const ownFacts = join(course, "facts.json");
+const stating = existsSync(ownFacts)
+  ? JSON.parse(readFileSync(ownFacts, "utf8"))
+  : deck
+    ? null
+    : { version: ["cover"], crates: ["repo-map"], methods: ["method-map"], tools: ["mcp-code"], tables: ["schema-groups"], migrations: ["migrations-code"] };
+if (!stating || !existsSync(join(course, "slides"))) {
+  console.error(`No course in ${course}, or no facts.json naming the slides that state each number.`);
   process.exit(2);
 }
 const read = (...p) => readFileSync(join(repo, ...p), "utf8");

@@ -26,7 +26,7 @@ Regards is a local-first, open-source email client for **Windows, macOS and Linu
 - **Regards 1.0 is fully local:** no Regards servers and no telemetry. Sending while the computer is off arrives in 1.1 ([ADR-0019](docs/adr/0019-send-while-off-in-1-1.md)).
 
 All architecture decisions are in [`docs/adr/`](docs/adr/README.md). Research is in [`docs/research/`](docs/research/README.md).
-A course in slides explains how Regards is built, for readers starting from zero: [`docs/course/`](docs/course/README.md). A second one, for contributors, walks through the code itself: [`docs/course/inside/`](docs/course/inside/README.md).
+A course in slides for contributors walks through the code itself, part by part: [`docs/course/`](docs/course/README.md).
 
 ## Build from source
 
