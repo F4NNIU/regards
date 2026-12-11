@@ -45,7 +45,7 @@ const IMAGE_GRACE_MS: i64 = 60_000;
 /// Images a message's text may carry.
 const IMAGE_TYPES: &[&str] = &["image/png", "image/jpeg", "image/gif", "image/webp"];
 
-pub(crate) async fn create(state: &State, params: DraftCreateParams) -> Result<Value, RpcError> {
+pub(crate) async fn create(state: &State, params: DraftCreateParams, by_person: bool) -> Result<Value, RpcError> {
     check_content(&params.to, &params.cc, &params.bcc, &params.body)?;
     let account_id = params.account_id.clone();
     let now = now_ms();
@@ -69,7 +69,7 @@ pub(crate) async fn create(state: &State, params: DraftCreateParams) -> Result<V
         .await
         .map_err(conflict)?
         .value;
-    view(state, id).await
+    view(state, id, by_person).await
 }
 
 /// Who a reply or forward goes out from, and what the composer is offered.
@@ -227,7 +227,7 @@ pub(crate) async fn reply_with(
         html,
         offer_identity_id: offer.as_ref().map(|who| who.id),
     };
-    store_new(state, account_id, content).await
+    store_new(state, account_id, content, by_person).await
 }
 
 /// An email asking a mailing list to drop the person: to the address its
@@ -352,14 +352,14 @@ pub(crate) async fn forward(state: &State, params: DraftForwardParams, by_person
         .await
         .map_err(conflict)?
         .value;
-    view(state, id).await
+    view(state, id, by_person).await
 }
 
 /// "Send again": a new draft saying what a stored message said, to the same
 /// people, from the address it went from (the default one when that is not
 /// the account's any more), with its files, in its conversation. Nothing is
 /// added: its signature is already in it.
-pub(crate) async fn again(state: &State, params: MessageRef) -> Result<Value, RpcError> {
+pub(crate) async fn again(state: &State, params: MessageRef, by_person: bool) -> Result<Value, RpcError> {
     let (message, source) = crate::mail::load(state, params.id).await?;
     let mailbox_id = message.mailbox_id;
     let original = headers::parse(&source);
@@ -403,10 +403,10 @@ pub(crate) async fn again(state: &State, params: MessageRef) -> Result<Value, Rp
         .await
         .map_err(conflict)?
         .value;
-    view(state, id).await
+    view(state, id, by_person).await
 }
 
-async fn store_new(state: &State, account_id: String, content: Content) -> Result<Value, RpcError> {
+async fn store_new(state: &State, account_id: String, content: Content, by_person: bool) -> Result<Value, RpcError> {
     let now = now_ms();
     let id = state
         .store
@@ -414,11 +414,11 @@ async fn store_new(state: &State, account_id: String, content: Content) -> Resul
         .await
         .map_err(conflict)?
         .value;
-    view(state, id).await
+    view(state, id, by_person).await
 }
 
-pub(crate) async fn get(state: &State, params: DraftRef) -> Result<Value, RpcError> {
-    view(state, params.id).await
+pub(crate) async fn get(state: &State, params: DraftRef, by_person: bool) -> Result<Value, RpcError> {
+    view(state, params.id, by_person).await
 }
 
 /// `draft.check`: what to ask about before it goes (plan §5.9).
@@ -457,6 +457,7 @@ pub(crate) async fn list(
     state: &State,
     params: DraftListParams,
     scope: Option<Vec<String>>,
+    by_person: bool,
 ) -> Result<Value, RpcError> {
     let account_id = params.account_id;
     let drafts = state
@@ -476,7 +477,7 @@ pub(crate) async fn list(
                 };
                 let identity = identity_of(conn, account, draft.identity_id)?;
                 let files = drafts::attachments(conn, draft.id)?;
-                let offer = offered(conn, &draft)?;
+                let offer = if by_person { offered(conn, &draft)? } else { None };
                 drafts.push(draft_view(draft, &identity, files, offer));
             }
             Ok(drafts)
@@ -487,7 +488,7 @@ pub(crate) async fn list(
 }
 
 /// Autosave: the whole of what the draft says.
-pub(crate) async fn update(state: &State, params: DraftUpdateParams) -> Result<Value, RpcError> {
+pub(crate) async fn update(state: &State, params: DraftUpdateParams, by_person: bool) -> Result<Value, RpcError> {
     check_content(&params.to, &params.cc, &params.bcc, &params.body)?;
     if params.html.as_ref().is_some_and(|html| html.len() > MAX_BODY) {
         return Err(RpcError::new(codes::TOO_LARGE, "the message text is too long"));
@@ -521,7 +522,7 @@ pub(crate) async fn update(state: &State, params: DraftUpdateParams) -> Result<V
         })
         .await
         .map_err(conflict)?;
-    view(state, id).await
+    view(state, id, by_person).await
 }
 
 /// `draft.delete`. What it said and its files are kept for a while, so the
@@ -697,7 +698,7 @@ pub(crate) async fn attach_file(state: &State, params: DraftAttachFileParams) ->
             .await
             .map_err(conflict)?;
     }
-    view(state, draft_id).await
+    view(state, draft_id, true).await
 }
 
 /// An image for the text: of a kind mail shows, and not too big.
@@ -771,7 +772,7 @@ pub(crate) async fn attach_image(state: &State, params: DraftAttachImageParams) 
         .write(move |tx| drafts::attach_inline(tx, draft_id, (&hash, &name, &mime, size), &cid))
         .await
         .map_err(conflict)?;
-    let draft = view(state, draft_id).await?;
+    let draft = view(state, draft_id, true).await?;
     Ok(json!({ "content_id": content_id, "draft": draft }))
 }
 
@@ -821,7 +822,7 @@ pub(crate) async fn detach(state: &State, params: DraftDetachParams) -> Result<V
     if !removed {
         return Err(RpcError::new(codes::NOT_FOUND, "no such attachment"));
     }
-    view(state, draft_id).await
+    view(state, draft_id, true).await
 }
 
 /// Send later: further ahead than this is surely a mistake (seconds read as
@@ -1311,7 +1312,7 @@ pub(crate) async fn dismiss(state: &State, params: OutboxRef) -> Result<Value, R
     Ok(json!({ "dismissed": true, "undo": undo }))
 }
 
-pub(crate) async fn view(state: &State, id: i64) -> Result<Value, RpcError> {
+pub(crate) async fn view(state: &State, id: i64, by_person: bool) -> Result<Value, RpcError> {
     let found = state
         .store
         .read(move |conn| {
@@ -1323,7 +1324,7 @@ pub(crate) async fn view(state: &State, id: i64) -> Result<Value, RpcError> {
             };
             let identity = identity_of(conn, &account, draft.identity_id)?;
             let files = drafts::attachments(conn, id)?;
-            let offer = offered(conn, &draft)?;
+            let offer = if by_person { offered(conn, &draft)? } else { None };
             Ok(Some(draft_view(draft, &identity, files, offer)))
         })
         .await
@@ -1333,7 +1334,9 @@ pub(crate) async fn view(state: &State, id: i64) -> Result<Value, RpcError> {
 }
 
 /// The identity of another account the composer is offered, if the draft
-/// still carries one.
+/// still carries one. Computed only for the person's app (`by_person`): an
+/// agent gets neither the switch nor the offer (ADR-0012), by never seeing
+/// one rather than by having it taken out after the fact.
 fn offered(conn: &rusqlite::Connection, draft: &Draft) -> Result<Option<DraftOffer>, StoreError> {
     let Some(id) = draft.offer_identity_id else {
         return Ok(None);
@@ -1422,7 +1425,7 @@ fn stored(identity: &Identity) -> Option<i64> {
 /// Send a draft from another identity: of its account, or of another
 /// account, where the draft then moves (with its copy on the server). A
 /// plain-text draft's signature is swapped; a formatted one keeps its text.
-pub(crate) async fn set_from(state: &State, params: DraftSetFromParams) -> Result<Value, RpcError> {
+pub(crate) async fn set_from(state: &State, params: DraftSetFromParams, by_person: bool) -> Result<Value, RpcError> {
     let (id, identity_id, now) = (params.id, params.identity_id, now_ms());
     state
         .store
@@ -1438,15 +1441,45 @@ pub(crate) async fn set_from(state: &State, params: DraftSetFromParams) -> Resul
             } else {
                 compose::swap_signature(&draft.body, &old.signature, &new.signature)
             };
+            // The address it now goes from is out of the recipients: a reply
+            // all may keep it there (the offer keeps the address it was
+            // written to), and nobody writes to themselves.
+            let (to, cc) = without_address(&draft.to, &draft.cc, &new.email);
             if new.account_id == account.id {
-                drafts::set_identity(tx, id, new.id, &body, now)
+                drafts::set_identity(tx, id, new.id, &body, now)?;
             } else {
-                drafts::move_to(tx, id, &new.account_id, new.id, &body, now)
+                drafts::move_to(tx, id, &new.account_id, new.id, &body, now)?;
             }
+            if to.len() != draft.to.len() || cc.len() != draft.cc.len() {
+                let edit = Edit {
+                    to: &to,
+                    cc: &cc,
+                    bcc: &draft.bcc,
+                    subject: &draft.subject,
+                    body: &body,
+                    html: draft.html.as_deref(),
+                };
+                drafts::update(tx, id, &edit, now)?;
+            }
+            Ok(())
         })
         .await
         .map_err(conflict)?;
-    view(state, id).await
+    view(state, id, by_person).await
+}
+
+/// `to` and `cc` without `address` (compared without its case).
+fn without_address(to: &[Person], cc: &[Person], address: &str) -> (Vec<Person>, Vec<Person>) {
+    let is_it = |person: &Person| {
+        person
+            .address
+            .as_deref()
+            .is_some_and(|found| found.eq_ignore_ascii_case(address))
+    };
+    (
+        to.iter().filter(|p| !is_it(p)).cloned().collect(),
+        cc.iter().filter(|p| !is_it(p)).cloned().collect(),
+    )
 }
 
 /// The account an identity is of, if there is such an identity.
@@ -1716,5 +1749,31 @@ mod tests {
         let found = pick(&store, &inbox, &["me@qq.test"], Some("ada@example.test"), true).await;
         assert_eq!(found.account_id, forwarded);
         assert_eq!(found.identity.email, "me@qq.test");
+    }
+
+    #[test]
+    fn switching_from_takes_its_own_address_out_of_the_recipients() {
+        let who = |address: &str| Person {
+            name: None,
+            address: Some(address.to_owned()),
+        };
+        let to = vec![
+            who("boss@example.test"),
+            who("ME@QQ.test"),
+            who("colleague@example.test"),
+        ];
+        let cc = vec![who("me@qq.TEST"), who("list@example.test")];
+        let (to, cc) = without_address(&to, &cc, "me@qq.test");
+        assert_eq!(
+            to.into_iter().filter_map(|p| p.address).collect::<Vec<_>>(),
+            vec!["boss@example.test", "colleague@example.test"],
+            "the address it goes from is out, its case notwithstanding"
+        );
+        assert_eq!(
+            cc.into_iter().filter_map(|p| p.address).collect::<Vec<_>>(),
+            vec!["list@example.test"],
+            "the same for Cc, whatever its case"
+        );
+        // Bcc is not part of the switch at all, so it stays as it was.
     }
 }

@@ -31,20 +31,6 @@ const MAX_AGENT_CHANGES: usize = 50;
 /// A client must say `hello` within this time or the connection is closed.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Every `offer` taken out, through the whole result: which of the person's
-/// accounts an address belongs to must not leak to an agent limited to a
-/// single account (ADR-0012). The app gets the offer and shows the switch.
-fn strip_offers(value: &mut Value) {
-    match value {
-        Value::Array(items) => items.iter_mut().for_each(strip_offers),
-        Value::Object(object) => {
-            object.remove("offer");
-            object.values_mut().for_each(strip_offers);
-        }
-        _ => {}
-    }
-}
-
 struct Session {
     state: Arc<State>,
     principal: Option<Principal>,
@@ -472,7 +458,7 @@ impl Session {
             methods::DRAFT_CREATE => {
                 let params: DraftCreateParams = params(request)?;
                 self.allow_account(Access::Triage, &params.account_id).await?;
-                let result = compose::create(&self.state, params).await?;
+                let result = compose::create(&self.state, params, self.is_ui()).await?;
                 let of = context::Of::draft_in(&result);
                 Ok(self.with_context(result, of).await)
             }
@@ -493,14 +479,14 @@ impl Session {
             methods::DRAFT_AGAIN => {
                 let params: MessageRef = params(request)?;
                 self.allow_message(Access::Triage, params.id).await?;
-                let result = compose::again(&self.state, params).await?;
+                let result = compose::again(&self.state, params, self.is_ui()).await?;
                 let of = context::Of::draft_in(&result);
                 Ok(self.with_context(result, of).await)
             }
             methods::DRAFT_GET => {
                 let params: DraftRef = params(request)?;
                 self.allow_draft(Access::Triage, params.id).await?;
-                let result = compose::get(&self.state, params).await?;
+                let result = compose::get(&self.state, params, self.is_ui()).await?;
                 let of = context::Of::draft_in(&result);
                 Ok(self.with_context(result, of).await)
             }
@@ -512,20 +498,12 @@ impl Session {
             methods::DRAFT_LIST => {
                 let params: DraftListParams = params(request)?;
                 let scope = self.scope(Access::Triage, params.account_id.as_deref()).await?;
-                let result = compose::list(&self.state, params, scope).await?;
-                if self.is_ui() {
-                    Ok(result)
-                } else {
-                    // An agent is never offered the switch (ADR-0012).
-                    let mut result = result;
-                    strip_offers(&mut result);
-                    Ok(result)
-                }
+                compose::list(&self.state, params, scope, self.is_ui()).await
             }
             methods::DRAFT_UPDATE => {
                 let params: DraftUpdateParams = params(request)?;
                 self.allow_draft(Access::Triage, params.id).await?;
-                let result = compose::update(&self.state, params).await?;
+                let result = compose::update(&self.state, params, self.is_ui()).await?;
                 let of = context::Of::draft_in(&result);
                 Ok(self.with_context(result, of).await)
             }
@@ -725,7 +703,7 @@ impl Session {
                 if let Some(account) = compose::identity_account(&self.state, params.identity_id).await? {
                     self.allow_account(Access::Triage, &account).await?;
                 }
-                compose::set_from(&self.state, params).await
+                compose::set_from(&self.state, params, self.is_ui()).await
             }
             methods::DRAFT_SEND => {
                 let params: DraftSendParams = params(request)?;
@@ -1000,11 +978,6 @@ impl Session {
         if self.is_ui() {
             return result;
         }
-        // An agent is never offered the switch: which of the person's
-        // accounts an address belongs to must not leak to one limited to a
-        // single account (ADR-0012).
-        let mut result = result;
-        strip_offers(&mut result);
         context::attach(&self.state, result, of).await
     }
 

@@ -224,7 +224,7 @@ pub(crate) async fn adopt(state: &State, params: MessageRef) -> Result<Value, Rp
             other => crate::session::internal(other),
         })?
         .value;
-    compose::view(state, id).await
+    compose::view(state, id, true).await
 }
 
 fn attach(tx: &rusqlite::Transaction<'_>, draft: i64, files: &[KeptFile]) -> Result<(), StoreError> {

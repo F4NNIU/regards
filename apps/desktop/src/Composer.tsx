@@ -268,13 +268,15 @@ export function Composer({
     await changeFrom(draft.offer.identity_id);
   };
 
-  /** Declare the pair: the next mail written there is answered from it without asking. */
+  /** Declare the pair, and take the switch it names: "Always" says it all,
+   *  this draft too goes out from that address. */
   const rememberOffer = async () => {
     if (!draft?.offer) return;
     const email = draft.offer.from.address ?? "";
     try {
       await addRoute(draft.account_id, draft.offer.identity_id);
       setStatus(t("Mail written to {email} is now answered from it without asking.", { email }));
+      await changeFrom(draft.offer.identity_id);
     } catch (failure) {
       setError(String(failure));
     }

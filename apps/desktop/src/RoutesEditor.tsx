@@ -3,6 +3,7 @@ import { type Identity, listIdentities } from "./identities";
 import { type Route, addRoute, listRoutes, removeRoute } from "./compose";
 import { listAccounts } from "./accounts";
 import { Icon } from "./icons";
+import { Select } from "./SettingsControls";
 import { t } from "./i18n";
 
 /**
@@ -74,21 +75,13 @@ export function RoutesEditor({ accountId }: { accountId: string }) {
       {adding ? (
         others && others.length > 0 ? (
           <div className="form-row">
-            <select
-              className="input"
-              aria-label={t("Which address to answer from")}
-              onChange={(event) => void declare(Number(event.target.value))}
-              defaultValue=""
-            >
-              <option value="" disabled>
-                {t("Choose an address of another account")}
-              </option>
-              {others.map((identity) => (
-                <option key={identity.id} value={identity.id}>
-                  {identity.email}
-                </option>
-              ))}
-            </select>
+            <Select<number>
+              value={0}
+              options={others.map((identity) => ({ id: identity.id, label: identity.email }))}
+              onChange={(id) => void declare(id)}
+              label={t("Which address to answer from")}
+              className="btn small"
+            />
             <button type="button" className="btn small" onClick={() => setAdding(false)}>
               {t("Cancel")}
             </button>

@@ -1719,18 +1719,18 @@ export const FR: Record<string, Entry> = {
   "Write from {email}": "Écrire depuis {email}",
   "Always": "Toujours",
   "This mail was written to {email}. Writing from it moves the draft to that account.":
-    "Ce courrier était écrit à {email}. Écrire depuis cette adresse déplace le brouillon vers ce compte.",
+    "Ce courrier a été envoyé à {email}. Écrire depuis cette adresse déplace le brouillon dans ce compte.",
   "Mail written to {email} arrives here: answer it from there without asking next time.":
-    "Le courrier écrit à {email} arrive ici : y répondre sans poser la question la prochaine fois.",
+    "Le courrier envoyé à {email} arrive ici : la prochaine fois, répondre depuis cette adresse sans demander.",
   "Mail written to {email} is now answered from it without asking.":
-    "Le courrier écrit à {email} est désormais répondu depuis cette adresse sans poser la question.",
+    "Désormais, la réponse au courrier envoyé à {email} part de cette adresse, sans demander.",
   "Mail written to these addresses arrives here (a forwarder, say) and is answered from them without asking.":
-    "Le courrier écrit à ces adresses arrive ici (transféré, disons) et y est répondu depuis ces adresses sans poser la question.",
+    "Le courrier envoyé à ces adresses arrive ici (par un transfert, par exemple) ; la réponse part de ces adresses, sans demander.",
   "None yet.": "Aucune pour l’instant.",
   "Which address to answer from": "Adresse de réponse",
   "Choose an address of another account": "Choisir une adresse d’un autre compte",
   "Another account, whose addresses arrive here, would have one.": "Il faudrait un autre compte dont les adresses arrivent ici.",
   "Declare mail that arrives here": "Déclarer le courrier qui arrive ici",
-  "Stop answering mail written to {email} from it": "Ne plus répondre à {email} depuis cette adresse",
+  "Stop answering mail written to {email} from it": "Ne plus répondre depuis {email}",
   "Mail that arrives here": "Courrier qui arrive ici",
 };
