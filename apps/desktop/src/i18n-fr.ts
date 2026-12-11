@@ -1101,7 +1101,7 @@ export const FR: Record<string, Entry> = {
   "{notes} about {people} go, in every account. This can't be undone.": "{notes} sur {people} disparaissent, dans tous les comptes. C’est irréversible.",
   "{person}, not an address. Backspace removes it, Enter edits it.": "{person}, pas une adresse. Retour arrière la retire, Entrée la modifie.",
   "{person}. Backspace removes it, Enter edits it.": "{person}. Retour arrière la retire, Entrée la modifie.",
-  "{person} moved to {field}.": "{person} déplacé dans le champ {field}.",
+  "{person} moved to {field}.": "{person} : déplacement vers {field}.",
   "{port} with {security}": "{port} avec {security}",
   "{problem}. Copy the request instead, and paste it in {app}.": "{problem}. Copiez plutôt la demande, et collez-la dans {app}.",
   "{provider} · you sign in in your browser": "{provider} · vous vous connectez dans votre navigateur",

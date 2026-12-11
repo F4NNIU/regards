@@ -258,6 +258,12 @@ export function AddressInput({
     }
     function moved(held: PointerEvent) {
       if (held.pointerId !== pointerId || started) return;
+      // The button was let go outside the window, so no pointerup came: what
+      // moves now is the pointer alone, and a drag must not start on it.
+      if (!(held.buttons & 1)) {
+        stop();
+        return;
+      }
       if (Math.hypot(held.clientX - start.x, held.clientY - start.y) <= 5) return;
       started = true;
       stop();

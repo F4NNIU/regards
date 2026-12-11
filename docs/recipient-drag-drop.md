@@ -152,6 +152,13 @@ Preventing the default of `pointerdown` takes the click with it, and the × and
 the double click with that. The browser is kept out by CSS instead:
 `user-select`, `-webkit-user-drag` and `touch-action` on the chip.
 
+### 5.7 The button can be gone before the drag starts
+
+Press a chip, leave the window, release out there: no `pointerup` ever arrives,
+so the wait stays. A `pointermove` past 5px would then start a drag no button is
+behind, and nothing would end it. `moved()` reads `buttons & 1` and stops on a
+pointer that only hovers, before it measures the distance.
+
 ## 6. Modules
 
 ```
@@ -172,9 +179,9 @@ recipientMoves.ts     moveRecipient(): the fields' text, written anew
 | `recipientMoves.ts` | `RecipientField`, `RecipientFields`, `RecipientDrag`, `recipientKey()`, `moveRecipient()`, `RECIPIENT_ORDER`. |
 | `recipientDrag.ts` | `fieldAt()` (the element stack), `dropIndexAt()` (by line), `sameDrop()`, `recipientDragSession()`. |
 | `useRecipientDrag.ts` | `active` (the drag and its place), `begin()`: copies the chip into a ghost, opens one session, hands the place to `onDrop`; `dispose()` on unmount. |
-| `AddressInput.tsx` | `pickUp()`: left button, not the ×, 5px before `onDragBegin`. `chipKeys()`: `Mod`+arrows. `.dragging` / `.drop-target` / the landing line, from `activeDrag`. |
+| `AddressInput.tsx` | `pickUp()`: left button, not the ×, 5px before `onDragBegin`; `moved()`: nothing starts on a pointer with no button behind it. `chipKeys()`: `Mod`+arrows. `.dragging` / `.drop-target` / the landing line, from `activeDrag`. |
 | `Composer.tsx` | `useRecipientDrag()`; `move()` writes the three fields in one `setFields`, and nothing when `moveRecipient()` gives `null`; picking up and the keyboard both show Cc and Bcc; the focus goes back to the person after a keyboard move; the move is announced. |
-| `styles.css` | the chip's `cursor: grab`, `touch-action`, `user-select`, `-webkit-user-drag`; `.dragging`, `.ghost`, `.drop-target` and the landing line — colours and outlines only, never the height of `.address-line`, or the chips shift under the pointer. |
+| `styles.css` | the chip's `cursor: grab`, `touch-action`, `user-select`, `-webkit-user-drag`; `.dragging`, `.ghost`, `.drop-target` and the landing line — a tint and the line only, never the height of `.address-line`, or the chips shift under the pointer. |
 | `i18n-fr.ts`, `i18n-zh.ts` | `"{person} moved to {field}."`; the two tables must hold the same keys (a test checks). |
 | `src-tauri/src/drops.rs` | `has_files()`. |
 
@@ -227,7 +234,7 @@ new text → one `setFields` → the existing 800ms autosave.
 |---|---|
 | `recipientMoves.test.ts` | the four directions, within a field both ways (the `index - 1` case), put back → `null`, the same address already there, uncommitted text, an invalid chip, an identity that is not there → `null`, an index out of range. |
 | `recipientDrag.test.ts` | `dropIndexAt` (one line, two lines, the gap between them, before the first, past the last, an empty field), `sameDrop`, `fieldAt` (ghost skipped, the label counts, outside any field); the session: **a rAF that never calls back, and the ghost's transform already written by `move()`** (the 5.2 regression), the place found on release between two frames, `pointercancel` dropping nothing, Escape cancelling and `defaultPrevented`, `dispose` twice, events after `dispose`. |
-| `AddressInput.screen.test.tsx` | 3px does not start, 8px does, a press on the × does not, a right button does not, `movable={false}` does not, `Mod`+arrows call `onMove` and stop at the ends, plain arrows still move the focus, a double click still edits, and what a drag looks like. |
+| `AddressInput.screen.test.tsx` | 3px does not start, 8px does, a press on the × does not, a right button does not, a pointer with no button behind it does not, `movable={false}` does not, `Mod`+arrows call `onMove` and stop at the ends, plain arrows still move the focus, a double click still edits, and what a drag looks like. |
 | `useRecipientDrag.test.tsx` | `begin` puts a ghost in the body with a `transform`, the copy has no ×, `movable={false}` starts nothing; the ghost and the body's class go on release and on unmount. |
 | `drops.rs` tests | `only_a_drag_with_paths_carries_files`. |
 
@@ -249,7 +256,8 @@ built app.**
 - [ ] dragging a chip raises no "Drop to attach", and a file dropped on the text
       is still an attachment or an inline image
 - [ ] nothing is picked up while sending; Escape cancels without closing the
-      window; letting go outside the window leaves nothing behind
+      window; letting go outside the window leaves nothing behind, and moving
+      the pointer back in afterwards picks nothing up
 - [ ] holding a chip does not move the window
 
 Automated: `npm test`, `npm run typecheck`, `npm run build`, and

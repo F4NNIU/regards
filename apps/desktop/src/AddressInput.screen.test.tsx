@@ -38,7 +38,7 @@ const chipOf = (name: string) => screen.getByText(name).closest(".address-chip")
 const hold = (target: Element, at = { x: 10, y: 10 }) =>
   fireEvent.pointerDown(target, { clientX: at.x, clientY: at.y, pointerId: 1, isPrimary: true, button: 0 });
 const moveTo = (x: number, y: number) => {
-  window.dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y, pointerId: 1 }));
+  window.dispatchEvent(new PointerEvent("pointermove", { clientX: x, clientY: y, pointerId: 1, buttons: 1 }));
 };
 const letGo = () => {
   window.dispatchEvent(new PointerEvent("pointerup", { clientX: 0, clientY: 0, pointerId: 1 }));
@@ -74,6 +74,19 @@ describe("picking a chip up", () => {
     render(<Two onDragBegin={onDragBegin} />);
     fireEvent.pointerDown(screen.getByText("Ada"), { clientX: 10, clientY: 10, pointerId: 1, isPrimary: true, button: 2 });
     moveTo(40, 40);
+    expect(onDragBegin).not.toHaveBeenCalled();
+    letGo();
+  });
+
+  it("does not start on a button that was let go outside the window", () => {
+    const onDragBegin = vi.fn();
+    render(<Two onDragBegin={onDragBegin} />);
+    hold(screen.getByText("Ada"));
+    // Released out there, no pointerup came: what moves now is the pointer.
+    window.dispatchEvent(new PointerEvent("pointermove", { clientX: 40, clientY: 40, pointerId: 1, buttons: 0 }));
+    expect(onDragBegin).not.toHaveBeenCalled();
+    // And the wait is over: holding again is what starts the next drag.
+    moveTo(80, 80);
     expect(onDragBegin).not.toHaveBeenCalled();
     letGo();
   });

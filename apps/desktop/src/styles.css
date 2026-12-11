@@ -4362,7 +4362,6 @@ button.list-title:hover {
 .address-input.drop-target {
   border-radius: 6px;
   background: var(--hover);
-  box-shadow: 0 0 0 1px var(--accent);
 }
 
 /* A chip is in the air: nothing on the page is text to select, or a thing to drop on. */
