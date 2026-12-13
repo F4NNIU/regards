@@ -40,6 +40,14 @@ if (params.get("gmail") === "1" && accounts[0]) {
   label("Your October statement is ready", "Receipts");
 }
 const drafts: Draft[] = [];
+/** The automatic copies a draft got and refused, as the store keeps them. */
+type MockAutoCopy = { kind: "cc" | "bcc"; address: string };
+type MockAutoCopyState = { added?: MockAutoCopy; declined: MockAutoCopy[] };
+const draftAutoCopy = new Map<number, MockAutoCopyState>();
+const sameCopy = (a: MockAutoCopy, b: MockAutoCopy) =>
+  a.kind === b.kind && a.address.toLowerCase() === b.address.toLowerCase();
+const copyStillThere = (mark: MockAutoCopy, draft: Draft) =>
+  draft[mark.kind].some((p) => p.address?.toLowerCase() === mark.address.toLowerCase());
 /** Images in drafts' text, by Content-ID. */
 const draftImages = new Map<string, { mime: string; data: string }>();
 const outbox: OutboxEntry[] = [];
@@ -784,9 +792,14 @@ function newDraftFor(accountId: string, fields: Partial<Draft>): Draft {
     ...fields,
   };
   // The account's automatic copy, unless that address is already a recipient.
-  const copy = (owner.account as { auto_copy?: { kind: "cc" | "bcc"; address: string } }).auto_copy;
-  const present = [...draft.to, ...draft.cc, ...draft.bcc].some((p) => p.address?.toLowerCase() === copy?.address.toLowerCase());
-  if (copy && !present) draft[copy.kind] = [...draft[copy.kind], { name: null, address: copy.address }];
+  const copy = (owner.account as { auto_copy?: MockAutoCopy }).auto_copy;
+  const state: MockAutoCopyState = { declined: [] };
+  const present = copy ? [...draft.to, ...draft.cc, ...draft.bcc].some((p) => p.address?.toLowerCase() === copy.address.toLowerCase()) : false;
+  if (copy && !present) {
+    draft[copy.kind] = [...draft[copy.kind], { name: null, address: copy.address }];
+    state.added = copy;
+  }
+  draftAutoCopy.set(draft.id, state);
   drafts.unshift(draft);
   changed();
   return draft;
@@ -1750,12 +1763,21 @@ function handle(cmd: string, args: Args): unknown {
       const update = args.draft as Partial<Draft> & { id: number };
       const draft = draftById(update.id);
       Object.assign(draft, update, { updated_at: Date.now() });
+      const state = draftAutoCopy.get(draft.id) ?? { declined: [] };
+      // Taken out by hand, or moved to the other field: remember which copy,
+      // so no later account change adds it back in silence.
+      if (state.added && !copyStillThere(state.added, draft)) {
+        if (!state.declined.some((copy) => sameCopy(copy, state.added!))) state.declined.push(state.added);
+        state.added = undefined;
+      }
+      draftAutoCopy.set(draft.id, state);
       changed();
       return draft;
     }
     case "draft_delete": {
       const index = drafts.findIndex((d) => d.id === args.id);
       if (index !== -1) drafts.splice(index, 1);
+      draftAutoCopy.delete(args.id as number);
       changed();
       // As the daemon answers (#212); the preview keeps no way back.
       return { deleted: index !== -1, undo: null };
@@ -1912,6 +1934,16 @@ function handle(cmd: string, args: Args): unknown {
       // Another account's address moves the draft there, as the daemon does.
       const next = identities.find((i) => i.id === args.identityId);
       if (!next) throw new Error("There is no such address.");
+      // The automatic copy follows the account: only the one this draft got
+      // from the old setting goes. A real Cc with the same address stays.
+      const copyOf = (accountId: string) =>
+        (accounts.find((a) => a.account.id === accountId)?.account as { auto_copy?: MockAutoCopy } | undefined)?.auto_copy;
+      const state = draftAutoCopy.get(draft.id) ?? { declined: [] };
+      if (state.added) {
+        const had = state.added;
+        draft[had.kind] = draft[had.kind].filter((p) => p.address?.toLowerCase() !== had.address.toLowerCase());
+        state.added = undefined;
+      }
       draft.account_id = next.account_id;
       const block = (signature: string) => (signature ? `\n\n${signature}` : "");
       const body =
@@ -1919,6 +1951,17 @@ function handle(cmd: string, args: Args): unknown {
           ? draft.body.replace(block(old.signature), block(next.signature))
           : `${draft.body}${block(next.signature)}`;
       Object.assign(draft, { identity_id: next.id, from: { name: next.name, address: next.email }, body, updated_at: Date.now() });
+      // Declining one account's copy does not decide for another's: the new
+      // account's copy goes in unless it is one the person refused by hand.
+      const has = copyOf(next.account_id);
+      if (has && !state.declined.some((copy) => sameCopy(copy, has))) {
+        const present = [...draft.to, ...draft.cc, ...draft.bcc].some((p) => p.address?.toLowerCase() === has.address.toLowerCase());
+        if (!present) {
+          draft[has.kind] = [...draft[has.kind], { name: null, address: has.address }];
+          state.added = has;
+        }
+      }
+      draftAutoCopy.set(draft.id, state);
       changed();
       return draft;
     }

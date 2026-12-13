@@ -107,6 +107,7 @@ mod tests {
     use super::*;
     use crate::Store;
     use crate::accounts::{self, AuthKind, NewAccount, Security, Server};
+    use crate::drafts::AutoCopyState;
     use regards_core::paths::DataDirs;
 
     #[tokio::test]
@@ -196,6 +197,7 @@ mod tests {
             updated_at: 0,
             sending: false,
             identity_id: None,
+            auto_copy: AutoCopyState::default(),
         }
     }
 
