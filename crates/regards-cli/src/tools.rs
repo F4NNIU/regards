@@ -827,9 +827,19 @@ pub(crate) async fn run(client: &mut Client, tool: &Tool, args: &Map<String, Val
     }
 }
 
-/// Accounts as agents need them: not their server settings.
+/// What an empty `accounts` means. The same words whether the person has
+/// accounts or not: one closed to agents stays invisible (ADR-0012 §2).
+pub(crate) const NO_ACCOUNTS_HINT: &str = "No account is open to agents. Every account in Regards is closed to agents \
+     until its owner opens it, in the Regards app under Settings › Agents, at Read, Triage or Send. Ask the \
+     person to open the account you need there, at the level the task needs, then run `accounts` again.";
+
+/// Accounts as agents need them: not their server settings. An empty list
+/// carries a hint, so that "closed to agents" does not read as "none".
 fn brief_accounts(result: Value) -> Value {
     let Value::Array(accounts) = result else { return result };
+    if accounts.is_empty() {
+        return json!({ "accounts": [], "hint": NO_ACCOUNTS_HINT });
+    }
     let brief: Vec<Value> = accounts
         .into_iter()
         .map(|account| {
@@ -1015,6 +1025,23 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn accounts_are_brief_and_an_empty_list_says_why() {
+        let empty = brief_accounts(json!([]));
+        assert_eq!(empty["accounts"], json!([]));
+        assert_eq!(empty["hint"], json!(NO_ACCOUNTS_HINT));
+        let one = brief_accounts(json!([{
+            "id": "a1", "email": "ada@example.test", "display_name": "Ada",
+            "agent_access": "read", "imap": { "host": "imap.example.test" },
+        }]));
+        assert_eq!(
+            one,
+            json!({ "accounts": [{
+                "id": "a1", "email": "ada@example.test", "display_name": "Ada", "agent_access": "read",
+            }] })
+        );
     }
 
     #[test]

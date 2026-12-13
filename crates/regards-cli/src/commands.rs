@@ -183,6 +183,9 @@ fn human(tool: &Tool, result: &Value) -> String {
                 None => address,
             }
         }),
+        "accounts" if result["accounts"].as_array().is_some_and(Vec::is_empty) => {
+            text(&result["hint"]).replace("`accounts`", "`regards accounts`")
+        }
         "accounts" => list(&result["accounts"], |account| {
             format!(
                 "{}  {}  (agents: {})",
@@ -370,5 +373,18 @@ mod tests {
             ),
             "Archived 2 messages (undoable in Regards)."
         );
+    }
+
+    #[test]
+    fn no_accounts_says_where_they_are_opened() {
+        let accounts = tools::find("accounts").unwrap();
+        let empty = human(accounts, &json!({ "accounts": [], "hint": tools::NO_ACCOUNTS_HINT }));
+        assert!(empty.contains("Settings › Agents"), "{empty}");
+        assert!(empty.contains("run `regards accounts` again"), "{empty}");
+        let one = human(
+            accounts,
+            &json!({ "accounts": [{ "id": "a1", "email": "ada@example.test", "agent_access": "triage" }] }),
+        );
+        assert_eq!(one, "a1  ada@example.test  (agents: triage)");
     }
 }
