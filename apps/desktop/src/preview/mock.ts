@@ -12,7 +12,7 @@ import type { Note } from "../notes";
 import type { Signature } from "../signatures";
 import type { Template } from "../templates";
 import type { Invitation, InvitationAnswer } from "../invitations";
-import type { AgentAccess, AgentActivity, Hold } from "../agents";
+import type { AccessRequest, AgentAccess, AgentActivity, Hold } from "../agents";
 import { type Explanation, type Policy, type Screening, SECTIONS, type Section } from "../smart";
 import { type FixtureAccount, type FixtureMessage, ME, PERSONAL, WORK, addedAccount, fixtureMessages } from "./fixtures";
 import { forwardSubject, replySubject } from "./subject";
@@ -364,6 +364,33 @@ function searchSamples(query: string, accountId: string | null, server = false) 
 }
 
 /** Sample agent sessions: the command line two hours ago, an assistant just now (one request refused), and a script during it. */
+/**
+ * `?access=1`: Claude Code asks for Triage on the first account, with its
+ * reason; answered here as the daemon would, opening never lowering one.
+ */
+const accessAnswers = new Map<number, "granted" | "declined">();
+function sampleAccessRequests(): AccessRequest[] {
+  const owner = accounts[0];
+  if (!owner || !params.get("access")) return [];
+  const started = Date.now() - 4 * 60_000;
+  return [
+    {
+      id: 1,
+      created_at: started,
+      expires_at: started + 24 * 3_600_000,
+      client: "mcp",
+      app: "Claude Code",
+      level: "triage",
+      address: owner.account.email,
+      account_id: owner.account.id,
+      reason: "Write five drafts for the newsletter, for you to check before anything goes.",
+      status: accessAnswers.has(1) ? (accessAnswers.get(1) as "granted" | "declined") : "pending",
+      decided_at: null,
+      granted: [],
+    },
+  ];
+}
+
 /** What an assistant asked for and waits for the person: a send (its draft is made here) and a bulk archive. */
 const holdDecisions = new Map<number, "approved" | "rejected">();
 let heldDraft: number | null = null;
@@ -1353,6 +1380,25 @@ function handle(cmd: string, args: Args): unknown {
       draft.attachments = [...draft.attachments, { id: nextId++, name: "Garden-rota.pdf", mime: "application/pdf", size: 48_000 }];
       changed();
       return { draft, refused: [] };
+    }
+    case "access_requests":
+      return { requests: sampleAccessRequests().filter((request) => request.status === "pending") };
+    case "access_grant":
+    case "access_decline": {
+      const request = sampleAccessRequests().find((one) => one.id === args.id);
+      if (!request || request.status !== "pending") throw new Error("this request is not waiting any more: it was answered, or expired");
+      const granting = cmd === "access_grant";
+      const ids = granting ? (args.accountIds as string[]) : [];
+      const rank: Record<AgentAccess, number> = { off: 0, read: 1, triage: 2, send: 3 };
+      for (const entry of accounts) {
+        const level = args.level as AgentAccess;
+        if (ids.includes(entry.account.id) && rank[entry.account.agent_access ?? "off"] < rank[level]) {
+          entry.account = { ...entry.account, agent_access: level };
+        }
+      }
+      accessAnswers.set(request.id, granting ? "granted" : "declined");
+      changed();
+      return { ...request, status: granting ? "granted" : "declined", decided_at: Date.now(), granted: ids };
     }
     case "hold_list":
       return { holds: sampleHolds().filter((hold) => !args.pending || hold.status === "pending") };

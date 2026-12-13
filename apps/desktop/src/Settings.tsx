@@ -5,6 +5,7 @@ import { AgentConnect } from "./AgentConnect";
 import { NotesSection, VoiceEditor, VoiceSection } from "./AgentVoice";
 import type { Identity } from "./identities";
 import { AgentsGate } from "./AgentsGate";
+import { AccessRequests, ACCESS_RANK as RANK } from "./AccessRequests";
 import { AgentHolds } from "./AgentHolds";
 import { leafName } from "./views";
 import { AGENT_ACCESS_LEVELS, AGENT_SEND_WINDOW, type AgentAccess, setAgentAccess, setAgentSend } from "./agents";
@@ -300,6 +301,19 @@ function AgentsTab({
       </p>
       {error && <p className="error" role="alert">{error}</p>}
       <AgentsGate />
+      <AccessRequests
+        accounts={accounts.map(({ account }) => ({ id: account.id, email: account.email, agent_access: levelOf(account) }))}
+        confirm={confirm}
+        onGranted={(ids, level) =>
+          setChosen((now) => {
+            const next = { ...now };
+            for (const { account } of accounts) {
+              if (ids.includes(account.id) && RANK[levelOf(account)] < RANK[level]) next[account.id] = level;
+            }
+            return next;
+          })
+        }
+      />
       <AgentHolds accounts={accounts.map(({ account }) => ({ id: account.id, email: account.email }))} focus={focusHold} />
       {accounts.length === 0 ? (
         <p className="muted">{t("Add an account first.")}</p>

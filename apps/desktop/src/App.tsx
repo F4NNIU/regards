@@ -31,6 +31,7 @@ import {
 } from "./accounts";
 import { type Action, type ActionHost, type Target, choose, messageActions, newSendersOf } from "./actions";
 import { AddAccountDialog } from "./AddAccount";
+import { accessAsker, usePendingAccessRequests } from "./AccessRequests";
 import { HoldsDialog, usePendingHolds } from "./AgentHolds";
 import { AskUpdates, useUpdateStatus } from "./UpdateCheck";
 import { Avatar } from "./Avatar";
@@ -299,6 +300,9 @@ export function App() {
   const [chooser, setChooser] = useState<Anchor | null>(null);
   // What agents asked for and is waiting for the person (Settings › Agents).
   const holds = usePendingHolds();
+  // Agents asking for access wait for the person too.
+  const accessRequests = usePendingAccessRequests();
+  const agentsWaiting = holds.length + accessRequests.length;
   // What agents wait for, decided over the mail (the "Agents are waiting" bubble).
   const [holdsOpen, setHoldsOpen] = useState(false);
   // Checking for updates: asked once, and a newer version shown when one is found.
@@ -2277,7 +2281,7 @@ export function App() {
       setOverlay(false);
       setAgentsMenu(anchor);
     },
-    agentsWaiting: holds.length,
+    agentsWaiting,
     onSync: syncNow,
     syncing: busy,
     syncProblem,
@@ -2481,15 +2485,15 @@ export function App() {
             </button>
           )}
           {/* Without the sidebar's Agents button, which carries the count, a pill says so. */}
-          {holds.length > 0 && !appPrefs.agentsButton && composer?.mode !== "full" && (
+          {agentsWaiting > 0 && !appPrefs.agentsButton && composer?.mode !== "full" && (
             <button
               type="button"
               className="aside-bubble agent-waiting"
-              title={holds.map((hold) => hold.description).join("\n")}
+              title={[...accessRequests.map(accessAsker), ...holds.map((hold) => hold.description)].join("\n")}
               onClick={() => setHoldsOpen(true)}
             >
               <Icon name="agent" size={15} />
-              {holds.length === 1 ? t("An agent is waiting for you") : t("Agents are waiting for you: {count}", { count: holds.length })}
+              {agentsWaiting === 1 ? t("An agent is waiting for you") : t("Agents are waiting for you: {count}", { count: agentsWaiting })}
             </button>
           )}
         </div>
@@ -2515,7 +2519,7 @@ export function App() {
       {agentsMenu && (
         <AgentsMenu
           anchor={agentsMenu}
-          waiting={holds.length}
+          waiting={agentsWaiting}
           onWaiting={() => setHoldsOpen(true)}
           onSettings={() => setSettings("agents")}
           onConnect={setConnecting}
@@ -2622,7 +2626,8 @@ export function App() {
       )}
       {holdsOpen && (
         <HoldsDialog
-          accounts={accounts.map(({ account }) => ({ id: account.id, email: account.email }))}
+          accounts={accounts.map(({ account }) => ({ id: account.id, email: account.email, agent_access: account.agent_access ?? "off" }))}
+          confirm={confirm}
           onSettings={() => {
             setHoldsOpen(false);
             setSettings("agents");
