@@ -6,7 +6,7 @@ pub use regards_core::assistant::{Kind as AssistantKind, LocalApp as LocalModelA
 use regards_core::body::Attachment;
 pub use regards_core::compose::{AutoCopy, CopyKind, SendCheck};
 pub use regards_core::executor::Executor;
-use regards_core::headers::Person;
+pub use regards_core::headers::Person;
 use regards_core::mailbox::Role;
 pub use regards_core::oauth::Provider;
 use regards_core::secret::Secret;
@@ -236,6 +236,15 @@ pub mod methods {
     pub const IDENTITY_MAKE_DEFAULT: &str = "identity.make_default";
     /// Set an identity's default signature, or none (ADR-0021). `ui` only.
     pub const IDENTITY_SET_SIGNATURE: &str = "identity.set_signature";
+    /// The account's declared routes: mail written to another account's
+    /// identity arrives in this account's mailbox, and is answered and
+    /// forwarded from that identity without asking. `ui` only.
+    pub const ROUTE_LIST: &str = "route.list";
+    /// Declare that mail written to another account's identity goes out
+    /// from it. `ui` only.
+    pub const ROUTE_ADD: &str = "route.add";
+    /// Take a declaration back. `ui` only.
+    pub const ROUTE_REMOVE: &str = "route.remove";
     /// Signatures (ADR-0021): a list for every account, each identity using
     /// one as its default. `ui` only, like the two below.
     pub const SIGNATURE_LIST: &str = "signature.list";
@@ -1786,6 +1795,21 @@ pub struct DraftView {
     pub attachments: Vec<DraftAttachment>,
     /// It is in the outbox: take it back before changing it.
     pub sending: bool,
+    /// Another account's identity the composer may switch to, while
+    /// nobody has: the address the mail was written to, say. Offered only —
+    /// never taken on its own — and withheld from agents.
+    #[serde(default)]
+    pub offer: Option<DraftOffer>,
+}
+
+/// Another account's identity offered to the composer of a draft.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DraftOffer {
+    pub identity_id: i64,
+    /// The account the identity would move the draft under.
+    pub account_id: String,
+    /// Who it goes out from: its name and address.
+    pub from: Person,
 }
 
 /// A file attached to a draft.
@@ -1953,6 +1977,39 @@ pub struct IdentityView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IdentityListResult {
     pub identities: Vec<IdentityView>,
+}
+
+/// A declared route, as [`methods::ROUTE_LIST`] shows it: mail written to
+/// another account's identity arrives in the account's mailbox, and goes
+/// out from that identity without asking.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RouteView {
+    pub id: i64,
+    /// The account whose mailbox holds the mail.
+    pub account_id: String,
+    pub identity_id: i64,
+    /// Who the mail goes out from: its name and address.
+    pub from: Person,
+}
+
+/// Result of [`methods::ROUTE_LIST`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RouteListResult {
+    pub routes: Vec<RouteView>,
+}
+
+/// Parameters of [`methods::ROUTE_ADD`]: the account whose mailbox holds
+/// the mail, and the identity (of another account) it is written to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RouteAddParams {
+    pub account_id: String,
+    pub identity_id: i64,
+}
+
+/// Names a declared route: [`methods::ROUTE_REMOVE`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RouteRef {
+    pub id: i64,
 }
 
 /// Parameters of [`methods::IDENTITY_SAVE`].

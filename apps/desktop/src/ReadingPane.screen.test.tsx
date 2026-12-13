@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// A message card in a conversation: its head folds it (#364) except on its
-// own controls, and a chevron shows its From/To/Cc/Date (#346).
+// A message card in a conversation: its head folds it (#364), the only one
+// too (#400), except on its own controls; a chevron shows its From/To/Cc/Date (#346).
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MessageDetail, MessageSummary, ThreadEntry } from "./accounts";
@@ -50,7 +50,7 @@ const detail: MessageDetail = {
 };
 const entry: ThreadEntry = { message, mailbox_id: 1, mailbox_name: "Inbox", mailbox_role: "inbox" };
 
-const card = ({ onToggle }: { onToggle: (() => void) | null }) => {
+const card = ({ onToggle, expanded = true }: { onToggle: () => void; expanded?: boolean }) => {
   const onSender = vi.fn();
   const onPalette = vi.fn();
   const { container } = render(
@@ -58,7 +58,7 @@ const card = ({ onToggle }: { onToggle: (() => void) | null }) => {
       entry={entry}
       accountId="a"
       detail={{ state: "ready", detail }}
-      expanded
+      expanded={expanded}
       otherFolder={false}
       onToggle={onToggle}
       actionsFor={() => []}
@@ -69,7 +69,8 @@ const card = ({ onToggle }: { onToggle: (() => void) | null }) => {
   return { container, onSender, onPalette };
 };
 
-describe("an open card in a conversation of several", () => {
+// Every card folds, the only one of a conversation too (#400).
+describe("an open card", () => {
   it("folds from anywhere on its head, its time too", () => {
     const onToggle = vi.fn();
     const { container } = card({ onToggle });
@@ -119,14 +120,14 @@ describe("an open card in a conversation of several", () => {
   });
 });
 
-describe("the only message of a conversation", () => {
-  it("has no fold: its sender's name is not a button, and the chevron shows the details", () => {
-    const { container } = card({ onToggle: null });
-    expect(screen.queryByRole("button", { name: /^Ada Lovelace/ })).toBeNull();
-    expect(container.querySelector(".mail-head.foldable")).toBeNull();
-    fireEvent.click(container.querySelector(".mail-who") as HTMLElement);
-    expect(container.querySelector("dl.mail-details")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Show details" }));
-    expect(container.querySelector("dl.mail-details")).not.toBeNull();
+describe("a folded card", () => {
+  it("is one line, and opens again from it", () => {
+    const onToggle = vi.fn();
+    const { container } = card({ onToggle, expanded: false });
+    expect(container.querySelector(".mail-head")).toBeNull();
+    const line = container.querySelector(".mail-line") as HTMLElement;
+    expect(line.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(line);
+    expect(onToggle).toHaveBeenCalledTimes(1);
   });
 });

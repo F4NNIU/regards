@@ -33,6 +33,7 @@ pub mod notices;
 pub mod operations;
 pub mod outbox;
 pub mod people;
+pub mod routes;
 pub mod saved_searches;
 pub mod search;
 pub mod settings;
@@ -260,6 +261,7 @@ impl Store {
 fn open_search(writer: &Connection, path: &Path) -> bool {
     let open = || -> Result<(), StoreError> {
         search::attach(writer, path)?;
+        search::register_functions(writer)?;
         if let Err(error) = search::prepare(writer) {
             let _ = writer.execute_batch("DETACH DATABASE search");
             return Err(error);

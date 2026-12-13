@@ -3,7 +3,7 @@
 use crate::{
     State, access, accounts, actions, agents, assistant, attachments, audit, compose, context, discover, draft_sync,
     erase, folders, holds, identities, invitations, labels, mail, notes, notices, oauth, people, prefetch, queue,
-    saved, scheduler, signatures, smart, templates, unsubscribe, voice,
+    routes, saved, scheduler, signatures, smart, templates, unsubscribe, voice,
 };
 use regards_core::agents::Access;
 use regards_core::build_info::{BUILD_ID, VERSION};
@@ -458,35 +458,35 @@ impl Session {
             methods::DRAFT_CREATE => {
                 let params: DraftCreateParams = params(request)?;
                 self.allow_account(Access::Triage, &params.account_id).await?;
-                let result = compose::create(&self.state, params).await?;
+                let result = compose::create(&self.state, params, self.is_ui()).await?;
                 let of = context::Of::draft_in(&result);
                 Ok(self.with_context(result, of).await)
             }
             methods::DRAFT_REPLY => {
                 let params: DraftReplyParams = params(request)?;
                 self.allow_message(Access::Triage, params.message_id).await?;
-                let result = compose::reply(&self.state, params).await?;
+                let result = compose::reply(&self.state, params, self.is_ui()).await?;
                 let of = context::Of::draft_in(&result);
                 Ok(self.with_context(result, of).await)
             }
             methods::DRAFT_FORWARD => {
                 let params: DraftForwardParams = params(request)?;
                 self.allow_message(Access::Triage, params.id).await?;
-                let result = compose::forward(&self.state, params).await?;
+                let result = compose::forward(&self.state, params, self.is_ui()).await?;
                 let of = context::Of::draft_in(&result);
                 Ok(self.with_context(result, of).await)
             }
             methods::DRAFT_AGAIN => {
                 let params: MessageRef = params(request)?;
                 self.allow_message(Access::Triage, params.id).await?;
-                let result = compose::again(&self.state, params).await?;
+                let result = compose::again(&self.state, params, self.is_ui()).await?;
                 let of = context::Of::draft_in(&result);
                 Ok(self.with_context(result, of).await)
             }
             methods::DRAFT_GET => {
                 let params: DraftRef = params(request)?;
                 self.allow_draft(Access::Triage, params.id).await?;
-                let result = compose::get(&self.state, params).await?;
+                let result = compose::get(&self.state, params, self.is_ui()).await?;
                 let of = context::Of::draft_in(&result);
                 Ok(self.with_context(result, of).await)
             }
@@ -498,12 +498,12 @@ impl Session {
             methods::DRAFT_LIST => {
                 let params: DraftListParams = params(request)?;
                 let scope = self.scope(Access::Triage, params.account_id.as_deref()).await?;
-                compose::list(&self.state, params, scope).await
+                compose::list(&self.state, params, scope, self.is_ui()).await
             }
             methods::DRAFT_UPDATE => {
                 let params: DraftUpdateParams = params(request)?;
                 self.allow_draft(Access::Triage, params.id).await?;
-                let result = compose::update(&self.state, params).await?;
+                let result = compose::update(&self.state, params, self.is_ui()).await?;
                 let of = context::Of::draft_in(&result);
                 Ok(self.with_context(result, of).await)
             }
@@ -579,6 +579,18 @@ impl Session {
             methods::IDENTITY_SET_SIGNATURE => {
                 self.require_ui()?;
                 identities::set_signature(&self.state, params(request)?).await
+            }
+            methods::ROUTE_LIST => {
+                self.require_ui()?;
+                routes::list(&self.state, params(request)?).await
+            }
+            methods::ROUTE_ADD => {
+                self.require_ui()?;
+                routes::add(&self.state, params(request)?).await
+            }
+            methods::ROUTE_REMOVE => {
+                self.require_ui()?;
+                routes::remove(&self.state, params(request)?).await
             }
             methods::SIGNATURE_LIST => {
                 self.require_ui()?;
@@ -691,7 +703,7 @@ impl Session {
                 if let Some(account) = compose::identity_account(&self.state, params.identity_id).await? {
                     self.allow_account(Access::Triage, &account).await?;
                 }
-                compose::set_from(&self.state, params).await
+                compose::set_from(&self.state, params, self.is_ui()).await
             }
             methods::DRAFT_SEND => {
                 let params: DraftSendParams = params(request)?;

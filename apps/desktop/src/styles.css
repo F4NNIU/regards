@@ -4219,6 +4219,39 @@ button.list-title:hover {
   color: var(--text-2);
 }
 
+/* The identity of another account the composer offers ("offer, don't
+   switch"): one click takes it, "Always" declares the pair. */
+.composer-offer {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 1px;
+}
+.composer-offer .offer-switch {
+  max-width: 220px;
+  min-width: 0;
+  padding: 2px 6px;
+  border-radius: 6px;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer-offer .offer-always {
+  padding: 2px 6px;
+  border-radius: 6px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.composer-offer .offer-switch:hover,
+.composer-offer .offer-always:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
 .composer-from-button:hover:not(:disabled) {
   background: var(--hover);
 }
@@ -4357,8 +4390,30 @@ button.list-title:hover {
   padding: 4px 0;
 }
 
-/* Someone in the field: the name, the address on hover. */
+/* A chip is being dragged over this field: it takes it. Nothing that changes
+   the line's height — the chips would move under the pointer. */
+.address-input.drop-target {
+  border-radius: 6px;
+  background: var(--hover);
+}
+
+/* A chip is in the air: nothing on the page is text to select, or a thing to drop on. */
+body.dragging-recipient {
+  cursor: grabbing;
+  user-select: none;
+}
+
+/* The cursor over the fields says so too: these set one of their own. */
+body.dragging-recipient .address-input,
+body.dragging-recipient .address-chip-name {
+  cursor: grabbing;
+}
+
+/* Someone in the field: the name, the address on hover. Held, it goes with the
+   pointer: the browser is kept out of it here, since a prevented pointerdown
+   would take the click and the double click with it. */
 .address-chip {
+  position: relative;
   display: inline-flex;
   align-items: center;
   max-width: 100%;
@@ -4368,6 +4423,50 @@ button.list-title:hover {
   color: var(--text);
   font-size: 13px;
   line-height: 24px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* Being dragged: still in its place, so the chips after it do not shift under
+   the pointer, and out of the way of what is under the pointer. */
+.address-chip.dragging {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+/* The copy that follows the pointer. Placed and moved by transform alone. */
+.address-chip.ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 100;
+  max-width: 260px;
+  opacity: 0.95;
+  box-shadow: var(--shadow-md);
+  pointer-events: none;
+  will-change: transform;
+}
+
+/* Where the chip would land. */
+.address-chip.drop-before::before,
+.address-chip.drop-after::after {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  content: "";
+}
+
+.address-chip.drop-before::before {
+  left: -3px;
+}
+
+.address-chip.drop-after::after {
+  right: -3px;
 }
 
 .address-chip:focus-within {
@@ -4390,7 +4489,7 @@ button.list-title:hover {
   font: inherit;
   text-overflow: ellipsis;
   white-space: nowrap;
-  cursor: default;
+  cursor: grab;
 }
 
 .address-chip-name:focus {
