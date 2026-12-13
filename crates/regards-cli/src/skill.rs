@@ -53,7 +53,7 @@ Run `regards <command> --json`. Every command prints one JSON object. Dates are 
 
 Start with `regards accounts --json`, then `regards folders --account-id <id> --json` to find the inbox.
 
-**No accounts listed** (`"accounts": []`, with a `hint`) does not mean the person has none: every account is closed to agents until its owner opens it. Ask the person to open the account you need in the Regards app they already use, under Settings › Agents, at the level the task needs (Read to read, Triage for drafts and sorting, Send to send). Don't start another copy of Regards or add their accounts again: a second copy has none of their accounts. Run `regards accounts --json` again once they have.
+**No accounts listed** (`"accounts": []`, with a `hint`), or not the one you need, does not mean the person has none: every account is closed to agents until its owner opens it. Ask with `regards request-access <LEVEL> --account <ADDRESS> --reason <WHY> --json`, at the level the task needs (read to read, triage for drafts and sorting, send to send). The person answers in the Regards app they already use, under Settings › Agents. Tell them you asked, then run `regards accounts --json` again once they have answered; don't ask again while a request waits, nor after they decline. Don't start another copy of Regards or add their accounts again: a second copy has none of their accounts.
 
 Search uses words (the last one also as the start of a word; Chinese text is indexed as overlapping character pairs), `"a phrase"`, `-word`, `from:`, `to:`, `subject:`, `has:attachment`, `has:pdf` (or `image`, `document`, `spreadsheet`, `presentation`, `archive`), `filename:<part of a name>`, `is:unread`, `is:read`, `is:flagged`, `is:pinned`, `in:<folder>`, `before:YYYY-MM-DD` and `after:YYYY-MM-DD`. A message's whole text is searched only once it was opened in Regards. `search-server` asks the mail servers for the rest.
 
@@ -64,6 +64,7 @@ Search uses words (the last one also as the start of a word; Chinese text is ind
 pub(crate) fn text() -> String {
     let mut text = INTRO.to_owned();
     for (access, heading) in [
+        (Access::Off, "Asking for access"),
         (Access::Read, "Read"),
         (Access::Triage, "Triage"),
         (Access::Send, "Send"),

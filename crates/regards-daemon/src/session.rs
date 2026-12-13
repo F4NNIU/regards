@@ -1,9 +1,9 @@
 //! One client connection: handshake, then request dispatch.
 
 use crate::{
-    State, access, accounts, actions, agents, assistant, attachments, audit, compose, context, discover, draft_sync,
-    erase, folders, holds, identities, invitations, labels, mail, notes, notices, oauth, people, prefetch, queue,
-    routes, saved, scheduler, signatures, smart, templates, unsubscribe, voice,
+    State, access, access_requests, accounts, actions, agents, assistant, attachments, audit, compose, context,
+    discover, draft_sync, erase, folders, holds, identities, invitations, labels, mail, notes, notices, oauth, people,
+    prefetch, queue, routes, saved, scheduler, signatures, smart, templates, unsubscribe, voice,
 };
 use regards_core::agents::Access;
 use regards_core::build_info::{BUILD_ID, VERSION};
@@ -304,6 +304,32 @@ impl Session {
             methods::HOLD_REJECT => {
                 self.require_ui()?;
                 holds::reject(&self.state, params(request)?).await
+            }
+            methods::ACCESS_ASK => {
+                if self.is_ui() {
+                    return Err(RpcError::new(
+                        codes::FORBIDDEN,
+                        "only agents ask for access; the app opens accounts in Settings › Agents",
+                    ));
+                }
+                let asker = access_requests::Asker {
+                    session: self.agent_session.as_deref().unwrap_or_default(),
+                    client: self.client.map_or("agent", audit::client_name),
+                    app: self.app.as_ref().map(agents::AppSeen::name),
+                };
+                access_requests::ask(&self.state, asker, params(request)?).await
+            }
+            methods::ACCESS_REQUESTS => {
+                self.require_ui()?;
+                access_requests::list(&self.state).await
+            }
+            methods::ACCESS_GRANT => {
+                self.require_ui()?;
+                access_requests::grant(&self.state, params(request)?).await
+            }
+            methods::ACCESS_DECLINE => {
+                self.require_ui()?;
+                access_requests::decline(&self.state, params(request)?).await
             }
             methods::ACCOUNT_ADD => {
                 self.require_ui()?;

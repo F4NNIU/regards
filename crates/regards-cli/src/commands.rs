@@ -5,6 +5,7 @@
 
 use crate::tools::{self, Kind, Outcome, Tool};
 use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
+use regards_core::agents::Access;
 use regards_ipc::protocol::codes;
 use serde_json::{Map, Value, json};
 use std::process::ExitCode;
@@ -21,14 +22,20 @@ pub(crate) fn all() -> Vec<Command> {
 
 fn command(tool: &Tool) -> Command {
     let mut command = Command::new(tool.name.replace('_', "-")).about(first_sentence(tool.description));
+    let needs = if tool.access == Access::Off {
+        "Needs no agent access.".to_owned()
+    } else {
+        format!("Needs the account's agent access: {}.", tool.access.label())
+    };
     command = command.long_about(format!(
         "{}
 
-Needs the account's agent access: {}. {}",
+{needs} {}",
         tool.description,
-        tool.access.label(),
         if tool.read_only {
             "Changes nothing."
+        } else if tool.access == Access::Off {
+            "Asks the person, in Regards › Settings › Agents."
         } else {
             "Changes mail; shown in Regards › Settings › Agents."
         },
@@ -183,9 +190,8 @@ fn human(tool: &Tool, result: &Value) -> String {
                 None => address,
             }
         }),
-        "accounts" if result["accounts"].as_array().is_some_and(Vec::is_empty) => {
-            text(&result["hint"]).replace("`accounts`", "`regards accounts`")
-        }
+        "accounts" if result["accounts"].as_array().is_some_and(Vec::is_empty) => tools::NO_ACCOUNTS_TEXT.to_owned(),
+        "request_access" => text(&result["message"]),
         "accounts" => list(&result["accounts"], |account| {
             format!(
                 "{}  {}  (agents: {})",
@@ -386,5 +392,10 @@ mod tests {
             &json!({ "accounts": [{ "id": "a1", "email": "ada@example.test", "agent_access": "triage" }] }),
         );
         assert_eq!(one, "a1  ada@example.test  (agents: triage)");
+        let ask = tools::find("request_access").unwrap();
+        assert_eq!(
+            human(ask, &json!({ "status": "pending", "message": "Asked." })),
+            "Asked."
+        );
     }
 }

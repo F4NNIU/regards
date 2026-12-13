@@ -78,7 +78,7 @@ pub(crate) async fn hold(state: &State, asker: Asker<'_>, about: About) -> RpcEr
     };
     let (send, send_account) = (about.send.clone(), about.account_id.clone());
     let notice = NewNotice {
-        account_id: about.account_id,
+        account_id: Some(about.account_id),
         kind: Kind::AgentAsks,
         message_id: None,
         outbox_id: None,
