@@ -80,6 +80,7 @@ export function RoutesEditor({ accountId }: { accountId: string }) {
               options={others.map((identity) => ({ id: identity.id, label: identity.email }))}
               onChange={(id) => void declare(id)}
               label={t("Which address to answer from")}
+              placeholder={t("Choose an address of another account")}
               className="btn small"
             />
             <button type="button" className="btn small" onClick={() => setAdding(false)}>

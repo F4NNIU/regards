@@ -4,7 +4,7 @@
 //! get them through access levels and holds (ADR-0012).
 
 use crate::State;
-use regards_core::compose::{self, Outgoing};
+use regards_core::compose::{self, CopyKind, Outgoing};
 use regards_core::executor::Executor;
 use regards_core::headers::{self, Person};
 use regards_ipc::protocol::{
@@ -1441,23 +1441,36 @@ pub(crate) async fn set_from(state: &State, params: DraftSetFromParams, by_perso
             } else {
                 compose::swap_signature(&draft.body, &old.signature, &new.signature)
             };
-            // The address it now goes from is out of the recipients: a reply
-            // all may keep it there (the offer keeps the address it was
-            // written to), and nobody writes to themselves.
-            let (to, cc) = without_address(&draft.to, &draft.cc, &new.email);
             if new.account_id == account.id {
                 drafts::set_identity(tx, id, new.id, &body, now)?;
             } else {
                 drafts::move_to(tx, id, &new.account_id, new.id, &body, now)?;
             }
-            if to.len() != draft.to.len() || cc.len() != draft.cc.len() {
+            // The address it now goes from is out of the recipients: a reply
+            // all may keep it there (the offer keeps the address it was
+            // written to), and nobody writes to themselves. Read again after
+            // the move, which took the old account's automatic copy out and
+            // put the new one's in: those are the recipients now.
+            let moved = drafts::get(tx, id)?.ok_or_else(|| StoreError::Conflict("no such draft".into()))?;
+            let (to, mut cc) = without_address(&moved.to, &moved.cc, &new.email);
+            // Unless the new account's own setting copies that very address:
+            // the person asked for it, so it stays.
+            if moved
+                .auto_copy
+                .added
+                .as_ref()
+                .is_some_and(|copy| copy.kind == CopyKind::Cc && copy.address.eq_ignore_ascii_case(&new.email))
+            {
+                cc = moved.cc.clone();
+            }
+            if to.len() != moved.to.len() || cc.len() != moved.cc.len() {
                 let edit = Edit {
                     to: &to,
                     cc: &cc,
-                    bcc: &draft.bcc,
-                    subject: &draft.subject,
-                    body: &body,
-                    html: draft.html.as_deref(),
+                    bcc: &moved.bcc,
+                    subject: &moved.subject,
+                    body: &moved.body,
+                    html: moved.html.as_deref(),
                 };
                 drafts::update(tx, id, &edit, now)?;
             }

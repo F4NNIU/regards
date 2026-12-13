@@ -28,6 +28,14 @@ describe("a dropdown", () => {
     expect(document.activeElement).toBe(chosen);
   });
 
+  it("says what to do while nothing is chosen yet", () => {
+    render(<Select label="Undo send" value={0} options={SECONDS} onChange={() => {}} placeholder="Choose a delay" />);
+    const button = screen.getByRole("combobox", { name: "Undo send" });
+    expect(button.textContent).toBe("Choose a delay");
+    fireEvent.click(button);
+    for (const option of screen.getAllByRole("option")) expect(option.getAttribute("aria-selected")).toBe("false");
+  });
+
   it("gives the entry picked, closes, and puts focus back on the button", () => {
     const onChange = vi.fn();
     render(<Select label="Undo send" value={10} options={SECONDS} onChange={onChange} />);
