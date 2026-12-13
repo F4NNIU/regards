@@ -1718,6 +1718,23 @@ export const FR: Record<string, Entry> = {
     "Agrandit ou réduit tout dans la fenêtre. {larger} et {smaller} le changent depuis n’importe où ; {actual} revient à 100 %.",
   "Start a message from one with the templates button in the composer. The same list also keeps what you have written as a new template.":
     "Commencez un message à partir d’un modèle avec le bouton des modèles de l’éditeur. La même liste garde aussi ce que vous avez écrit comme nouveau modèle.",
+  "Write from {email}": "Écrire depuis {email}",
+  "Always": "Toujours",
+  "This mail was written to {email}. Writing from it moves the draft to that account.":
+    "Ce courrier a été envoyé à {email}. Écrire depuis cette adresse déplace le brouillon dans ce compte.",
+  "Mail written to {email} arrives here: answer it from there without asking next time.":
+    "Le courrier envoyé à {email} arrive ici : la prochaine fois, répondre depuis cette adresse sans demander.",
+  "Mail written to {email} is now answered from it without asking.":
+    "Désormais, la réponse au courrier envoyé à {email} part de cette adresse, sans demander.",
+  "Mail written to these addresses arrives here (a forwarder, say) and is answered from them without asking.":
+    "Le courrier envoyé à ces adresses arrive ici (par un transfert, par exemple) ; la réponse part de ces adresses, sans demander.",
+  "None yet.": "Aucune pour l’instant.",
+  "Which address to answer from": "Adresse de réponse",
+  "Choose an address of another account": "Choisir une adresse d’un autre compte",
+  "Another account, whose addresses arrive here, would have one.": "Il faudrait un autre compte dont les adresses arrivent ici.",
+  "Declare mail that arrives here": "Déclarer le courrier qui arrive ici",
+  "Stop answering mail written to {email} from it": "Ne plus répondre depuis {email}",
+  "Mail that arrives here": "Courrier qui arrive ici",
   // What went wrong, as the background service says it (i18n-daemon.ts).
   "the account no longer exists": "le compte n’existe plus",
   "the saved password is missing; remove the account and add it again": "le mot de passe enregistré est introuvable ; supprimez le compte et ajoutez-le de nouveau",

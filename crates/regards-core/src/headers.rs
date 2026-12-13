@@ -31,6 +31,10 @@ pub struct Headers {
     /// Only in drafts' copies: mail as sent carries no Bcc.
     #[serde(default)]
     pub bcc: Vec<Person>,
+    /// The delivery headers' addresses: where a forwarder says the mail
+    /// went, which it may keep out of `To`.
+    #[serde(default)]
+    pub delivered_to: Vec<String>,
     /// How it was sent, for the Smart Inbox ([`crate::smart::traits`]).
     #[serde(default)]
     pub traits: u32,
@@ -53,6 +57,7 @@ pub fn parse(raw: &[u8]) -> Headers {
         references: ids(message.references()),
         reply_to: people(message.reply_to()),
         bcc: people(message.bcc()),
+        delivered_to: delivered_to(&message),
         traits: crate::smart::traits_of(&crate::smart::HeaderValues {
             from: message.from().and_then(Address::first).and_then(|addr| addr.address()),
             list_id: message.header_raw("List-Id"),
@@ -85,6 +90,48 @@ fn ids(value: &HeaderValue<'_>) -> Vec<String> {
         None => value.as_text().map(|id| vec![id.to_owned()]).unwrap_or_default(),
     };
     ids.into_iter().filter(|id| is_message_id(id)).collect()
+}
+
+/// The delivery headers' addresses, each once. A forwarder names the address
+/// the mail went to in `Delivered-To`, `X-Original-To` or `X-Forwarded-To`,
+/// which it may keep out of `To`.
+///
+/// Only the *first* occurrence of a delivery header counts: the receiving
+/// server prepends its own, so the first one in the message is the trace
+/// header and any later one the sender wrote.
+fn delivered_to(message: &mail_parser::Message<'_>) -> Vec<String> {
+    const NAMES: [&str; 3] = ["Delivered-To", "X-Original-To", "X-Forwarded-To"];
+    let mut found: Vec<String> = Vec::new();
+    for name in NAMES {
+        let Some(value) = message.header_values(name).next().and_then(|value| value.as_text()) else {
+            continue;
+        };
+        for address in value.split(',') {
+            let address = address.trim();
+            if address.contains('@') && !found.iter().any(|other| other.eq_ignore_ascii_case(address)) {
+                found.push(address.to_owned());
+            }
+        }
+    }
+    found
+}
+
+impl Headers {
+    /// Where the mail was written to: the addresses of `To` and `Cc`, then
+    /// the delivery headers' ([`Self::delivered_to`]), each once, in the
+    /// order written.
+    pub fn written_to(&self) -> Vec<String> {
+        let mut found: Vec<String> = Vec::new();
+        let people = self.to.iter().chain(&self.cc).filter_map(|who| who.address.as_deref());
+        let delivered = self.delivered_to.iter().map(String::as_str);
+        for address in people.chain(delivered) {
+            let address = address.trim();
+            if address.contains('@') && !found.iter().any(|other| other.eq_ignore_ascii_case(address)) {
+                found.push(address.to_owned());
+            }
+        }
+        found
+    }
 }
 
 /// The longest Message-ID kept: far beyond any real one, short enough for a header line.
@@ -167,5 +214,37 @@ mod tests {
     fn shift_jis_subject_is_decoded() {
         let headers = parse(b"Subject: =?Shift_JIS?B?k/qWe4zq?=\r\n\r\n");
         assert_eq!(headers.subject, "日本語");
+    }
+
+    #[test]
+    fn written_to_is_the_people_then_the_delivery_headers_each_once() {
+        let raw = b"From: bob@example.test\r\n\
+            To: Ada <ada@example.test>, me@qq.test\r\n\
+            Cc: me@QQ.test\r\n\
+            Delivered-To: me@qq.test\r\n\
+            X-Forwarded-To: forwarded@qq.test\r\n\r\n";
+        let headers = parse(raw);
+        assert_eq!(
+            headers.written_to(),
+            ["ada@example.test", "me@qq.test", "forwarded@qq.test"],
+            "in order written, To and Cc before the delivery headers, each once"
+        );
+        assert_eq!(parse(b"Subject: nothing\r\n\r\n").written_to(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_first_delivery_header_is_the_receiving_servers_one() {
+        // The receiving server prepends its trace header; a later one is the
+        // sender's, and must not win — whoever sends the mail can write one.
+        let raw = b"Delivered-To: me@qq.test\r\nFrom: bob@example.test\r\n\
+            To: someone@example.test\r\n\
+            Delivered-To: forged@evil.test\r\n\
+            delivered-to: also@evil.test\r\n\r\n";
+        assert_eq!(parse(raw).delivered_to, ["me@qq.test"]);
+
+        // No trace header: the sender's only one is all there is, and the
+        // caller must treat it as unproven.
+        let raw = b"From: bob@example.test\r\nX-Original-To: me@qq.test\r\n\r\n";
+        assert_eq!(parse(raw).delivered_to, ["me@qq.test"]);
     }
 }

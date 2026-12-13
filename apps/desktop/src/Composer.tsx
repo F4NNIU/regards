@@ -23,6 +23,7 @@ import {
   fillPlaceholders,
   insertTemplateHtml,
   setDraftFrom,
+  addRoute,
   swapSignatureBlocks,
   textSignature,
   textToHtml,
@@ -288,6 +289,26 @@ export function Composer({
     } finally {
       switchingRef.current = false;
       setSwitching(false);
+    }
+  };
+
+  /** The offered switch, taken: the draft moves under the account written to, and the offer goes. */
+  const acceptOffer = async () => {
+    if (!draft?.offer) return;
+    await changeFrom(draft.offer.identity_id);
+  };
+
+  /** Declare the pair, and take the switch it names: "Always" says it all,
+   *  this draft too goes out from that address. */
+  const rememberOffer = async () => {
+    if (!draft?.offer) return;
+    const email = draft.offer.from.address ?? "";
+    try {
+      await addRoute(draft.account_id, draft.offer.identity_id);
+      setStatus(t("Mail written to {email} is now answered from it without asking.", { email }));
+      await changeFrom(draft.offer.identity_id);
+    } catch (failure) {
+      setError(String(failure));
     }
   };
 
@@ -790,6 +811,30 @@ export function Composer({
           onChange={(id) => void changeSignature(String(id))}
           disabled={locked}
         />
+      )}
+      {draft?.offer && !locked && (
+        <span className="composer-offer">
+          <button
+            type="button"
+            className="offer-switch"
+            title={t("This mail was written to {email}. Writing from it moves the draft to that account.", {
+              email: draft.offer.from.address ?? "",
+            })}
+            onClick={() => void acceptOffer()}
+          >
+            {t("Write from {email}", { email: draft.offer.from.address ?? "" })}
+          </button>
+          <button
+            type="button"
+            className="offer-always"
+            title={t("Mail written to {email} arrives here: answer it from there without asking next time.", {
+              email: draft.offer.from.address ?? "",
+            })}
+            onClick={() => void rememberOffer()}
+          >
+            {t("Always")}
+          </button>
+        </span>
       )}
       {draft && (
         <button

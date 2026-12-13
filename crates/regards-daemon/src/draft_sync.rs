@@ -212,6 +212,7 @@ pub(crate) async fn adopt(state: &State, params: MessageRef) -> Result<Value, Rp
                 replying_to: None,
                 identity_id: identity.map(|identity| identity.id),
                 html: None,
+                offer_identity_id: None,
             };
             let id = draft_sync::adopt(tx, &account.id, &content, (folder.id, uid, &message_id), now)?;
             attach(tx, id, &files)?;
@@ -223,7 +224,7 @@ pub(crate) async fn adopt(state: &State, params: MessageRef) -> Result<Value, Rp
             other => crate::session::internal(other),
         })?
         .value;
-    compose::view(state, id).await
+    compose::view(state, id, true).await
 }
 
 fn attach(tx: &rusqlite::Transaction<'_>, draft: i64, files: &[KeptFile]) -> Result<(), StoreError> {

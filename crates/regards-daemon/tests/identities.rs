@@ -253,7 +253,23 @@ async fn a_draft_goes_to_another_account_with_its_address() {
         )
         .await
         .unwrap();
-    let draft = new_draft(&mut desktop, &ada.id).await;
+    // Written to Bea too, as a reply all would leave it.
+    let who = |address: &str| Person {
+        name: None,
+        address: Some(address.into()),
+    };
+    let draft: DraftView = desktop
+        .call(
+            methods::DRAFT_CREATE,
+            DraftCreateParams {
+                account_id: ada.id.clone(),
+                to: vec![who("bob@example.test"), who("bea@example.test")],
+                subject: "Plans".into(),
+                ..DraftCreateParams::default()
+            },
+        )
+        .await
+        .unwrap();
     assert_eq!(draft.bcc[0].address.as_deref(), Some("archive-ada@example.test"));
     let bea_address = identities(&mut desktop, &bea.id).await[0].id;
     let from = |identity_id| DraftSetFromParams {
@@ -290,6 +306,10 @@ async fn a_draft_goes_to_another_account_with_its_address() {
     assert!(moved.bcc.is_empty(), "Ada's automatic copy went");
     assert_eq!(moved.cc.len(), 1);
     assert_eq!(moved.cc[0].address.as_deref(), Some("archive-bea@example.test"));
+    // Nobody writes to the address they send from: Bea's is out of To, and
+    // taking it out kept the copy the move had just put in.
+    let to: Vec<_> = moved.to.iter().filter_map(|p| p.address.as_deref()).collect();
+    assert_eq!(to, ["bob@example.test"]);
     handle.abort();
 }
 

@@ -4219,6 +4219,39 @@ button.list-title:hover {
   color: var(--text-2);
 }
 
+/* The identity of another account the composer offers ("offer, don't
+   switch"): one click takes it, "Always" declares the pair. */
+.composer-offer {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 1px;
+}
+.composer-offer .offer-switch {
+  max-width: 220px;
+  min-width: 0;
+  padding: 2px 6px;
+  border-radius: 6px;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer-offer .offer-always {
+  padding: 2px 6px;
+  border-radius: 6px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.composer-offer .offer-switch:hover,
+.composer-offer .offer-always:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
 .composer-from-button:hover:not(:disabled) {
   background: var(--hover);
 }

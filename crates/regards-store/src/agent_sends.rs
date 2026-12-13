@@ -197,6 +197,7 @@ mod tests {
             updated_at: 0,
             sending: false,
             identity_id: None,
+            offer_identity_id: None,
             auto_copy: AutoCopyState::default(),
         }
     }
