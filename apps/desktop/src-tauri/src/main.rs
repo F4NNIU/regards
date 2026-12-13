@@ -2165,6 +2165,7 @@ fn main() {
                 if window.state::<background::Background>().on() {
                     let _ = window.hide();
                     window.state::<background::Background>().hidden(window.app_handle());
+                    background::park_later(window.app_handle());
                 } else {
                     background::close_main(window.app_handle());
                 }
@@ -2178,6 +2179,7 @@ fn main() {
             drops::draft_attach_dropped,
             background_get,
             background_set,
+            background::window_keep,
             notifications_get,
             notifications_set,
             account_list,
@@ -2350,9 +2352,14 @@ fn main() {
                 let _ = tokio::time::timeout(Duration::from_secs(3), bridge.stop_own_daemon()).await;
             });
         }
+        // The main window was let go in the tray, or not made at login: its
+        // message windows closing do not quit Regards.
+        RunEvent::ExitRequested { code: None, api, .. } if background::parked() => api.prevent_exit(),
         // The Dock icon, clicked while the window is hidden.
         #[cfg(target_os = "macos")]
-        RunEvent::Reopen { .. } => background::show(app),
+        RunEvent::Reopen { .. } => {
+            background::show(app);
+        }
         _ => {}
     });
 }
