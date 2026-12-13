@@ -208,7 +208,9 @@ struct Shown {
 fn clicked(app: &AppHandle, opens: Option<i64>) {
     match opens {
         Some(id) => crate::links::open(app, [format!("regards://message/{id}")], false),
-        None => crate::background::show(app),
+        None => {
+            crate::background::show(app);
+        }
     }
 }
 

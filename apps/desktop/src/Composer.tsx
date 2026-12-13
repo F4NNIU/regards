@@ -43,6 +43,7 @@ import {
   toStoredHtml,
 } from "./images";
 import { type Template, type Written, useTemplateOnDraft } from "./templates";
+import { keepWindow } from "./background";
 import { fileKind, fileSize, laterDate } from "./format";
 import { Icon } from "./icons";
 import { type Anchor, anchorOf, Menu, type MenuEntry, type MenuRequest } from "./Menu";
@@ -114,6 +115,11 @@ export function Composer({
   /** From the From menu: go and add another account. */
   onAddAccount?: () => void;
 }) {
+  // While it is open, the window is kept when it waits in the tray.
+  useEffect(() => {
+    void keepWindow(true);
+    return () => void keepWindow(false);
+  }, []);
   const [draft, setDraft] = useState<Draft | null>(null);
   /** The From menu, open. */
   const [fromMenu, setFromMenu] = useState<MenuRequest | null>(null);

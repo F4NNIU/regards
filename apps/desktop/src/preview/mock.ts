@@ -1192,6 +1192,8 @@ function handle(cmd: string, args: Args): unknown {
       return null;
     case "badge_settings":
       return badgeChoices;
+    case "window_keep":
+      return null;
     case "set_badge_settings":
       badgeChoices = args.settings as typeof badgeChoices;
       return null;
