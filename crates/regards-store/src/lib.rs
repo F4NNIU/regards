@@ -260,6 +260,7 @@ impl Store {
 fn open_search(writer: &Connection, path: &Path) -> bool {
     let open = || -> Result<(), StoreError> {
         search::attach(writer, path)?;
+        search::register_functions(writer)?;
         if let Err(error) = search::prepare(writer) {
             let _ = writer.execute_batch("DETACH DATABASE search");
             return Err(error);
