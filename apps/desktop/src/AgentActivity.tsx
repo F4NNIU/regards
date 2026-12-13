@@ -58,6 +58,7 @@ const ACTIONS: Record<string, string> = {
   "agent.activity": "Tried to read this list",
   "server.status": "Checked what the mail server has",
   "hold.get": "Checked on what it asked for",
+  "access.ask": "Asked you for access",
 };
 
 /** Which requests the list shows: all, those of one kind, or the refused ones. */

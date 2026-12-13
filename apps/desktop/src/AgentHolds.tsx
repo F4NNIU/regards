@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { type AccessAccount, AccessRequests, usePendingAccessRequests } from "./AccessRequests";
+import type { ConfirmRequest } from "./Confirm";
 import { applyUndo } from "./accounts";
 import { type Hold, approveHold, listHolds, rejectHold } from "./agents";
 import { useChanges } from "./changes";
@@ -406,10 +408,13 @@ function Outcome({ hold, focused = false, onDismiss }: { hold: Hold; focused?: b
  */
 export function HoldsDialog({
   accounts,
+  confirm,
   onSettings,
   onClose,
 }: {
-  accounts: { id: string; email: string }[];
+  accounts: AccessAccount[];
+  /** Asked before letting agents send. */
+  confirm: (request: ConfirmRequest) => Promise<boolean>;
   /** Settings › Agents: what each agent may do, and their activity. */
   onSettings: () => void;
   onClose: () => void;
@@ -418,6 +423,7 @@ export function HoldsDialog({
   useDialogFocus(box);
   useShortcuts({ Escape: onClose }, { modal: true });
   const waiting = usePendingHolds();
+  const asking = usePendingAccessRequests();
   return (
     <div className="backdrop" onMouseDown={onClose}>
       <section
@@ -429,8 +435,9 @@ export function HoldsDialog({
         aria-label={t("What agents are waiting for")}
         onMouseDown={(event) => event.stopPropagation()}
       >
+        <AccessRequests accounts={accounts} confirm={confirm} />
         <AgentHolds accounts={accounts} />
-        {waiting.length === 0 && <p className="muted">{t("Nothing more is waiting for you.")}</p>}
+        {waiting.length === 0 && asking.length === 0 && <p className="muted">{t("Nothing more is waiting for you.")}</p>}
         <div className="dialog-actions">
           <button type="button" className="btn small" onClick={onSettings}>
             {t("Agent settings…")}

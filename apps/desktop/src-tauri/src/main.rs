@@ -32,10 +32,11 @@ use regards_core::paths::DataDirs;
 use regards_core::secret::Secret;
 use regards_ipc::launcher::{self, Connected, LaunchError, Launcher};
 use regards_ipc::protocol::{
-    AccountAddParams, AccountLoginParams, AccountRef, AccountRemoveParams, AccountSummary, AccountUpdateParams,
-    AgentAccess, AgentAccessParams, AgentActivityParams, AgentActivityResult, AgentSendParams, AsideParams,
-    AttachmentFiles, AttachmentPreview, AttachmentRef, AttachmentSaveAllParams, AttachmentSaveParams, CheckedServer,
-    ClientKind, ConnectionSecurity, ConversationIdsResult, CopyResult, DeleteResult, DiscoverParams, DiscoverResult,
+    AccessGrantParams, AccessRequestListResult, AccessRequestRef, AccessRequestView, AccountAddParams,
+    AccountLoginParams, AccountRef, AccountRemoveParams, AccountSummary, AccountUpdateParams, AgentAccess,
+    AgentAccessParams, AgentActivityParams, AgentActivityResult, AgentSendParams, AsideParams, AttachmentFiles,
+    AttachmentPreview, AttachmentRef, AttachmentSaveAllParams, AttachmentSaveParams, CheckedServer, ClientKind,
+    ConnectionSecurity, ConversationIdsResult, CopyResult, DeleteResult, DiscoverParams, DiscoverResult,
     DraftAttachFileParams, DraftAttachImageParams, DraftCreateParams, DraftDetachParams, DraftForwardParams,
     DraftImageAttached, DraftImagesResult, DraftListParams, DraftListResult, DraftRef, DraftReplyParams,
     DraftSendParams, DraftSendResult, DraftSetFromParams, DraftUpdateParams, DraftUseTemplateParams, DraftView,
@@ -396,6 +397,40 @@ async fn hold_reject(bridge: State<'_, Bridge>, id: i64) -> Result<HoldView, Str
     let mut client = bridge.connect().await?.client;
     client
         .call(methods::HOLD_REJECT, HoldRef { id })
+        .await
+        .map_err(describe)
+}
+
+/// What agents asked access for, still waiting (ADR-0012 §2).
+#[tauri::command]
+async fn access_requests(bridge: State<'_, Bridge>) -> Result<AccessRequestListResult, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(methods::ACCESS_REQUESTS, Value::Null)
+        .await
+        .map_err(describe)
+}
+
+/// Open these accounts to agents at `level`, as a request asked; none is lowered.
+#[tauri::command]
+async fn access_grant(
+    bridge: State<'_, Bridge>,
+    id: i64,
+    account_ids: Vec<String>,
+    level: AgentAccess,
+) -> Result<AccessRequestView, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(methods::ACCESS_GRANT, AccessGrantParams { id, account_ids, level })
+        .await
+        .map_err(describe)
+}
+
+#[tauri::command]
+async fn access_decline(bridge: State<'_, Bridge>, id: i64) -> Result<AccessRequestView, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(methods::ACCESS_DECLINE, AccessRequestRef { id })
         .await
         .map_err(describe)
 }
@@ -2246,6 +2281,9 @@ fn main() {
             hold_list,
             hold_approve,
             hold_reject,
+            access_requests,
+            access_grant,
+            access_decline,
             account_sync,
             account_resync,
             mailbox_list,

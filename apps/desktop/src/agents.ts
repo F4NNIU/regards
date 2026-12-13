@@ -257,6 +257,44 @@ export const approveHold = (id: number, text?: string) =>
   invoke<Hold>("hold_approve", text === undefined ? { id } : { id, text });
 export const rejectHold = (id: number) => invoke<Hold>("hold_reject", { id });
 
+/** Mirrors `AccessRequestStatus`. */
+export type AccessRequestStatus = "pending" | "granted" | "declined" | "expired";
+
+/**
+ * Mirrors `AccessRequestView`: an agent asks for access (ADR-0012 §2), from
+ * `regards request-access`. Every account is closed to agents until its
+ * owner opens it; the person answers here.
+ */
+export interface AccessRequest {
+  id: number;
+  created_at: number;
+  /** Undecided by then, it expires. */
+  expires_at: number;
+  /** What it came through (`cli`, `mcp`), and the app the agent runs in, as it named itself. */
+  client: string;
+  app: string | null;
+  /** What it asks for: never "off". */
+  level: AgentAccess;
+  /** The account it named, as written. */
+  address: string | null;
+  /** The account here that `address` names, if there is one. */
+  account_id: string | null;
+  /** Why, in the agent's own words. */
+  reason: string | null;
+  status: AccessRequestStatus;
+  decided_at: number | null;
+  /** The accounts opened, once granted. */
+  granted: string[];
+}
+
+/** The requests for access still waiting, oldest first. */
+export const listAccessRequests = () =>
+  invoke<{ requests: AccessRequest[] }>("access_requests").then((result) => result.requests);
+/** Open these accounts to agents at `level`; an account already at it or above keeps its own. */
+export const grantAccess = (id: number, accountIds: string[], level: AgentAccess) =>
+  invoke<AccessRequest>("access_grant", { id, accountIds, level });
+export const declineAccess = (id: number) => invoke<AccessRequest>("access_decline", { id });
+
 /** What an agent's request did, for the activity filter. */
 export type ActivityKind = "reading" | "sorting" | "sending";
 

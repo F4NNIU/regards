@@ -7320,6 +7320,46 @@ button.sender-row:hover:not(:disabled) {
   margin-top: 0;
 }
 
+/* An agent asking for access: the level, then each account to open. */
+.access-level {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 10px 0 0 26px;
+  font-size: 13px;
+}
+
+.access-level > .muted {
+  flex-basis: 100%;
+  font-size: 12.5px;
+}
+
+.access-accounts {
+  display: grid;
+  gap: 2px;
+  margin: 10px 0 0 26px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--bg-elev);
+  list-style: none;
+}
+
+.access-accounts > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 32px;
+  font-size: 13px;
+}
+
+.access-account {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 /* The one a link asked to see. */
 .hold-card.focused {
   box-shadow: 0 0 0 2px var(--accent);
