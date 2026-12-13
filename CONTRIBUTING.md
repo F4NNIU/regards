@@ -2,6 +2,8 @@
 
 Thank you for helping. Please read this page before opening a pull request.
 
+Found a security hole? Don't open an issue or a pull request: report it privately, as [SECURITY.md](SECURITY.md) explains.
+
 ## 1. Clean-room rules (mandatory)
 
 Regards is an independent project. Its workflows are *inspired by* other email clients, but it contains none of their code ([ADR-0001](docs/adr/0001-clean-room-policy.md)).
