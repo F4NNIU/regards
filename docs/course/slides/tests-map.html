@@ -1,0 +1,19 @@
+<section id="tests-map">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 8: Ship and contribute</p>
+<h2>Each kind of test has its own place and runner</h2>
+<table class="tbl gloss" style="table-layout:fixed">
+<tr><th style="width:250px">Kind</th><th style="width:690px">Where it lives</th><th style="width:160px">How many</th><th>Run it</th></tr>
+<tr><td>Rust unit</td><td><span class="mono">mod tests</span> at the foot of a module, in crates/*/src and src-tauri/src</td><td>292 + 42 tests</td><td class="mono">cargo test --workspace</td></tr>
+<tr><td>Integration</td><td>crates/*/tests, 29 files: a real daemon on a scratch folder (<span class="mono">tests/support/world.rs</span>), fake IMAP and SMTP</td><td>104 tests</td><td class="mono">cargo test -p regards-daemon --test agents</td></tr>
+<tr><td>Live IMAP</td><td><span class="mono">live_*</span>, <span class="mono">#[ignore]</span>: daemon tests/live.rs (42), imap tests/login.rs (8)</td><td>50 tests</td><td class="mono">REGARDS_TEST_IMAP=… cargo test … -- --ignored live_</td></tr>
+<tr><td>Web unit</td><td>apps/desktop/src/**/*.test.ts, run by vitest</td><td>38 files</td><td class="mono">npm test</td></tr>
+<tr><td>Screen</td><td>*.screen.test.tsx: jsdom, Testing Library, <span class="mono">invoke</span> mocked</td><td>14 files</td><td class="mono">npm test</td></tr>
+</table>
+<div class="cols2" style="gap:32px; margin-top:28px">
+<div class="note why"><p class="tag">Why fake servers</p><p><span class="mono">world.rs</span>: “for tests that run everywhere, without a mail server”. The live tests add a real Dovecot, in a CI job of their own.</p></div>
+<div class="note inreg"><p class="tag">Fixed for every run</p><p>Vitest runs in English (<span class="mono">test-setup.ts</span>) and in <span class="mono">TZ: "Europe/Zurich"</span> (vitest.config.ts), for the dates.</p></div>
+</div>
+<p class="files"><b>Files</b>crates/regards-daemon/tests/support/world.rs, apps/desktop/vitest.config.ts</p>
+<aside>Regards has five kinds of tests, and each lives in a set place. The numbers here were counted in the source at this commit, by their test attributes and file names, not taken from a test run, so treat them as sizes rather than exact totals. Rust unit tests sit in a mod tests at the foot of the module they test: 292 in the crates and 42 in the Tauri shell. Integration tests are in each crate's tests folder, 29 files with 157 tests, 104 of which run every time. The daemon's start a real daemon on a scratch data folder through tests/support/world.rs, with its account served by fake IMAP and SMTP servers that the imap and smtp crates also use, and talk to it over the real pipe as the app or an agent would. The CLI's tools test runs the real regards binary. 53 of these are marked ignore and run only on demand: the 50 live tests against Dovecot, two benchmarks on 100,000 messages, and one that looks up real domains on the network. On the web side, vitest runs 38 files of plain unit tests and 14 screen tests, which render a component in jsdom with Testing Library and mock Tauri's invoke. Every web test reads the app in English and in the Zurich time zone, so dates come out the same on any computer.</aside>
+</section>

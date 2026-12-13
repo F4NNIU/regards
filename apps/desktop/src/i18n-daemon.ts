@@ -86,3 +86,93 @@ function done(text: string): string {
   }
   return text;
 }
+
+/**
+ * What went wrong, as the service wrote it: "the server refused the user
+ * name or password: 535 Authentication failed". Its own words are said in
+ * the app's language; what a server or the system said after them stays as
+ * they said it.
+ */
+export function serviceError(text: string): string;
+export function serviceError(text: string | null | undefined): string | null;
+export function serviceError(text: string | null | undefined): string | null {
+  if (text == null) return null;
+  return spoken() === "en" ? text : wrong(text);
+}
+
+/** The service's errors that are a whole sentence, with nothing after them. */
+export const ERRORS_ALONE = [
+  "the account no longer exists",
+  "the saved password is missing; remove the account and add it again",
+  "the saved sign-in is missing; sign in again",
+  "the account or the message no longer exists",
+  "the server does not allow password sign-in on this connection",
+  "this server does not take OAuth sign-in",
+  "the user name or password contains characters IMAP cannot send",
+  "the server ended the connection",
+  "the server closed the connection",
+  // Sending.
+  "there are no recipients",
+  "the server is not accepting mail",
+  "the server refused EHLO",
+  "the server refused STARTTLS",
+  "the server refused sign-in",
+  "the server refused the user name",
+  "sign-in failed for now",
+  "the server refused the sender",
+  "the server refused the message",
+  "the server did not accept the message",
+  "the server does not offer STARTTLS, so the password cannot be sent safely",
+  "this server does not take OAuth sign-in (AUTH XOAUTH2)",
+  "the server offers no password sign-in (AUTH PLAIN or LOGIN)",
+  "an address has non-ASCII characters, which this server cannot take",
+  "the server did not confirm the message in time; it may or may not have been sent",
+  "the server sent unexpected data when starting encryption",
+];
+
+/** What the service was doing when a server did not answer in time. */
+export const WAITED_FOR = ["connecting", "starting TLS", "waiting for the server greeting", "sending the message"];
+
+/** The service's errors that name something, or end with what a server or the system said. */
+const ERRORS: [RegExp, (match: RegExpExecArray) => string][] = [
+  // A server's refusal: what it refused, then its own reply.
+  [/^(.+?): the server said (\d{3}) ?(.*)$/s, (m) => t("{problem}: the server said {code} {reply}", { problem: wrong(m[1]), code: m[2], reply: m[3] })],
+  [/^the server refused the recipient (.+)$/s, (m) => t("the server refused the recipient {address}", { address: m[1] })],
+  [/^the server did not answer in time \((.+)\)$/, (m) => t("the server did not answer in time ({step})", { step: WAITED_FOR.includes(m[1]) ? tc("waited for", m[1]) : m[1] })],
+  [/^the system credential store is not available: (.*)$/s, (m) => t("the system credential store is not available: {problem}", { problem: wrong(m[1]) })],
+  [/^could not save the result: (.*)$/s, (m) => t("could not save the result: {problem}", { problem: wrong(m[1]) })],
+  [/^could not read the message: (.*)$/s, (m) => t("could not read the message: {problem}", { problem: wrong(m[1]) })],
+  // Signing in with a provider (Google, Microsoft).
+  [/^the sign-in with (.+) has expired or was withdrawn; sign in again$/, (m) => t("the sign-in with {provider} has expired or was withdrawn; sign in again", { provider: m[1] })],
+  [/^signing in with (.+) is not available in this version of Regards$/, (m) => t("signing in with {provider} is not available in this version of Regards", { provider: m[1] })],
+  [/^could not reach (.+?) to renew the sign-in: (.*)$/s, (m) => t("could not reach {provider} to renew the sign-in: {problem}", { provider: m[1], problem: wrong(m[2]) })],
+  [/^(.+?) did not renew the sign-in: (.*)$/s, (m) => t("{provider} did not renew the sign-in: {problem}", { provider: m[1], problem: wrong(m[2]) })],
+  // Reaching and reading a server.
+  [/^the server refused the user name or password: (.*)$/s, (m) => t("the server refused the user name or password: {problem}", { problem: wrong(m[1]) })],
+  [/^the server refused the sign-in: (.*)$/s, (m) => t("the server refused the sign-in: {problem}", { problem: wrong(m[1]) })],
+  [/^the server's security certificate was not accepted: (.*)$/s, (m) => t("the server's security certificate was not accepted: {problem}", { problem: wrong(m[1]) })],
+  [/^the server offers no encryption Regards can use: (.*)$/s, (m) => t("the server offers no encryption Regards can use: {problem}", { problem: wrong(m[1]) })],
+  [/^this does not look like an IMAP server: (.*)$/s, (m) => t("this does not look like an IMAP server: {problem}", { problem: wrong(m[1]) })],
+  [/^unexpected server behaviour: (.*)$/s, (m) => t("unexpected server behaviour: {problem}", { problem: wrong(m[1]) })],
+  [/^cannot reach (\S+): (.*)$/s, (m) => t("cannot reach {server}: {problem}", { server: m[1], problem: wrong(m[2]) })],
+  [/^connection to (\S+) failed: (.*)$/s, (m) => t("connection to {server} failed: {problem}", { server: m[1], problem: wrong(m[2]) })],
+  [/^"(.*)" is not a valid server name$/, (m) => t("“{server}” is not a valid server name", { server: m[1] })],
+  [/^cannot load the system certificates: (.*)$/s, (m) => t("cannot load the system certificates: {problem}", { problem: wrong(m[1]) })],
+  [/^connection lost: (.*)$/s, (m) => t("connection lost: {problem}", { problem: wrong(m[1]) })],
+  // Sending.
+  [/^the message is larger than the server accepts \((\d+) KB, at most (\d+) KB\)$/, (m) => t("the message is larger than the server accepts ({size} KB, at most {limit} KB)", { size: m[1], limit: m[2] })],
+  [
+    /^the connection was lost while the server was accepting the message \((.*)\); it may or may not have been sent$/s,
+    (m) => t("the connection was lost while the server was accepting the message ({problem}); it may or may not have been sent", { problem: wrong(m[1]) }),
+  ],
+  [/^the connection was lost: (.*)$/s, (m) => t("the connection was lost: {problem}", { problem: wrong(m[1]) })],
+];
+
+function wrong(text: string): string {
+  if (ERRORS_ALONE.includes(text)) return t(text);
+  for (const [pattern, say] of ERRORS) {
+    const match = pattern.exec(text);
+    if (match) return say(match);
+  }
+  return text;
+}

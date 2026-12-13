@@ -131,6 +131,29 @@ describe("the French table", () => {
       }
     }
   });
+
+  it("says every text the app writes with t() or tn()", () => {
+    const sources: Record<string, string> = import.meta.glob(["./**/*.{ts,tsx}", "!./**/*.test.*", "!./i18n-fr.ts", "!./i18n-zh.ts"], {
+      query: "?raw",
+      import: "default",
+      eager: true,
+    });
+    const missing: string[] = [];
+    for (const [file, source] of Object.entries(sources)) {
+      // Code only: an example in a comment is not something the app shows.
+      const code = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+      const texts = [
+        ...[...code.matchAll(/\bt\(\s*"((?:[^"\\]|\\.)*)"/g)].map((match) => match[1]),
+        // tn(count, one, other): the table keys it by `other`.
+        ...[...code.matchAll(/\btn\([^,()]+,\s*"(?:[^"\\]|\\.)*",\s*"((?:[^"\\]|\\.)*)"/g)].map((match) => match[1]),
+      ];
+      for (const text of texts) {
+        const english = JSON.parse(`"${text}"`) as string;
+        if (!(english in FR)) missing.push(`${file}: ${english}`);
+      }
+    }
+    expect(missing).toEqual([]);
+  });
 });
 
 describe("the Chinese table", () => {

@@ -1,0 +1,33 @@
+<section id="data-dir-code">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 1: Find your way</p>
+<h2>DataDirs names every file Regards keeps</h2>
+<div class="split" style="grid-template-columns:1fr 740px; gap:44px">
+<table class="tbl tight gloss" style="table-layout:fixed; align-self:start">
+<tr><th style="width:230px">In the folder</th><th>Method, and what it is</th></tr>
+<tr><td class="mono">daemon.lock</td><td><span class="mono">lock_file()</span>: held by the running daemon</td></tr>
+<tr><td class="mono">run/</td><td><span class="mono">runtime()</span>: <span class="mono">daemon.sock</span> on macOS and Linux</td></tr>
+<tr><td class="mono">mail.db</td><td><span class="mono">mail_db()</span>: the database, in WAL mode</td></tr>
+<tr><td class="mono">search.db</td><td><span class="mono">search_db()</span>: the index; it can be rebuilt</td></tr>
+<tr><td class="mono">blobs/</td><td><span class="mono">blobs()</span>: downloaded messages</td></tr>
+<tr><td class="mono">opened/</td><td><span class="mono">opened()</span>: attachments opened; emptied at start</td></tr>
+<tr><td class="mono">backups/</td><td><span class="mono">backups()</span>: <span class="mono">mail.db</span> before a migration, 3 kept</td></tr>
+<tr><td class="mono">desktop.json</td><td><span class="mono">desktop_settings()</span>: the app’s own settings</td></tr>
+<tr><td class="mono">erase-pending</td><td><span class="mono">erase_marker()</span>: an erase to finish at start</td></tr>
+<tr><td class="mono">logs/</td><td><span class="mono">daemon_log()</span>, <span class="mono">app_log()</span>, <span class="mono">connection_log()</span></td></tr>
+<tr><td class="mono">*.exe</td><td>Windows: the installed programs, kept by an erase</td></tr>
+</table>
+<div class="col" style="gap:20px">
+<div class="card c-store" style="gap:6px; padding:22px 28px"><p class="kicker">Where it is</p>
+<p><b class="ink">Windows</b> <span class="mono">%LOCALAPPDATA%\Regards</span></p>
+<p><b class="ink">macOS</b> <span class="mono">~/Library/Application Support/Regards</span></p>
+<p><b class="ink">Linux</b> <span class="mono">$XDG_DATA_HOME/Regards</span></p>
+<p><span class="mono">REGARDS_DATA_DIR</span> overrides all three.</p></div>
+<div class="card c-store" style="gap:6px; padding:22px 28px"><p class="kicker">The scope id</p>
+<p><span class="mono">scope_id()</span>: 64-bit FNV-1a of the path, lower-cased on Windows and macOS, in 16 hex digits. It names the pipe <span class="mono" style="font-variant-ligatures:none">\\.\pipe\regards-&lt;scope id&gt;</span>; it is not a secret.</p></div>
+<div class="note why"><p><b class="ink">Why one folder per daemon:</b> the lock, the pipe and the database all follow from the path, so a dev or test daemon elsewhere never meets yours.</p></div>
+</div>
+</div>
+<p class="files"><b>Files</b>crates/regards-core/src/paths.rs, crates/regards-ipc/src/endpoint.rs, crates/regards-daemon/src/lib.rs</p>
+<aside>Every path Regards uses comes from one small struct, DataDirs, in regards-core’s paths.rs. DataDirs::resolve reads REGARDS_DATA_DIR first, the constant DATA_DIR_ENV, and otherwise takes the platform’s per-user local data folder and adds Regards: under LOCALAPPDATA on Windows, Application Support on macOS, and the XDG data home on Linux. On Unix the daemon sets the folder to mode 0700 when it starts. Each file then has a method, so no code builds a path by hand: daemon.lock is the lock the running daemon holds, run holds the Unix socket, mail.db is the database in WAL mode, search.db the index, blobs the downloaded messages, opened the attachments the person opened, emptied when the daemon starts, and backups a copy of mail.db before each migration, three kept. desktop.json is the app’s settings, and logs holds the three logs of the next slide. On Windows the installer puts its programs in the same folder, so erasing everything keeps the .exe files at the top. scope_id hashes the normalized path into sixteen hex digits that name the Windows pipe; because a different folder gives a different pipe and a different lock, a test or dev daemon can never meet your real one.</aside>
+</section>

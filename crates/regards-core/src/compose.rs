@@ -34,7 +34,8 @@ pub struct AutoCopy {
 
 impl AutoCopy {
     /// Add it to a new draft's recipients, unless the address is one of them.
-    pub fn apply(&self, to: &[Person], cc: &mut Vec<Person>, bcc: &mut Vec<Person>) {
+    /// True when it was added, so the caller can remember what to take back.
+    pub fn apply(&self, to: &[Person], cc: &mut Vec<Person>, bcc: &mut Vec<Person>) -> bool {
         let there = to.iter().chain(cc.iter()).chain(bcc.iter()).any(|person| {
             person
                 .address
@@ -42,7 +43,7 @@ impl AutoCopy {
                 .is_some_and(|address| address.eq_ignore_ascii_case(&self.address))
         });
         if there {
-            return;
+            return false;
         }
         let copy = Person {
             name: None,
@@ -52,6 +53,38 @@ impl AutoCopy {
             CopyKind::Cc => cc.push(copy),
             CopyKind::Bcc => bcc.push(copy),
         }
+        true
+    }
+
+    /// Take back the copy `apply` added: the one in this field, with this
+    /// address. A real recipient with the same address stays; so does a copy
+    /// the person moved to the other field.
+    pub fn remove(&self, cc: &mut Vec<Person>, bcc: &mut Vec<Person>) {
+        let field = match self.kind {
+            CopyKind::Cc => cc,
+            CopyKind::Bcc => bcc,
+        };
+        field.retain(|person| {
+            !person
+                .address
+                .as_deref()
+                .is_some_and(|address| address.eq_ignore_ascii_case(&self.address))
+        });
+    }
+
+    /// Whether the copy `apply` added is still where it put it. When it is
+    /// gone (or moved), the draft no longer owns the mark.
+    pub fn still_there(&self, cc: &[Person], bcc: &[Person]) -> bool {
+        let field = match self.kind {
+            CopyKind::Cc => cc,
+            CopyKind::Bcc => bcc,
+        };
+        field.iter().any(|person| {
+            person
+                .address
+                .as_deref()
+                .is_some_and(|address| address.eq_ignore_ascii_case(&self.address))
+        })
     }
 }
 
@@ -334,22 +367,100 @@ pub fn new_message_id(from_address: &str) -> String {
 
 /// "Re: subject", without piling up prefixes.
 pub fn reply_subject(subject: &str) -> String {
-    prefixed("Re: ", subject, &["re:", "aw:", "sv:", "antw:", "réf:", "ref:"])
+    let (found, rest) = split_prefixes(subject);
+    let mut subject = String::with_capacity(rest.len() + 10);
+    subject.push_str("Re: ");
+    // A reply to a forward says so: the forward is part of the conversation.
+    if found.contains(&Prefix::Forward) {
+        subject.push_str("Fwd: ");
+    }
+    subject.push_str(rest.trim_end());
+    subject
 }
 
 /// "Fwd: subject", without piling up prefixes.
 pub fn forward_subject(subject: &str) -> String {
-    prefixed("Fwd: ", subject, &["fwd:", "fw:", "wg:", "tr:", "rv:"])
+    let (_, rest) = split_prefixes(subject);
+    let rest = rest.trim_end();
+    let mut subject = String::with_capacity(rest.len() + 6);
+    subject.push_str("Fwd: ");
+    subject.push_str(rest);
+    subject
 }
 
-fn prefixed(prefix: &str, subject: &str, known: &[&str]) -> String {
-    let subject = subject.trim();
-    let lower = subject.to_lowercase();
-    if known.iter().any(|p| lower.starts_with(p)) {
-        subject.to_owned()
-    } else {
-        format!("{prefix}{subject}")
+/// What a subject line's prefix stands for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Prefix {
+    Reply,
+    Forward,
+}
+
+/// Words that mean "reply", in the languages the people writing use.
+const REPLY_PREFIXES: &[&str] = &["re", "aw", "sv", "antw", "réf", "ref", "回复", "答复", "回覆"];
+/// Words that mean "forward".
+const FORWARD_PREFIXES: &[&str] = &["fwd", "fw", "wg", "tr", "rv", "转发", "轉寄", "转寄"];
+/// Deep enough for a mail loop gone long, shallow enough to stay bounded.
+const MAX_PREFIXES: usize = 32;
+
+/// The prefixes a subject opens with, in the order written, and what is left of it.
+fn split_prefixes(subject: &str) -> (Vec<Prefix>, &str) {
+    let mut found = Vec::new();
+    let mut rest = subject;
+    while found.len() < MAX_PREFIXES {
+        let Some((prefix, after)) = leading_prefix(rest) else {
+            break;
+        };
+        found.push(prefix);
+        rest = after;
     }
+    (found, rest)
+}
+
+/// The prefix `text` opens with, if it opens with one, and what follows it.
+fn leading_prefix(text: &str) -> Option<(Prefix, &str)> {
+    let text = trim_space(text);
+    for (prefix, words) in [(Prefix::Reply, REPLY_PREFIXES), (Prefix::Forward, FORWARD_PREFIXES)] {
+        for word in words {
+            let Some(after) = strip_word(text, word) else { continue };
+            // A word alone is not a prefix: "Réunion: notes" has no prefix in it.
+            let Some(after) = colon(after) else { continue };
+            return Some((prefix, trim_space(after)));
+        }
+    }
+    None
+}
+
+/// What follows a `:` or `：` ending a prefix word, Outlook's "RE[2]:" count allowed.
+fn colon(text: &str) -> Option<&str> {
+    let text = trim_space(text);
+    let counted = match text.strip_prefix('[') {
+        Some(inner) if inner.starts_with(|c: char| c.is_ascii_digit()) => {
+            let count = inner.trim_start_matches(|c: char| c.is_ascii_digit());
+            count.strip_prefix(']').map(trim_space)
+        }
+        _ => None,
+    };
+    let text = counted.unwrap_or(text);
+    text.strip_prefix(':').or_else(|| text.strip_prefix('：'))
+}
+
+/// `text` without its leading `word`, compared letter by letter without case.
+fn strip_word<'a>(text: &'a str, word: &str) -> Option<&'a str> {
+    let mut rest = text;
+    for letter in word.chars() {
+        let mut letters = rest.chars();
+        let found = letters.next()?;
+        if !found.to_lowercase().eq(letter.to_lowercase()) {
+            return None;
+        }
+        rest = letters.as_str();
+    }
+    Some(rest)
+}
+
+/// Spaces a client may write around a prefix's word and colon, the full-width ones too.
+fn trim_space(text: &str) -> &str {
+    text.trim_start_matches([' ', '\t', '\u{3000}', '\u{a0}'])
 }
 
 /// References for a reply: the parent's, then the parent itself, the oldest dropped first.
@@ -825,16 +936,44 @@ mod tests {
             address: "archive@example.test".into(),
         };
         let (mut cc, mut bcc) = (Vec::new(), Vec::new());
-        copy.apply(&[person("bob@example.test")], &mut cc, &mut bcc);
+        assert!(copy.apply(&[person("bob@example.test")], &mut cc, &mut bcc));
         assert!(cc.is_empty());
         assert_eq!(bcc, [person("archive@example.test")]);
-        // Already addressed, in any field or case: not again.
-        copy.apply(&[], &mut cc, &mut bcc);
+        // Already addressed, in any field or case: not again, and not marked.
+        assert!(!copy.apply(&[], &mut cc, &mut bcc));
         assert_eq!(bcc.len(), 1);
         let mut cc = vec![person("Archive@Example.test")];
         let mut bcc = Vec::new();
-        copy.apply(&[], &mut cc, &mut bcc);
+        assert!(!copy.apply(&[], &mut cc, &mut bcc));
         assert!(bcc.is_empty());
+    }
+
+    #[test]
+    fn an_automatic_copy_is_taken_back_out() {
+        let copy = AutoCopy {
+            kind: CopyKind::Bcc,
+            address: "archive@example.test".into(),
+        };
+        // Only the marked field, whatever case the address was saved in.
+        // A real Cc recipient with the same address is not the automatic copy.
+        let (mut cc, mut bcc) = (
+            vec![person(None, "Archive@Example.test")],
+            vec![person(None, "Archive@Example.test"), person(None, "bob@example.test")],
+        );
+        assert!(copy.still_there(&cc, &bcc));
+        copy.remove(&mut cc, &mut bcc);
+        assert_eq!(cc, [person(None, "Archive@Example.test")]);
+        assert_eq!(bcc, [person(None, "bob@example.test")]);
+        assert!(!copy.still_there(&cc, &bcc));
+        // A copy moved to the other field is no longer ours to take.
+        let mut cc = vec![person(None, "archive@example.test")];
+        let mut bcc = vec![Person {
+            name: None,
+            address: None,
+        }];
+        copy.remove(&mut cc, &mut bcc);
+        assert_eq!(cc.len(), 1);
+        assert_eq!(bcc.len(), 1);
     }
 
     fn person(name: Option<&str>, address: &str) -> Person {
@@ -1089,12 +1228,32 @@ mod tests {
 
     #[test]
     fn subjects_do_not_pile_up_prefixes() {
-        assert_eq!(reply_subject("Plans"), "Re: Plans");
-        assert_eq!(reply_subject("Re: Plans"), "Re: Plans");
-        assert_eq!(reply_subject("AW: Pläne"), "AW: Pläne");
-        assert_eq!(reply_subject(""), "Re: ");
-        assert_eq!(forward_subject("Plans"), "Fwd: Plans");
-        assert_eq!(forward_subject("TR: Plans"), "TR: Plans");
+        // (the subject written, the reply's, the forward's)
+        let cases = [
+            ("Plans", "Re: Plans", "Fwd: Plans"),
+            ("回复：季度预算", "Re: 季度预算", "Fwd: 季度预算"),
+            ("Re: 回复：季度预算", "Re: 季度预算", "Fwd: 季度预算"),
+            ("Fw:回复：会议纪要", "Re: Fwd: 会议纪要", "Fwd: 会议纪要"),
+            ("RE :  转发：Re:Fwd: 周报", "Re: Fwd: 周报", "Fwd: 周报"),
+            ("RE[2]: Plans", "Re: Plans", "Fwd: Plans"),
+            ("Fwd: Re: Plans", "Re: Fwd: Plans", "Fwd: Plans"),
+            ("Re: Plans", "Re: Plans", "Fwd: Plans"),
+            ("AW: Pläne", "Re: Pläne", "Fwd: Pläne"),
+            ("TR: Plans", "Re: Fwd: Plans", "Fwd: Plans"),
+            // A word that is no prefix stays where it is.
+            ("Réunion: notes", "Re: Réunion: notes", "Fwd: Réunion: notes"),
+            ("Refund: notes", "Re: Refund: notes", "Fwd: Refund: notes"),
+            ("", "Re: ", "Fwd: "),
+            ("Re: ", "Re: ", "Fwd: "),
+            ("   ", "Re: ", "Fwd: "),
+        ];
+        for (subject, replied, forwarded) in cases {
+            assert_eq!(reply_subject(subject), replied, "{subject:?} replied to");
+            assert_eq!(forward_subject(subject), forwarded, "{subject:?} forwarded");
+            // Cleaning a cleaned subject changes nothing.
+            assert_eq!(reply_subject(replied), replied, "{replied:?} replied to again");
+            assert_eq!(forward_subject(forwarded), forwarded, "{forwarded:?} forwarded again");
+        }
     }
 
     #[test]

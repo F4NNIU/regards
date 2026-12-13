@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { FR } from "./i18n-fr";
 import { ZH } from "./i18n-zh";
-import { UNDONE, fromService } from "./i18n-daemon";
+import { ERRORS_ALONE, UNDONE, WAITED_FOR, fromService, serviceError } from "./i18n-daemon";
 import { setPrefs } from "./prefs";
 
 afterEach(() => setPrefs({ language: "en" }));
@@ -43,5 +43,90 @@ describe("what the background service writes", () => {
 
   it("has a Chinese word for every undo word", () => {
     for (const word of UNDONE) expect(ZH[`undo|${word}`], word).toBeTruthy();
+  });
+});
+
+/** One of each error the service writes, word for word as its sources do. */
+const ERRORS_SEEN = [
+  "the saved password is missing; remove the account and add it again",
+  "the server refused the recipient tomas@herrera-tiles.example: the server said 550 5.1.1 no such mailbox",
+  "the server refused the recipient tomas@herrera-tiles.example",
+  "the server did not answer in time (connecting)",
+  "the server did not answer in time (AUTHENTICATE)",
+  "the system credential store is not available: no keyring",
+  "could not save the result: database is locked",
+  "could not read the message: no such file",
+  "the sign-in with Microsoft has expired or was withdrawn; sign in again",
+  "signing in with Google is not available in this version of Regards",
+  "could not reach Google to renew the sign-in: dns error",
+  "Microsoft did not renew the sign-in: invalid_grant",
+  "the server refused the user name or password: [AUTHENTICATIONFAILED] Invalid credentials",
+  "the server refused the sign-in: 535 5.7.3 Authentication unsuccessful",
+  "the server's security certificate was not accepted: invalid peer certificate: Expired",
+  "the server offers no encryption Regards can use: received fatal alert: HandshakeFailure",
+  "this does not look like an IMAP server: unexpected greeting",
+  "unexpected server behaviour: the server closed the connection",
+  "cannot reach imap.example.org:993: No such host is known. (os error 11001)",
+  "connection to imap.example.org:993 failed: connection reset",
+  '"imap example" is not a valid server name',
+  "cannot load the system certificates: no certificates found",
+  "connection lost: broken pipe",
+  "the message is larger than the server accepts (30000 KB, at most 25600 KB)",
+  "the connection was lost while the server was accepting the message (broken pipe); it may or may not have been sent",
+  "the connection was lost: broken pipe",
+];
+
+describe("what went wrong, as the background service says it", () => {
+  it("stays as written in English", () => {
+    for (const error of ERRORS_SEEN) expect(serviceError(error)).toBe(error);
+    expect(serviceError(null)).toBeNull();
+  });
+
+  it("is said in French, with what the server said kept as it said it", () => {
+    setPrefs({ language: "fr" });
+    expect(serviceError("the saved password is missing; remove the account and add it again")).toBe(
+      "le mot de passe enregistré est introuvable ; supprimez le compte et ajoutez-le de nouveau",
+    );
+    expect(serviceError("the server refused the user name or password: [AUTHENTICATIONFAILED] Invalid credentials")).toBe(
+      "le serveur a refusé le nom d’utilisateur ou le mot de passe : [AUTHENTICATIONFAILED] Invalid credentials",
+    );
+    expect(serviceError("the server refused the recipient tomas@herrera-tiles.example: the server said 550 5.1.1 no such mailbox")).toBe(
+      "le serveur a refusé le destinataire tomas@herrera-tiles.example : le serveur a répondu 550 5.1.1 no such mailbox",
+    );
+    expect(serviceError("the server did not answer in time (connecting)")).toBe("le serveur n’a pas répondu à temps (connexion)");
+    expect(serviceError("the server did not answer in time (AUTHENTICATE)")).toBe("le serveur n’a pas répondu à temps (AUTHENTICATE)");
+    expect(serviceError("unexpected server behaviour: the server closed the connection")).toBe(
+      "comportement inattendu du serveur : le serveur a fermé la connexion",
+    );
+    expect(serviceError("the sign-in with Microsoft has expired or was withdrawn; sign in again")).toBe(
+      "la connexion à Microsoft a expiré ou a été retirée ; reconnectez-vous",
+    );
+    // Anything else, as written.
+    expect(serviceError("Something new")).toBe("Something new");
+  });
+
+  it("knows every error it is shown in French and in Chinese", () => {
+    for (const language of ["fr", "zh"] as const) {
+      setPrefs({ language });
+      for (const error of ERRORS_SEEN) expect(serviceError(error), `${language}: ${error}`).not.toBe(error);
+      for (const error of ERRORS_ALONE) expect(serviceError(error), `${language}: ${error}`).not.toBe(error);
+    }
+    for (const text of ERRORS_ALONE) {
+      expect(FR[text], text).toBeTruthy();
+      expect(ZH[text], text).toBeTruthy();
+    }
+    for (const step of WAITED_FOR) {
+      expect(FR[`waited for|${step}`], step).toBeTruthy();
+      expect(ZH[`waited for|${step}`], step).toBeTruthy();
+    }
+  });
+
+  it("is said in Chinese", () => {
+    setPrefs({ language: "zh" });
+    expect(serviceError("the saved password is missing; remove the account and add it again")).toBe("找不到已保存的密码；请移除该账户后重新添加");
+    expect(serviceError("the server refused the user name or password: [AUTHENTICATIONFAILED] Invalid credentials")).toBe(
+      "服务器拒绝了用户名或密码：[AUTHENTICATIONFAILED] Invalid credentials",
+    );
+    expect(serviceError("the server did not answer in time (connecting)")).toBe("服务器未及时响应（连接）");
   });
 });

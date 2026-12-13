@@ -26,11 +26,12 @@
 use crate::StoreError;
 use crate::messages::{self, Cursor, Message};
 use regards_core::search::{self as language, Query};
+use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use std::path::Path;
 
 /// The index's schema; another one rebuilds it.
-const VERSION: i64 = 1;
+const VERSION: i64 = 2;
 /// The most of a message's text that is indexed, in bytes.
 const MAX_TEXT: usize = 64 * 1024;
 /// Best matches put first on a search's first page.
@@ -42,6 +43,20 @@ const FEW: u32 = 2_000;
 /// Attach `search.db` as `search`; read-only connections attach it read-only.
 pub(crate) fn attach(conn: &Connection, path: &Path) -> Result<(), StoreError> {
     conn.execute("ATTACH DATABASE ?1 AS search", [path.to_string_lossy()])?;
+    Ok(())
+}
+
+/// The Rust helper the index SQL uses to split Chinese into words.
+pub(crate) fn register_functions(conn: &Connection) -> Result<(), StoreError> {
+    conn.create_scalar_function(
+        "fts_segment",
+        1,
+        FunctionFlags::SQLITE_DETERMINISTIC | FunctionFlags::SQLITE_INNOCUOUS,
+        |ctx| {
+            let text: String = ctx.get(0)?;
+            Ok(language::segment_for_fts(&text))
+        },
+    )?;
     Ok(())
 }
 
@@ -101,15 +116,23 @@ fn indexed(m: &str) -> String {
              FROM json_each(CASE WHEN json_valid({m}.{column}) THEN {m}.{column} END) p), '')"
         )
     };
-    format!(
-        "{m}.id, COALESCE({m}.subject, ''), COALESCE({m}.from_name, '') || ' ' || COALESCE({m}.from_address, ''), \
-         {to} || ' ' || {cc}, \
-         COALESCE(NULLIF((SELECT t.body FROM search.texts t \
+    let segment = |expr: &str| format!("fts_segment({expr})");
+    let subject = format!("COALESCE({m}.subject, '')");
+    let sender = format!("COALESCE({m}.from_name, '') || ' ' || COALESCE({m}.from_address, '')");
+    let recipients = format!("{} || ' ' || {}", people("to_json"), people("cc_json"));
+    let body = format!(
+        "COALESCE(NULLIF((SELECT t.body FROM search.texts t \
              WHERE t.account_id = (SELECT b.account_id FROM main.mailboxes b WHERE b.id = {m}.mailbox_id) \
              AND t.message_id = {key}), ''), {m}.preview, '')",
-        to = people("to_json"),
-        cc = people("cc_json"),
         key = text_key(m),
+    );
+    format!(
+        "{}.id, {}, {}, {}, {}",
+        m,
+        segment(&subject),
+        segment(&sender),
+        segment(&recipients),
+        segment(&body),
     )
 }
 
@@ -252,8 +275,9 @@ pub fn forget_texts(tx: &Transaction<'_>, before: i64) -> Result<usize, StoreErr
 /// Only if that search finds something, in `accounts` as the search would:
 /// a suggestion never tells of mail out of reach.
 ///
-/// Phrases, words of fewer than three letters and those with digits are
-/// left as typed. The first letter is taken to be right: few typos are there,
+/// Phrases, words of fewer than three letters, those with digits and Chinese
+/// words are left as typed: for Chinese, word breaks rather than spelling are
+/// what matters. The first letter is taken to be right: few typos are there,
 /// and the words to compare are then a part of the list.
 pub fn suggest(conn: &Connection, input: &str, accounts: Option<&[String]>) -> Result<Option<String>, StoreError> {
     if !available(conn)? {
@@ -264,7 +288,11 @@ pub fn suggest(conn: &Connection, input: &str, accounts: Option<&[String]>) -> R
     let mut changed = false;
     for term in query.terms.iter().filter(|term| !term.negated) {
         let word = term.text.as_str();
-        if word.chars().count() < 3 || !word.chars().all(char::is_alphabetic) || known(conn, word, term.prefix)? {
+        if word.chars().count() < 3
+            || !word.chars().all(char::is_alphabetic)
+            || word.chars().any(language::is_han)
+            || known(conn, word, term.prefix)?
+        {
             continue;
         }
         if let Some(better) = nearest(conn, &language::fold(word))?
@@ -726,6 +754,68 @@ mod tests {
             None,
             "only what the search could find"
         );
+    }
+
+    #[tokio::test]
+    async fn chinese_words_are_found_inside_a_sentence() {
+        let (_temp, store, [inbox, ..]) = store().await;
+        store
+            .write(move |tx| {
+                messages::upsert(
+                    tx,
+                    inbox,
+                    &[
+                        mail(1, "关于中文分词的实现", person("张伟", "zhang@example.org"), 1_000),
+                        mail(2, "Garden plot", person("Ann", "ann@example.org"), 2_000),
+                    ],
+                )
+            })
+            .await
+            .unwrap();
+        let row = store
+            .read(move |conn| {
+                Ok(messages::list(conn, inbox, 10, None)?
+                    .into_iter()
+                    .find(|m| m.subject == "关于中文分词的实现")
+                    .unwrap())
+            })
+            .await
+            .unwrap();
+        let message_id = row.message_id.clone();
+        store
+            .write(move |tx| set_text(tx, "a1", row.id, message_id.as_deref(), "中文分词测试，会议纪要。", 5))
+            .await
+            .unwrap();
+
+        assert_eq!(find(&store, "分词").await, ["关于中文分词的实现"]);
+        assert_eq!(find(&store, "实现").await, ["关于中文分词的实现"]);
+        assert_eq!(find(&store, "中文分词").await, ["关于中文分词的实现"]);
+        assert_eq!(find(&store, "会议纪要").await, ["关于中文分词的实现"]);
+        assert_eq!(find(&store, "subject:分词").await, ["关于中文分词的实现"]);
+        assert_eq!(find(&store, "张伟").await, ["关于中文分词的实现"]);
+        assert_eq!(find(&store, "garden").await, ["Garden plot"], "English still works");
+        assert_eq!(find(&store, "\"中文分词\"").await, ["关于中文分词的实现"]);
+    }
+
+    #[tokio::test]
+    async fn a_chinese_phrase_keeps_the_order_of_its_pairs() {
+        let (_temp, store, [inbox, ..]) = store().await;
+        store
+            .write(move |tx| {
+                messages::upsert(
+                    tx,
+                    inbox,
+                    &[
+                        mail(1, "语言模型", person("A", "a@example.org"), 1_000),
+                        mail(2, "模型语言", person("B", "b@example.org"), 2_000),
+                    ],
+                )
+            })
+            .await
+            .unwrap();
+
+        assert_eq!(find(&store, "\"语言模型\"").await, ["语言模型"]);
+        assert_eq!(find(&store, "\"模型语言\"").await, ["模型语言"]);
     }
 
     #[tokio::test]
