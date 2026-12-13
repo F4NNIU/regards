@@ -365,7 +365,7 @@ export function ReadingPane({
                   detail={current ? load : null}
                   expanded={expanded.has(entry.message.id)}
                   otherFolder={entry.mailbox_id !== mailboxId}
-                  onToggle={entries.length > 1 ? () => toggle(entry.message.id) : null}
+                  onToggle={() => toggle(entry.message.id)}
                   actionsFor={actionsFor}
                   onPalette={onPalette}
                   onSender={onSender}
@@ -430,8 +430,8 @@ export function ThreadMessage({
   expanded: boolean;
   /** In another folder than the open message (a reply in Sent, say). */
   otherFolder: boolean;
-  /** Expand or collapse; null when it is the only message. */
-  onToggle: (() => void) | null;
+  /** Expand or collapse: every card folds, the only one of a conversation too (#400). */
+  onToggle: () => void;
   actionsFor: (target: Target) => Action[];
   onPalette: Palette;
   onSender?: SenderOpener;
@@ -532,7 +532,7 @@ export function ThreadMessage({
   if (!expanded) {
     return (
       <li className="mail-card collapsed" ref={ref} data-message={message.id}>
-        <button type="button" className="mail-line" aria-expanded={false} onClick={onToggle ?? undefined}>
+        <button type="button" className="mail-line" aria-expanded={false} onClick={onToggle}>
           <Avatar person={message.from} size="sm" />
           <span className={message.seen ? "who" : "who unread"}>{personName(message.from)}</span>
           {/* The start of its text: what the folded message says, without opening it. */}
@@ -633,7 +633,7 @@ export function ThreadMessage({
   // The head of an open card folds it, as the line of a folded one opens it,
   // except on its own controls: the sender's card, the details, the ⋯ menu.
   const foldFromHead = (event: MouseEvent<HTMLDivElement>) => {
-    if (!onToggle || (event.target as HTMLElement).closest("button, a, input")) return;
+    if ((event.target as HTMLElement).closest("button, a, input")) return;
     // Text selected in the head (to copy an address or a date) is not a click to fold.
     if (window.getSelection()?.toString()) return;
     onToggle();
@@ -642,7 +642,7 @@ export function ThreadMessage({
   return (
     <li className="mail-card" ref={ref} data-message={message.id}>
       {/* The folding is the sender's button's too, for the keyboard; this is the pointer's larger target. */}
-      <div className={onToggle ? "mail-head foldable" : "mail-head"} onClick={foldFromHead}>
+      <div className="mail-head foldable" onClick={foldFromHead}>
         {onSender && message.from ? (
           <button
             type="button"
@@ -656,15 +656,9 @@ export function ThreadMessage({
         ) : (
           <Avatar person={message.from} size="sm" />
         )}
-        {onToggle ? (
-          <button type="button" className="mail-who" aria-expanded onClick={onToggle} title={message.from?.address ?? undefined}>
-            {who}
-          </button>
-        ) : (
-          <span className="mail-who" title={message.from?.address ?? undefined}>
-            {who}
-          </span>
-        )}
+        <button type="button" className="mail-who" aria-expanded onClick={onToggle} title={message.from?.address ?? undefined}>
+          {who}
+        </button>
         {ready && (
           <button
             type="button"
