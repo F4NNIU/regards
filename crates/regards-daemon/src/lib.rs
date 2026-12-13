@@ -5,6 +5,7 @@
 //! server talk to it over the local API (ADR-0006).
 
 mod access;
+mod access_requests;
 mod accounts;
 mod actions;
 mod agents;

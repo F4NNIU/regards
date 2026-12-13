@@ -976,7 +976,7 @@ async fn queue_send(
             }
             if agent {
                 let notice = NewNotice {
-                    account_id: account.id.clone(),
+                    account_id: Some(account.id.clone()),
                     kind: Kind::AgentSending,
                     message_id: None,
                     outbox_id: Some(queued),

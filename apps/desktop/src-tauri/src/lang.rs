@@ -162,6 +162,16 @@ const FR: &[(&str, &str)] = &[
         "“{subject}” to {who}. Call it back from the Outbox before it goes.",
         "«\u{a0}{subject}\u{a0}» à {who}. Rappelez-le depuis la boîte d’envoi avant son départ.",
     ),
+    ("An agent asks for access", "Un agent demande un accès"),
+    ("An agent", "Un agent"),
+    (
+        "{who} asks for access to {subject}. Answer in Settings › Agents.",
+        "{who} demande l’accès à {subject}. Répondez dans Paramètres › Agents.",
+    ),
+    (
+        "{who} asks for access to your mail. Answer in Settings › Agents.",
+        "{who} demande l’accès à votre messagerie. Répondez dans Paramètres › Agents.",
+    ),
     ("1 new message", "{count} nouveau message"),
     ("{count} new messages", "{count} nouveaux messages"),
     ("1 back from snooze", "{count} de retour après report"),
@@ -272,6 +282,16 @@ const ZH: &[(&str, &str)] = &[
     (
         "“{subject}” to {who}. Call it back from the Outbox before it goes.",
         "发给{who}的“{subject}”。可在发出前从发件箱撤回。",
+    ),
+    ("An agent asks for access", "有智能体请求访问权限"),
+    ("An agent", "一个智能体"),
+    (
+        "{who} asks for access to {subject}. Answer in Settings › Agents.",
+        "{who} 请求访问 {subject}。请在“设置 › 智能体”中答复。",
+    ),
+    (
+        "{who} asks for access to your mail. Answer in Settings › Agents.",
+        "{who} 请求访问你的邮件。请在“设置 › 智能体”中答复。",
     ),
     ("1 new message", "{count} 封新邮件"),
     ("{count} new messages", "{count} 封新邮件"),
