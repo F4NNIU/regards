@@ -49,6 +49,8 @@ REGARDS_TEST_IMAP=localhost:31993 REGARDS_TEST_IMAP_CA=/path/to/ca.pem \
   cargo test -p regards-imap -p regards-daemon -- --ignored live_
 ```
 
+The contacts test runs the same way against a real CardDAV server, Radicale in CI (see the `Radicale` step in [`ci.yml`](.github/workflows/ci.yml)): add `REGARDS_TEST_CARDDAV=https://localhost:35232/` and `REGARDS_TEST_CARDDAV_CA=/path/to/ca.pem`, and `REGARDS_TEST_CARDDAV_USER` and `REGARDS_TEST_CARDDAV_PASSWORD` if the user is not `ada` with the password `pass`.
+
 Desktop app (development mode with hot reload):
 
 ```sh

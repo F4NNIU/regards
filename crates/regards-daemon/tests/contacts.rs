@@ -4,6 +4,10 @@
 //! suggestion and as a photo; then only what changed fetched; closed to agents with no access; refused
 //! with a wrong password; and forgotten with the server. And a `.vcf` file
 //! imported, without any server: read back, imported again, and removed.
+//!
+//! And, opt-in, against a real server (Radicale in CI):
+//! `REGARDS_TEST_CARDDAV=https://localhost:35232/ REGARDS_TEST_CARDDAV_CA=ca.pem \
+//! cargo test -p regards-daemon --test contacts -- --ignored live_`
 
 #[path = "../../regards-imap/tests/support/fake_imap.rs"]
 mod fake_imap;
@@ -544,4 +548,236 @@ async fn a_file_is_imported_read_imported_again_and_removed() {
     assert!(found.contacts.is_empty());
     let status: ContactsStatusResult = desktop.call(methods::CONTACTS_STATUS, Value::Null).await.unwrap();
     assert!(status.imported.is_empty());
+}
+
+/// A real CardDAV server (Radicale in CI): `REGARDS_TEST_CARDDAV` its
+/// address, `REGARDS_TEST_CARDDAV_CA` the CA that signed its certificate.
+struct LiveDav {
+    url: String,
+    ca: Vec<u8>,
+    user: String,
+    password: String,
+}
+
+fn live_dav() -> LiveDav {
+    let url = std::env::var("REGARDS_TEST_CARDDAV").expect("REGARDS_TEST_CARDDAV=https://localhost:35232/");
+    let ca = std::fs::read(std::env::var("REGARDS_TEST_CARDDAV_CA").expect("REGARDS_TEST_CARDDAV_CA=ca.pem")).unwrap();
+    LiveDav {
+        url: format!("{}/", url.trim_end_matches('/')),
+        ca,
+        user: std::env::var("REGARDS_TEST_CARDDAV_USER").unwrap_or_else(|_| "ada".into()),
+        password: std::env::var("REGARDS_TEST_CARDDAV_PASSWORD").unwrap_or_else(|_| "pass".into()),
+    }
+}
+
+impl LiveDav {
+    /// `method` on `url` as the test's user, as another client would: the
+    /// status the server answered.
+    async fn send(&self, method: &str, url: &str, content_type: &str, body: &str) -> u16 {
+        let tls = regards_net::TlsOptions::platform()
+            .with_extra_roots_pem(&self.ca)
+            .unwrap();
+        let login = format!(
+            "Basic {}",
+            base64(format!("{}:{}", self.user, self.password).as_bytes())
+        );
+        let mut headers = vec![("Authorization", login.as_str())];
+        if !content_type.is_empty() {
+            headers.push(("Content-Type", content_type));
+        }
+        regards_net::https::request(
+            method,
+            url,
+            &headers,
+            body.as_bytes(),
+            1 << 20,
+            Duration::from_secs(30),
+            &tls,
+        )
+        .await
+        .unwrap()
+        .status
+    }
+
+    async fn put(&self, url: &str, card: &str) {
+        let status = self.send("PUT", url, "text/vcard; charset=utf-8", card).await;
+        assert!(matches!(status, 201 | 204), "PUT {url}: {status}");
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs a real CardDAV server (REGARDS_TEST_CARDDAV, REGARDS_TEST_CARDDAV_CA)"]
+async fn live_contacts_sync_from_a_real_server_and_follow_its_changes() {
+    let dav = live_dav();
+    let mut world = World::new(Duration::from_secs(60)).await;
+    world.tls = world.tls.clone().with_extra_roots_pem(&dav.ca).unwrap();
+    let running = world.start().await;
+    let mut desktop = running.desktop;
+    let account = world.add_account(&mut desktop).await;
+
+    // A book of the test's own, so a run finds only its cards.
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let name = format!("Live {nanos}");
+    let book = format!("{}{}/live-{nanos}/", dav.url, dav.user);
+    let made = dav
+        .send(
+            "MKCOL",
+            &book,
+            "application/xml; charset=utf-8",
+            &format!(
+                r#"<?xml version="1.0" encoding="utf-8"?>
+<d:mkcol xmlns:d="DAV:" xmlns:card="urn:ietf:params:xml:ns:carddav"><d:set><d:prop>
+<d:resourcetype><d:collection/><card:addressbook/></d:resourcetype><d:displayname>{name}</d:displayname>
+</d:prop></d:set></d:mkcol>"#
+            ),
+        )
+        .await;
+    assert_eq!(made, 201, "MKCOL {book}");
+    dav.put(&format!("{book}lena.vcf"), &lena()).await;
+    let zoe = |name: &str| {
+        format!(
+            "BEGIN:VCARD\r\nVERSION:4.0\r\nUID:zoe-1\r\nFN:{name}\r\nEMAIL;TYPE=home:zoe@example.test\r\nEND:VCARD\r\n"
+        )
+    };
+    dav.put(&format!("{book}zoe.vcf"), &zoe("Zoë Bianchi")).await;
+
+    let login = |password: &str| ContactsLoginParams {
+        account_id: account.id.clone(),
+        url: Some(dav.url.clone()),
+        username: Some(dav.user.clone()),
+        password: Some(Secret::new(password)),
+        mail_password: false,
+    };
+
+    // A wrong password is refused, and says so.
+    let refused = refusal(
+        desktop
+            .call::<_, ContactsDiscoverResult>(methods::CONTACTS_DISCOVER, login("not-the-password"))
+            .await,
+    );
+    assert_eq!(refused.code, codes::CONTACTS_FAILED);
+    assert_eq!(refused.data.unwrap()["reason"], "auth_failed");
+
+    // Found from the server's address alone, the test's book among the others.
+    let found: ContactsDiscoverResult = desktop
+        .call(methods::CONTACTS_DISCOVER, login(&dav.password))
+        .await
+        .unwrap();
+    let ours = found
+        .books
+        .iter()
+        .find(|found| found.name.as_deref() == Some(name.as_str()))
+        .unwrap_or_else(|| panic!("{name} not found in {:?}", found.books));
+    assert!(ours.suggested);
+    let ours = ours.url.clone();
+
+    let connected: ContactsSource = desktop
+        .call(
+            methods::CONTACTS_CONNECT,
+            ContactsConnectParams {
+                account_id: account.id.clone(),
+                url: Some(dav.url.clone()),
+                username: Some(dav.user.clone()),
+                password: Some(Secret::new(&dav.password)),
+                mail_password: false,
+                books: Some(vec![ours.clone()]),
+            },
+        )
+        .await
+        .unwrap();
+    assert!(connected.own_password);
+
+    let synced = async |desktop: &mut Client, count: u32| {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            let status: ContactsStatusResult = desktop.call(methods::CONTACTS_STATUS, Value::Null).await.unwrap();
+            let source = status.sources.into_iter().next().unwrap();
+            let book = source.books.iter().find(|book| book.url == ours).unwrap();
+            if source.last_sync_at.is_some() && !source.syncing && book.count == count {
+                assert_eq!(source.last_error, None);
+                assert!(book.used);
+                return;
+            }
+            assert!(Instant::now() < deadline, "not synced: {source:?}");
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+    };
+    synced(&mut desktop, 2).await;
+
+    let lookup = async |desktop: &mut Client, address: &str| -> ContactsResult {
+        desktop
+            .call(
+                methods::CONTACTS_LOOKUP,
+                ContactsLookupParams {
+                    address: address.into(),
+                },
+            )
+            .await
+            .unwrap()
+    };
+    let found = lookup(&mut desktop, "lena@example.test").await;
+    let lena = &found.contacts[0];
+    assert_eq!(
+        (lena.name.as_deref(), lena.organization.as_deref(), lena.book.as_deref()),
+        (Some("Lena Okafor"), Some("Garden Club"), Some(name.as_str()))
+    );
+    assert!(lena.has_photo);
+    let photos: ContactsPhotosResult = desktop
+        .call(
+            methods::CONTACTS_PHOTOS,
+            ContactsPhotosParams {
+                addresses: vec!["lena@example.test".into()],
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(photos.photos[0].media_type, "image/png");
+
+    // Another client changes the book: Lena deleted, Zoë renamed, Sam added.
+    // Synced again, only that comes, with the server's own sync token.
+    let deleted = dav.send("DELETE", &format!("{book}lena.vcf"), "", "").await;
+    assert!(matches!(deleted, 200 | 204), "DELETE: {deleted}");
+    dav.put(&format!("{book}zoe.vcf"), &zoe("Zoë Bianchi-Rossi")).await;
+    // A client stores a card with a UID (RFC 6352, 5.1), and Radicale
+    // refuses one without.
+    dav.put(&format!("{book}sam.vcf"), &sam().replace("FN:", "UID:sam-1\r\nFN:"))
+        .await;
+    let _: Value = desktop
+        .call(methods::CONTACTS_SYNC, ContactsSyncParams::default())
+        .await
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while lookup(&mut desktop, "sam@example.test").await.contacts.is_empty() {
+        assert!(Instant::now() < deadline, "Sam did not come");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    synced(&mut desktop, 2).await;
+    assert!(
+        lookup(&mut desktop, "lena@example.test").await.contacts.is_empty(),
+        "Lena went"
+    );
+    assert_eq!(
+        lookup(&mut desktop, "zoe@example.test").await.contacts[0]
+            .name
+            .as_deref(),
+        Some("Zoë Bianchi-Rossi")
+    );
+
+    // Disconnected: the contacts go; the server's book is left as it was,
+    // then taken away by the test.
+    let _: Value = desktop
+        .call(
+            methods::CONTACTS_DISCONNECT,
+            AccountRef {
+                account_id: account.id.clone(),
+            },
+        )
+        .await
+        .unwrap();
+    assert!(lookup(&mut desktop, "sam@example.test").await.contacts.is_empty());
+    let removed = dav.send("DELETE", &book, "", "").await;
+    assert!(matches!(removed, 200 | 204), "DELETE {book}: {removed}");
 }
