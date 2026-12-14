@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import type { Person } from "./accounts";
+import { useContactPhoto } from "./contacts";
 
 /** How many avatar colours the stylesheet defines (`.avatar.hue-0` …). */
 const HUES = 8;
@@ -30,7 +31,11 @@ export function hue(person: Person | null): number {
   return (hash >>> 0) % HUES;
 }
 
-/** A coloured circle with initials, optionally ringed; Regards does not fetch pictures of people. */
+/**
+ * A coloured circle with initials, optionally ringed; or the person's photo
+ * from the person's own contacts (ADR-0022). Regards fetches no other
+ * pictures of people.
+ */
 export function Avatar({
   person,
   size = "md",
@@ -43,13 +48,14 @@ export function Avatar({
   /** An account's colour (colour coding): drawn as the ring. */
   colour?: string | null;
 }) {
+  const photo = useContactPhoto(person?.address);
   return (
     <span
-      className={`avatar ${size} hue-${hue(person)}${ring || colour ? " ring" : ""}`}
+      className={`avatar ${size} hue-${hue(person)}${ring || colour ? " ring" : ""}${photo ? " photo" : ""}`}
       style={colour ? ({ "--ring": colour } as CSSProperties) : undefined}
       aria-hidden="true"
     >
-      {initials(person)}
+      {photo ? <img src={photo} alt="" draggable={false} /> : initials(person)}
     </span>
   );
 }

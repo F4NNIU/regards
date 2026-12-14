@@ -536,6 +536,142 @@ async fn people_forget(
         .map_err(describe)
 }
 
+/// Where an account's contacts server and its address books are, for a login (ADR-0022). Saves nothing.
+#[tauri::command]
+async fn contacts_discover(
+    bridge: State<'_, Bridge>,
+    account_id: String,
+    url: Option<String>,
+    username: Option<String>,
+    password: Option<Secret>,
+    mail_password: bool,
+) -> Result<regards_ipc::protocol::ContactsDiscoverResult, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(
+            methods::CONTACTS_DISCOVER,
+            regards_ipc::protocol::ContactsLoginParams {
+                account_id,
+                url,
+                username,
+                password,
+                mail_password,
+            },
+        )
+        .await
+        .map_err(describe)
+}
+
+/// Connect an account's contacts server, read-only, with these books (`None`: the suggested ones).
+#[tauri::command]
+async fn contacts_connect(
+    bridge: State<'_, Bridge>,
+    account_id: String,
+    url: Option<String>,
+    username: Option<String>,
+    password: Option<Secret>,
+    mail_password: bool,
+    books: Option<Vec<String>>,
+) -> Result<regards_ipc::protocol::ContactsSource, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(
+            methods::CONTACTS_CONNECT,
+            regards_ipc::protocol::ContactsConnectParams {
+                account_id,
+                url,
+                username,
+                password,
+                mail_password,
+                books,
+            },
+        )
+        .await
+        .map_err(describe)
+}
+
+/// Use these books of the account's contacts server, and not the others.
+#[tauri::command]
+async fn contacts_set_books(
+    bridge: State<'_, Bridge>,
+    account_id: String,
+    books: Vec<String>,
+) -> Result<regards_ipc::protocol::ContactsSource, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(
+            methods::CONTACTS_SET_BOOKS,
+            regards_ipc::protocol::ContactsBooksParams { account_id, books },
+        )
+        .await
+        .map_err(describe)
+}
+
+/// Forget an account's contacts server, its contacts and its password.
+#[tauri::command]
+async fn contacts_disconnect(bridge: State<'_, Bridge>, account_id: String) -> Result<Value, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(methods::CONTACTS_DISCONNECT, AccountRef { account_id })
+        .await
+        .map_err(describe)
+}
+
+/// Sync the contacts now: one account's server, or every one.
+#[tauri::command]
+async fn contacts_sync(bridge: State<'_, Bridge>, account_id: Option<String>) -> Result<Value, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(
+            methods::CONTACTS_SYNC,
+            regards_ipc::protocol::ContactsSyncParams { account_id },
+        )
+        .await
+        .map_err(describe)
+}
+
+/// Every account's contacts server.
+#[tauri::command]
+async fn contacts_status(bridge: State<'_, Bridge>) -> Result<regards_ipc::protocol::ContactsStatusResult, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(methods::CONTACTS_STATUS, Value::Null)
+        .await
+        .map_err(describe)
+}
+
+/// The contacts with an address, for the sender's card.
+#[tauri::command]
+async fn contacts_lookup(
+    bridge: State<'_, Bridge>,
+    address: String,
+) -> Result<regards_ipc::protocol::ContactsResult, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(
+            methods::CONTACTS_LOOKUP,
+            regards_ipc::protocol::ContactsLookupParams { address },
+        )
+        .await
+        .map_err(describe)
+}
+
+/// The photos of these addresses in the person's contacts, for avatars.
+#[tauri::command]
+async fn contacts_photos(
+    bridge: State<'_, Bridge>,
+    addresses: Vec<String>,
+) -> Result<regards_ipc::protocol::ContactsPhotosResult, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(
+            methods::CONTACTS_PHOTOS,
+            regards_ipc::protocol::ContactsPhotosParams { addresses },
+        )
+        .await
+        .map_err(describe)
+}
+
 /// How messages are shown (links without their tracking parameters …).
 #[tauri::command]
 async fn reading_settings(bridge: State<'_, Bridge>) -> Result<regards_ipc::protocol::ReadingSettings, String> {
@@ -2235,6 +2371,14 @@ fn main() {
             account_set_login,
             people_suggest,
             people_forget,
+            contacts_discover,
+            contacts_connect,
+            contacts_set_books,
+            contacts_disconnect,
+            contacts_sync,
+            contacts_status,
+            contacts_lookup,
+            contacts_photos,
             compose_window::composer_window,
             compose_window::composer_window_open,
             background::set_language,

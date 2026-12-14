@@ -309,5 +309,6 @@ export function activityKind(method: string): ActivityKind | null {
   if (/^message\.(archive|trash|delete|move|copy|set_flags|pin|snooze|set_aside|remind|set_labels)$|^sender\./.test(method)) return "sorting";
   if (/^(account|mailbox|message|draft|search|smart|thread|attachment|people)\.(list|get|html|view|explain|overview|query|server|preview|source|suggest)$/.test(method))
     return "reading";
+  if (/^contacts\.(lookup|search)$/.test(method)) return "reading";
   return null;
 }

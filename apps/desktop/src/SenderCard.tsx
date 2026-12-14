@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import type { MoveResult, Person } from "./accounts";
 import { usePendingHolds } from "./AgentHolds";
 import { Avatar } from "./Avatar";
+import { type Contact, type Labelled, lookupContacts } from "./contacts";
 import { listDate } from "./format";
 import { Icon } from "./icons";
 import { type Note, NOTE_MAX, addNote, listNotes, noteSettings, removeNote, updateNote } from "./notes";
@@ -31,6 +32,31 @@ export interface SenderRequest {
 }
 
 const MARGIN = 8;
+/** A label a card gives a phone or an address, in words: `cell` → "mobile". */
+function labelWords(label: string | undefined): string | null {
+  switch (label?.toLowerCase()) {
+    case undefined:
+    case "":
+    case "main":
+    case "pref":
+      return null;
+    case "work":
+      return t("work");
+    case "home":
+      return t("home");
+    case "cell":
+    case "mobile":
+    case "iphone":
+      return t("mobile");
+    case "fax":
+      return t("fax");
+    case "other":
+      return t("other");
+    default:
+      return label ?? null;
+  }
+}
+
 /** Notes shown before "Show all". */
 const NOTES_SHOWN = 3;
 
@@ -79,6 +105,25 @@ export function SenderCard({
     explain(messageId).then(setExplanation, onFailed);
   }, [messageId, onFailed]);
   useEffect(load, [load]);
+
+  // Who they are in the person's contacts (ADR-0022), if they are there.
+  const [contact, setContact] = useState<Contact | null>(null);
+  useEffect(() => {
+    setContact(null);
+    if (!address) return;
+    let current = true;
+    lookupContacts(address).then(
+      (found) => {
+        if (current) setContact(found[0] ?? null);
+      },
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+  }, [address]);
+  const otherAddresses: Labelled[] = contact?.emails.filter((email) => email.value !== address.toLowerCase()) ?? [];
+  const role = contact ? [contact.title, contact.organization].filter(Boolean).join(" · ") : "";
 
   useLayoutEffect(() => {
     const box = card.current?.getBoundingClientRect();
@@ -155,7 +200,8 @@ export function SenderCard({
         <div className="sender-head">
           <Avatar person={person} size="lg" />
           <div className="sender-who">
-            <strong>{person.name || address}</strong>
+            <strong>{contact?.name || person.name || address}</strong>
+            {role && <span className="sender-role">{role}</span>}
             <span className="sender-address">
               {address}
               <button type="button" className="icon-btn small" title={copied ? t("Copied") : t("Copy the address")} aria-label={t("Copy the address")} onClick={copy}>
@@ -164,6 +210,27 @@ export function SenderCard({
             </span>
           </div>
         </div>
+        {contact && (contact.phones.length > 0 || otherAddresses.length > 0) && (
+          <ul className="sender-contact" aria-label={t("From your contacts")}>
+            {contact.phones.map((phone) => (
+              <li key={`tel:${phone.value}`}>
+                <Icon name="phone" size={14} />
+                <span className="sender-contact-value">{phone.value}</span>
+                {labelWords(phone.label) && <span className="muted">{labelWords(phone.label)}</span>}
+              </li>
+            ))}
+            {otherAddresses.map((email) => (
+              <li key={`mail:${email.value}`}>
+                <Icon name="mail" size={14} />
+                <span className="sender-contact-value">{email.value}</span>
+                {labelWords(email.label) && <span className="muted">{labelWords(email.label)}</span>}
+              </li>
+            ))}
+            {contact.book && (
+              <li className="muted sender-contact-book">{t("In your contacts: {book}", { book: contact.book })}</li>
+            )}
+          </ul>
+        )}
         <div className="sender-actions">
           <button type="button" className="sender-action" onClick={() => onWrite(person)}>
             <Icon name="compose" size={15} />

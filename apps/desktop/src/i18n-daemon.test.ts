@@ -74,6 +74,9 @@ const ERRORS_SEEN = [
   "the message is larger than the server accepts (30000 KB, at most 25600 KB)",
   "the connection was lost while the server was accepting the message (broken pipe); it may or may not have been sent",
   "the connection was lost: broken pipe",
+  "Microsoft offers no contacts server that Regards can use",
+  "the contacts server answered with an error (500)",
+  "the server did not answer in time (contacts server)",
 ];
 
 describe("what went wrong, as the background service says it", () => {

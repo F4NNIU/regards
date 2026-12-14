@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { type AccountSummary, removeAccount, syncAccount, updateAccount } from "./accounts";
+import { AccountContacts } from "./AccountContacts";
 import { AgentActivity } from "./AgentActivity";
 import { AgentConnect } from "./AgentConnect";
 import { NotesSection, VoiceEditor, VoiceSection } from "./AgentVoice";
@@ -676,6 +677,7 @@ function AccountRow({
             <RoutesEditor accountId={account.id} />
           </details>
         )}
+        <AccountContacts account={account} confirm={confirm} />
       </li>
     )}
     </>

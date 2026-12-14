@@ -1,0 +1,209 @@
+import { invoke } from "@tauri-apps/api/core";
+import { useEffect, useState } from "react";
+
+/**
+ * Contacts from the person's CardDAV server (ADR-0022), read-only: each
+ * account may connect one, whose address books the daemon syncs. They show
+ * on the sender's card, as photos on avatars, and among the suggestions as
+ * one types a recipient.
+ */
+
+/** A book found on a server, before it is connected. */
+export interface FoundBook {
+  url: string;
+  name?: string;
+  /** False for the books a server makes itself (Nextcloud's "Recently contacted"). */
+  suggested: boolean;
+}
+
+export interface ContactsBook {
+  url: string;
+  name?: string;
+  /** Synced and shown. */
+  used: boolean;
+  /** Its people (not groups). */
+  count: number;
+}
+
+/** An account's contacts server. */
+export interface ContactsSource {
+  account_id: string;
+  url: string;
+  username: string;
+  /** A password of its own; else the account's mail password. */
+  own_password: boolean;
+  books: ContactsBook[];
+  last_sync_at?: number;
+  /** What went wrong at the last sync, in words. */
+  last_error?: string;
+  /** The server refused the login: nothing more is tried until it is entered again. */
+  needs_password: boolean;
+  syncing: boolean;
+}
+
+export interface Labelled {
+  value: string;
+  label?: string;
+}
+
+export interface Contact {
+  account_id: string;
+  /** Its address book's name. */
+  book?: string;
+  name?: string;
+  nickname?: string;
+  organization?: string;
+  title?: string;
+  emails: Labelled[];
+  phones: Labelled[];
+  categories: string[];
+  has_photo: boolean;
+}
+
+/** The login to try: omitted parts are the account's (its user name, its mail password). */
+export interface ContactsLogin {
+  accountId: string;
+  url?: string | null;
+  username?: string | null;
+  /** A password for the contacts server alone. */
+  password?: string | null;
+  /** Use the mail password even if another was kept. */
+  mailPassword?: boolean;
+}
+
+/** Why a server could not be used (the daemon's `data.reason`). */
+export type ContactsFailure =
+  | "not_found"
+  | "not_offered"
+  | "not_card_dav"
+  | "no_books"
+  | "auth_failed"
+  | "connect"
+  | "tls"
+  | "timeout"
+  | "server";
+
+const login = (input: ContactsLogin) => ({
+  accountId: input.accountId,
+  url: input.url?.trim() || null,
+  username: input.username?.trim() || null,
+  password: input.password || null,
+  mailPassword: input.mailPassword ?? false,
+});
+
+/** Where an account's books are, for a login. Saves nothing. */
+export const discoverContacts = (input: ContactsLogin) =>
+  invoke<{ url: string; books: FoundBook[] }>("contacts_discover", login(input));
+
+/** Connect the server: the login is kept and the books chosen (else the suggested ones) are synced. */
+export const connectContacts = (input: ContactsLogin, books: string[] | null) =>
+  invoke<ContactsSource>("contacts_connect", { ...login(input), books }).then((source) => {
+    void refreshPhotos();
+    return source;
+  });
+
+/** Use these books, by address, and not the others. */
+export const setContactBooks = (accountId: string, books: string[]) =>
+  invoke<ContactsSource>("contacts_set_books", { accountId, books }).then((source) => {
+    forgetPhotos();
+    return source;
+  });
+
+/** Forget the server, its contacts and its password. */
+export const disconnectContacts = (accountId: string) =>
+  invoke<{ removed: boolean }>("contacts_disconnect", { accountId }).then((result) => {
+    void refreshPhotos();
+    return result;
+  });
+
+/** Sync now: one account's server, or all. */
+export const syncContacts = (accountId: string | null = null) => invoke<void>("contacts_sync", { accountId });
+
+/** Every account's server, in the order of the accounts. */
+export const contactsStatus = () =>
+  invoke<{ sources: ContactsSource[] }>("contacts_status").then((result) => result.sources);
+
+/** The contacts with this address. */
+export const lookupContacts = (address: string) =>
+  invoke<{ contacts: Contact[] }>("contacts_lookup", { address }).then((result) => result.contacts);
+
+// --- Photos, for avatars ------------------------------------------------------
+
+/** Addresses asked at once, at most (the daemon's limit). */
+const BATCH = 100;
+/** A photo, or none, is asked again after this long. */
+const KEPT_MS = 10 * 60 * 1000;
+
+interface Kept {
+  /** A data URL, or null: no photo. */
+  url: string | null;
+  at: number;
+}
+
+const kept = new Map<string, Kept>();
+const waiting = new Set<string>();
+const listeners = new Set<() => void>();
+let flushing: number | undefined;
+/** Off until some account has a contacts server: then nothing is asked. */
+let photosOn = false;
+
+/** Ask again for every photo: a server synced, or its books changed. */
+export function forgetPhotos(): void {
+  kept.clear();
+  for (const listener of listeners) listener();
+}
+
+/** Whether any account has a contacts server: photos are asked for only then. */
+export async function refreshPhotos(): Promise<void> {
+  let on = false;
+  try {
+    on = (await contactsStatus()).length > 0;
+  } catch {
+    // Without the daemon, no photos: the initials stay.
+  }
+  photosOn = on;
+  forgetPhotos();
+}
+
+async function flush(): Promise<void> {
+  flushing = undefined;
+  const asked = [...waiting].slice(0, BATCH);
+  for (const address of asked) waiting.delete(address);
+  if (waiting.size > 0) flushing = window.setTimeout(() => void flush(), 0);
+  const at = Date.now();
+  let found: { address: string; media_type: string; data: string }[] = [];
+  try {
+    found = (await invoke<{ photos: typeof found }>("contacts_photos", { addresses: asked })).photos;
+  } catch {
+    // No photo is no harm: the initials stay.
+  }
+  for (const address of asked) kept.set(address, { url: null, at });
+  for (const photo of found) kept.set(photo.address, { url: `data:${photo.media_type};base64,${photo.data}`, at });
+  for (const listener of listeners) listener();
+}
+
+function photoOf(address: string): string | null {
+  if (!photosOn) return null;
+  const known = kept.get(address);
+  if (known && Date.now() - known.at < KEPT_MS) return known.url;
+  if (!waiting.has(address)) {
+    waiting.add(address);
+    flushing ??= window.setTimeout(() => void flush(), 30);
+  }
+  return known?.url ?? null;
+}
+
+/** The photo of this address in the person's contacts, as a data URL; null when there is none. */
+export function useContactPhoto(address: string | null | undefined): string | null {
+  const key = address?.trim().toLowerCase() || null;
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (!key) return;
+    const listener = () => setTick((tick) => tick + 1);
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  }, [key]);
+  return key ? photoOf(key) : null;
+}
