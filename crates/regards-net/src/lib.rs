@@ -3,9 +3,11 @@
 //! certificate verifier, either from the first byte or after STARTTLS.
 //! Validation is always on; there is no way to accept an invalid certificate.
 
+pub mod auth;
 pub mod connlog;
 pub mod https;
 pub mod loopback;
+pub mod webdav;
 
 use std::sync::Arc;
 use std::time::Duration;

@@ -12,6 +12,7 @@ pub mod body;
 pub mod build_info;
 pub mod calendar;
 pub mod compose;
+pub mod dav;
 pub mod encoding;
 pub mod executor;
 pub mod headers;

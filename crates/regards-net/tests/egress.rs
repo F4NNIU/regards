@@ -25,6 +25,10 @@ const ALLOWED: &[(&str, &str)] = &[
     ),
     ("github.com", "release pages, opened in the browser"),
     (
+        "calendarserver.org",
+        "an XML namespace's name in contacts requests (getctag), not a connection",
+    ),
+    (
         "autoconfig.",
         "autoconfig.<the address's domain>: the mail settings file the person's own domain publishes",
     ),
