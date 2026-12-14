@@ -4,6 +4,7 @@ import { useChanges } from "./changes";
 import type { ConfirmRequest } from "./Confirm";
 import {
   type ContactsBook,
+  type ContactsImported,
   type ContactsSource,
   type FoundBook,
   connectContacts,
@@ -11,6 +12,8 @@ import {
   disconnectContacts,
   discoverContacts,
   forgetPhotos,
+  importContacts,
+  removeImportedContacts,
   setContactBooks,
   syncContacts,
 } from "./contacts";
@@ -24,9 +27,10 @@ const bookName = (book: { name?: string; url: string }) =>
   book.name?.trim() || decodeURIComponent(book.url.replace(/\/+$/, "").split("/").pop() ?? book.url);
 
 /**
- * An account's contacts server (Settings › Accounts › Details, ADR-0022):
- * connect one, choose which of its address books to use, see when it last
- * synced. Read-only: Regards never changes the contacts.
+ * An account's contacts (Settings › Accounts › Details, ADR-0022): connect
+ * its server, choose which of its address books to use, see when it last
+ * synced; and import `.vcf` files. Read-only: Regards never changes the
+ * contacts.
  */
 export function AccountContacts({
   account,
@@ -37,12 +41,16 @@ export function AccountContacts({
 }) {
   // undefined: not read yet; null: no server.
   const [source, setSource] = useState<ContactsSource | null | undefined>(undefined);
+  const [imported, setImported] = useState<ContactsImported[]>([]);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const read = useCallback(() => {
     contactsStatus().then(
-      (sources) => setSource(sources.find((one) => one.account_id === account.id) ?? null),
+      ({ sources, imported }) => {
+        setSource(sources.find((one) => one.account_id === account.id) ?? null);
+        setImported(imported.filter((one) => one.account_id === account.id));
+      },
       (failure: unknown) => setError(String(failure)),
     );
   }, [account.id]);
@@ -168,7 +176,105 @@ export function AccountContacts({
           </div>
         </>
       )}
+      {!editing && <ImportedFiles account={account} books={imported} confirm={confirm} onChange={read} />}
     </section>
+  );
+}
+
+/** The day a file was imported. */
+const importedOn = (ms: number) =>
+  new Date(ms).toLocaleDateString(appLocale(), { day: "numeric", month: "short", year: "numeric" });
+
+/**
+ * Books imported from `.vcf` files: contacts with no server to sync them,
+ * such as those exported from Google Contacts, Outlook or a phone. Each is
+ * used until removed; the same file imported again replaces it.
+ */
+function ImportedFiles({
+  account,
+  books,
+  confirm,
+  onChange,
+}: {
+  account: AccountSummary;
+  books: ContactsImported[];
+  confirm: (request: ConfirmRequest) => Promise<boolean>;
+  onChange: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const act = async (run: () => Promise<string | null>) => {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      setNotice(await run());
+      onChange();
+    } catch (failure) {
+      setError(String(failure));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const importFile = () =>
+    act(async () => {
+      const result = await importContacts(account.id);
+      if (!result) return null;
+      const file = bookName(result.book);
+      const done = tn(result.book.count, "1 contact imported from {file}.", "{count} contacts imported from {file}.", { file });
+      if (result.skipped === 0) return done;
+      const left = tn(
+        result.skipped,
+        "1 card was left out: unreadable, or with neither a name nor an address.",
+        "{count} cards were left out: unreadable, or with neither a name nor an address.",
+      );
+      return `${done} ${left}`;
+    });
+  const remove = async (book: ContactsImported) => {
+    const ok = await confirm({
+      title: t("Remove {file}?", { file: bookName(book) }),
+      body: t("Its contacts are removed from this computer. The file itself is not touched."),
+      confirm: t("Remove"),
+      danger: true,
+    });
+    if (ok) await act(() => removeImportedContacts(account.id, book.url).then(() => null));
+  };
+  return (
+    <div className="contacts-files">
+      {books.length > 0 ? (
+        <ul className="contacts-books" aria-label={t("Imported files")}>
+          {books.map((book) => (
+            <li key={book.url}>
+              <span className="contacts-book">
+                <strong>{bookName(book)}</strong>
+                <span className="muted small">
+                  {tn(book.count, "1 contact", "{count} contacts")} ·{" "}
+                  {t("imported on {date}", { date: importedOn(book.imported_at) })}
+                </span>
+              </span>
+              <button type="button" className="btn small" onClick={() => void remove(book)} disabled={busy}>
+                {t("Remove…")}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted small">
+          {t("Contacts in a .vcf file, exported from Google Contacts, Outlook or a phone, can be imported too. Import the file again to bring it up to date.")}
+        </p>
+      )}
+      {(error || notice) && (
+        <p aria-live="polite" className={error ? "small error" : "small muted"}>
+          {error ? serviceError(error) : notice}
+        </p>
+      )}
+      <div className="login-buttons">
+        <button type="button" className="btn small" onClick={() => void importFile()} disabled={busy}>
+          {t("Import a .vcf file…")}
+        </button>
+      </div>
+    </div>
   );
 }
 

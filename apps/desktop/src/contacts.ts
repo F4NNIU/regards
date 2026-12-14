@@ -3,9 +3,9 @@ import { useEffect, useState } from "react";
 
 /**
  * Contacts from the person's CardDAV server (ADR-0022), read-only: each
- * account may connect one, whose address books the daemon syncs. They show
- * on the sender's card, as photos on avatars, and among the suggestions as
- * one types a recipient.
+ * account may connect one, whose address books the daemon syncs, and may
+ * import `.vcf` files. They show on the sender's card, as photos on
+ * avatars, and among the suggestions as one types a recipient.
  */
 
 /** A book found on a server, before it is connected. */
@@ -39,6 +39,24 @@ export interface ContactsSource {
   /** The server refused the login: nothing more is tried until it is entered again. */
   needs_password: boolean;
   syncing: boolean;
+}
+
+/** A book imported from a `.vcf` file: used, never synced. */
+export interface ContactsImported {
+  account_id: string;
+  /** `file:` and the file's name. */
+  url: string;
+  /** The file's name. */
+  name?: string;
+  count: number;
+  /** When, in milliseconds. */
+  imported_at: number;
+}
+
+/** Every account's server, and the books imported from files. */
+export interface ContactsState {
+  sources: ContactsSource[];
+  imported: ContactsImported[];
 }
 
 export interface Labelled {
@@ -119,9 +137,27 @@ export const disconnectContacts = (accountId: string) =>
 /** Sync now: one account's server, or all. */
 export const syncContacts = (accountId: string | null = null) => invoke<void>("contacts_sync", { accountId });
 
-/** Every account's server, in the order of the accounts. */
+/** Every account's server, and the books imported from files, in the order of the accounts. */
 export const contactsStatus = () =>
-  invoke<{ sources: ContactsSource[] }>("contacts_status").then((result) => result.sources);
+  invoke<ContactsState>("contacts_status").then((result) => ({ sources: result.sources, imported: result.imported ?? [] }));
+
+/**
+ * Pick a `.vcf` file in the system's dialog and import it as one of the
+ * account's books; a file of the same name imported before is replaced.
+ * Null if the person cancelled.
+ */
+export const importContacts = (accountId: string) =>
+  invoke<{ book: ContactsImported; skipped: number } | null>("contacts_import", { accountId }).then((result) => {
+    if (result) void refreshPhotos();
+    return result;
+  });
+
+/** Remove a book imported from a file, with its contacts. */
+export const removeImportedContacts = (accountId: string, url: string) =>
+  invoke<{ removed: boolean }>("contacts_remove_import", { accountId, url }).then((result) => {
+    void refreshPhotos();
+    return result;
+  });
 
 /** The contacts with this address. */
 export const lookupContacts = (address: string) =>
@@ -144,7 +180,7 @@ const kept = new Map<string, Kept>();
 const waiting = new Set<string>();
 const listeners = new Set<() => void>();
 let flushing: number | undefined;
-/** Off until some account has a contacts server: then nothing is asked. */
+/** Off until some account has contacts: until then nothing is asked. */
 let photosOn = false;
 
 /** Ask again for every photo: a server synced, or its books changed. */
@@ -153,11 +189,12 @@ export function forgetPhotos(): void {
   for (const listener of listeners) listener();
 }
 
-/** Whether any account has a contacts server: photos are asked for only then. */
+/** Whether any account has contacts, from a server or a file: photos are asked for only then. */
 export async function refreshPhotos(): Promise<void> {
   let on = false;
   try {
-    on = (await contactsStatus()).length > 0;
+    const { sources, imported } = await contactsStatus();
+    on = sources.length > 0 || imported.length > 0;
   } catch {
     // Without the daemon, no photos: the initials stay.
   }

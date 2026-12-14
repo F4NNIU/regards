@@ -1,6 +1,6 @@
 # ADR-0022: Contacts from the person's CardDAV server, read-only
 
-- **Status:** Accepted (2026-12-14)
+- **Status:** Accepted (2026-12-14). §10, importing a `.vcf` file, added the same day.
 - **Date:** 2026-12-14
 - **Deciders:** Project owner
 
@@ -126,6 +126,8 @@ People keep their contacts on a server and sync them to their phone with CardDAV
 | `contacts.lookup` | Read | The contacts that have an address |
 | `contacts.search` | Read | Contacts by name, organization or address |
 | `contacts.photos` | app | Photos for addresses, as bytes, for avatars |
+| `contacts.import` | app | Import a `.vcf` file the person chose as one of the account's books (§10) |
+| `contacts.remove_import` | app | Remove an imported book and its contacts |
 
 - `people.suggest` takes contacts into account by itself, with no new parameter.
 - The CLI and MCP gain a `contacts` tool (search and lookup) at the Read level.
@@ -138,6 +140,16 @@ Small pull requests, each one green on its own:
 3. Storage (migration 0052), and contacts in `people.suggest`.
 4. The daemon: discovery, sync, protocol, CLI tool, and tests against a fake CardDAV server.
 5. The app: Settings, sender card, avatars, French and Chinese, the website.
+
+### 10. Importing a `.vcf` file
+
+For people whose provider has no contacts server Regards can use: Google, Microsoft, Proton and Tuta all export `.vcf` files.
+- **An imported file is an address book of its account**, like a server's. So lookups, suggestions, photos and agents' access work for it unchanged. It is always used, never synced, and it stays when the server is disconnected.
+- **Its address is `file:` and the file's name.** Importing a file of the same name again replaces its cards, which is how it is brought up to date.
+- **Picking the file:** the app opens the system's file dialog, and the daemon reads the file, as for attachments. The WebView never sees a path.
+- **What is kept:** cards with a name or an address. Files are read up to 64 MB, as UTF-8 or UTF-16, and cards up to 1 MB. Photos in the file are kept; photos it only links to are not fetched.
+- **Storage:** migration 0053 lets a book exist without a server (`imported_at`). Rebuilding the table clears the cards already synced, so they are fetched again.
+- **Protocol:** `contacts.import` and `contacts.remove_import`, both for the app only. `contacts.status` also lists the imported books.
 
 ## Alternatives considered
 
@@ -160,7 +172,7 @@ Small pull requests, each one green on its own:
 - **One new crate, `md-5`** (RustCrypto), for Digest.
 - **Avatars:** they show a contact's photo when there is one. Regards still never fetches a picture of a person from the open web.
 - **Follow-ups:**
-  - importing a `.vcf` file (no network; serves Proton, Tuta and everyone else);
+  - ~~importing a `.vcf` file~~: done, §10;
   - Google contacts once its OAuth scope is approved;
   - Microsoft contacts through Graph;
   - writing back;

@@ -72,6 +72,58 @@ pub enum Photo {
     Link(String),
 }
 
+/// A `.vcf` file's text as UTF-8: a file saved as UTF-16 (with its byte
+/// order mark, as some Windows exports are) is converted; any other is left
+/// as it is, its charsets read card by card.
+pub fn file_text(bytes: &[u8]) -> std::borrow::Cow<'_, [u8]> {
+    let units = |rest: &[u8], big_endian: bool| -> Vec<u16> {
+        rest.as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&pair| {
+                if big_endian {
+                    u16::from_be_bytes(pair)
+                } else {
+                    u16::from_le_bytes(pair)
+                }
+            })
+            .collect()
+    };
+    match bytes {
+        [0xFF, 0xFE, rest @ ..] => String::from_utf16_lossy(&units(rest, false)).into_bytes().into(),
+        [0xFE, 0xFF, rest @ ..] => String::from_utf16_lossy(&units(rest, true)).into_bytes().into(),
+        _ => bytes.into(),
+    }
+}
+
+/// Each card of a `.vcf` file, as its own text from its `BEGIN:VCARD` to its
+/// `END:VCARD`: what [`parse`] reads one at a time, and what is kept of it.
+/// A card inside another (vCard 2.1's `AGENT`) stays in it; a last card cut
+/// short is what there is of it.
+pub fn split(source: &[u8]) -> Vec<&[u8]> {
+    let mut cards = Vec::new();
+    let (mut depth, mut start, mut at) = (0usize, 0usize, 0usize);
+    for line in source.split_inclusive(|&byte| byte == b'\n') {
+        let text = line.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(line).trim_ascii();
+        if text.eq_ignore_ascii_case(b"BEGIN:VCARD") {
+            if depth == 0 {
+                start = at;
+            }
+            depth += 1;
+        } else if text.eq_ignore_ascii_case(b"END:VCARD") && depth > 0 {
+            depth -= 1;
+            if depth == 0 {
+                cards.push(&source[start..at + line.len()]);
+            }
+        }
+        at += line.len();
+    }
+    if depth > 0 {
+        cards.push(&source[start..]);
+    }
+    cards
+}
+
 /// Every card in `source`, in order. Text that is not a card is skipped.
 pub fn parse(source: &[u8]) -> Vec<Card> {
     let source = source.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(source);
@@ -607,6 +659,43 @@ impl Builder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_is_split_into_its_cards() {
+        let file = b"\xEF\xBB\xBFBEGIN:VCARD\r\nVERSION:2.1\r\nFN:Lena\r\nAGENT:\r\nBEGIN:VCARD\r\nFN:Her assistant\r\nEND:VCARD\r\nEND:VCARD\r\n\
+            not a card\r\n\
+            begin:vcard\nFN:Sam\nend:vcard\n\
+            BEGIN:VCARD\r\nFN:Cut short";
+        let cards = split(file);
+        assert_eq!(cards.len(), 3);
+        assert!(
+            cards[0].ends_with(b"END:VCARD\r\nEND:VCARD\r\n"),
+            "the inner card stays in the outer"
+        );
+        assert_eq!(cards[1], b"begin:vcard\nFN:Sam\nend:vcard\n");
+        assert_eq!(cards[2], b"BEGIN:VCARD\r\nFN:Cut short");
+        let names: Vec<Option<String>> = cards.iter().map(|card| parse(card).remove(0).name).collect();
+        assert_eq!(
+            names,
+            [Some("Lena".into()), Some("Sam".into()), Some("Cut short".into())]
+        );
+    }
+
+    #[test]
+    fn a_utf16_file_is_read_as_utf8() {
+        let text = "BEGIN:VCARD\r\nFN:Zoë 陈\r\nEND:VCARD\r\n";
+        let little: Vec<u8> = [0xFF, 0xFE]
+            .into_iter()
+            .chain(text.encode_utf16().flat_map(u16::to_le_bytes))
+            .collect();
+        let big: Vec<u8> = [0xFE, 0xFF]
+            .into_iter()
+            .chain(text.encode_utf16().flat_map(u16::to_be_bytes))
+            .collect();
+        assert_eq!(&*file_text(&little), text.as_bytes());
+        assert_eq!(&*file_text(&big), text.as_bytes());
+        assert_eq!(&*file_text(text.as_bytes()), text.as_bytes(), "UTF-8 is left as it is");
+    }
 
     /// A tiny JPEG's first bytes, as base64.
     const JPEG: &str = "/9j/4AAQSkZJRgABAQ==";

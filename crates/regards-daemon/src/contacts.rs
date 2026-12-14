@@ -15,10 +15,11 @@ use regards_core::dav::{self, Props};
 use regards_core::secret::Secret;
 use regards_core::vcard::{self, Photo};
 use regards_ipc::protocol::{
-    AccountRef, ContactPhoto, ContactView, ContactsBook, ContactsBooksParams, ContactsConnectParams,
-    ContactsDiscoverResult, ContactsFailure, ContactsLoginParams, ContactsLookupParams, ContactsPhotosParams,
-    ContactsPhotosResult, ContactsResult, ContactsSearchParams, ContactsSource, ContactsStatusResult,
-    ContactsSyncParams, FoundBook, LabelledValue, RpcError, codes,
+    AccountRef, ContactPhoto, ContactView, ContactsBook, ContactsBookRef, ContactsBooksParams, ContactsConnectParams,
+    ContactsDiscoverResult, ContactsFailure, ContactsImportParams, ContactsImportResult, ContactsImported,
+    ContactsLoginParams, ContactsLookupParams, ContactsPhotosParams, ContactsPhotosResult, ContactsResult,
+    ContactsSearchParams, ContactsSource, ContactsStatusResult, ContactsSyncParams, FoundBook, LabelledValue, RpcError,
+    codes,
 };
 use regards_net::NetError;
 use regards_net::webdav::{self, DavClient, Login};
@@ -54,6 +55,11 @@ const PROBE_WAIT: Duration = Duration::from_secs(20);
 const DNS_WAIT: Duration = Duration::from_secs(4);
 /// At most this many addresses' photos at once.
 const MAX_PHOTOS: usize = 100;
+/// The largest `.vcf` file imported: a phone's export of thousands of
+/// contacts, photos and all, is well under it.
+const MAX_IMPORT: u64 = 64 * 1024 * 1024;
+/// The longest file name kept as a book's name.
+const MAX_FILE_NAME: usize = 200;
 const DEFAULT_LIMIT: u32 = 20;
 const MAX_LIMIT: u32 = 200;
 
@@ -1053,18 +1059,19 @@ fn view_of(state: &State, source: store::Source, books: Vec<Book>) -> ContactsSo
     }
 }
 
-/// `contacts.status`: every account's server.
+/// `contacts.status`: every account's server, and the books imported from files.
 pub(crate) async fn status(state: &State) -> Result<Value, RpcError> {
-    let found = state
+    let (found, imported) = state
         .store
         .read(|conn| {
-            store::sources(conn)?
+            let found = store::sources(conn)?
                 .into_iter()
                 .map(|source| {
                     let books = store::books(conn, &source.account_id)?;
                     Ok((source, books))
                 })
-                .collect::<Result<Vec<_>, StoreError>>()
+                .collect::<Result<Vec<_>, StoreError>>()?;
+            Ok((found, store::imported(conn)?))
         })
         .await
         .map_err(store_error)?;
@@ -1073,7 +1080,128 @@ pub(crate) async fn status(state: &State) -> Result<Value, RpcError> {
             .into_iter()
             .map(|(source, books)| view_of(state, source, books))
             .collect(),
+        imported: imported.into_iter().map(imported_view).collect(),
     }))
+}
+
+fn imported_view(book: Book) -> ContactsImported {
+    ContactsImported {
+        account_id: book.account_id,
+        url: book.url,
+        name: book.name,
+        count: book.count,
+        imported_at: book.imported_at.unwrap_or_default(),
+    }
+}
+
+/// A file's name, as a book's: what follows its last folder, trimmed.
+fn book_name(path: &std::path::Path) -> String {
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().trim().to_owned())
+        .unwrap_or_default();
+    match name.char_indices().nth(MAX_FILE_NAME) {
+        Some((end, _)) => name[..end].to_owned(),
+        None if name.is_empty() => "contacts.vcf".to_owned(),
+        None => name,
+    }
+}
+
+/// A file's cards, each with its address in the book (its `UID`, else its
+/// place in the file) and its text; and how many were left out: unreadable,
+/// too large, or with neither a name nor an address.
+fn cards_of_file(data: &[u8]) -> (Vec<(String, String, vcard::Card)>, u32) {
+    let text = vcard::file_text(data);
+    let (mut cards, mut skipped, mut taken) = (Vec::new(), 0, HashSet::new());
+    for (index, raw) in vcard::split(&text).into_iter().enumerate() {
+        let card = (raw.len() <= MAX_CARD)
+            .then(|| vcard::parse(raw).into_iter().next())
+            .flatten()
+            .filter(|card| card.name.is_some() || !card.emails.is_empty());
+        let Some(card) = card else {
+            skipped += 1;
+            continue;
+        };
+        let href = card
+            .uid
+            .as_ref()
+            .map(|uid| format!("uid:{uid}"))
+            .filter(|href| taken.insert(href.clone()))
+            .unwrap_or_else(|| format!("card:{index}"));
+        cards.push((href, String::from_utf8_lossy(raw).into_owned(), card));
+    }
+    (cards, skipped)
+}
+
+/// `contacts.import`: a `.vcf` file, read where the person chose it, as one
+/// of the account's address books. A file of the same name imported before
+/// is replaced. Photos linked to elsewhere are not fetched.
+pub(crate) async fn import(state: &State, params: ContactsImportParams) -> Result<Value, RpcError> {
+    ensure_account(state, &params.account_id).await?;
+    let path = std::path::PathBuf::from(&params.path);
+    if !path.is_absolute() {
+        return Err(RpcError::new(codes::INVALID_PARAMS, "give the file's full path"));
+    }
+    let read = tokio::task::spawn_blocking(move || -> Result<(String, Vec<u8>), RpcError> {
+        let metadata = std::fs::metadata(&path)
+            .map_err(|error| RpcError::new(codes::NOT_FOUND, format!("cannot open the file: {error}")))?;
+        if !metadata.is_file() {
+            return Err(RpcError::new(codes::INVALID_PARAMS, "that is not a file"));
+        }
+        if metadata.len() > MAX_IMPORT {
+            return Err(RpcError::new(
+                codes::TOO_LARGE,
+                format!("a contacts file is limited to {} MB", MAX_IMPORT / 1024 / 1024),
+            ));
+        }
+        let data = std::fs::read(&path)
+            .map_err(|error| RpcError::new(codes::NOT_FOUND, format!("cannot read the file: {error}")))?;
+        Ok((book_name(&path), data))
+    })
+    .await
+    .map_err(crate::session::internal)??;
+    let (name, data) = read;
+    let (cards, skipped) = tokio::task::spawn_blocking(move || cards_of_file(&data))
+        .await
+        .map_err(crate::session::internal)?;
+    if cards.is_empty() {
+        return Err(RpcError::new(codes::INVALID_PARAMS, "this file holds no contacts"));
+    }
+    let (id, file, now, count) = (
+        params.account_id.clone(),
+        name.clone(),
+        crate::compose::now_ms(),
+        cards.len(),
+    );
+    let book = state
+        .store
+        .write(move |tx| {
+            store::import_book(tx, &id, &file, &cards, now)?;
+            let url = store::import_url(&file);
+            Ok(store::imported(tx)?
+                .into_iter()
+                .find(|book| book.account_id == id && book.url == url))
+        })
+        .await
+        .map_err(store_error)?
+        .value
+        .ok_or_else(|| RpcError::new(codes::INTERNAL_ERROR, "the imported book could not be read back"))?;
+    tracing::info!(account = %params.account_id, cards = count, skipped, "contacts: a file was imported");
+    Ok(json!(ContactsImportResult {
+        book: imported_view(book),
+        skipped,
+    }))
+}
+
+/// `contacts.remove_import`: a book imported from a file, and its contacts.
+pub(crate) async fn remove_import(state: &State, params: ContactsBookRef) -> Result<Value, RpcError> {
+    let removed = state
+        .store
+        .write(move |tx| store::remove_import(tx, &params.account_id, &params.url))
+        .await
+        .map_err(store_error)?
+        .value;
+    Ok(json!({ "removed": removed }))
 }
 
 fn labelled(values: Vec<Labelled>) -> Vec<LabelledValue> {

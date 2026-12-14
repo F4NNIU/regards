@@ -48,6 +48,9 @@ describe("what the background service writes", () => {
 
 /** One of each error the service writes, word for word as its sources do. */
 const ERRORS_SEEN = [
+  "this file holds no contacts",
+  "a contacts file is limited to 64 MB",
+  "cannot read the file: Access is denied. (os error 5)",
   "the saved password is missing; remove the account and add it again",
   "the server refused the recipient tomas@herrera-tiles.example: the server said 550 5.1.1 no such mailbox",
   "the server refused the recipient tomas@herrera-tiles.example",

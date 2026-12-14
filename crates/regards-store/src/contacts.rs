@@ -1,6 +1,8 @@
 //! Contacts read from the person's CardDAV server (migration 0052,
 //! ADR-0022): each mail account's server, its address books, and their
-//! cards as the server sent them, with what Regards shows of each.
+//! cards as the server sent them, with what Regards shows of each. An
+//! account may also hold books imported from `.vcf` files (migration
+//! 0053), which no server syncs.
 //!
 //! In the app every book serves every account: contacts are the person's.
 //! For agents, only the books of accounts open to them (`accounts`).
@@ -27,7 +29,7 @@ pub struct Source {
     pub needs_password: bool,
 }
 
-/// An address book found on a server.
+/// An address book found on a server, or imported from a file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Book {
     pub id: i64,
@@ -40,6 +42,8 @@ pub struct Book {
     pub sync_refused: bool,
     /// Its cards that are people (not groups).
     pub count: u32,
+    /// When it was imported from a file; `None` for a server's book.
+    pub imported_at: Option<i64>,
 }
 
 /// A phone number and its label, as kept in `contacts.phones`.
@@ -132,8 +136,13 @@ pub fn sources(conn: &Connection) -> Result<Vec<Source>, StoreError> {
         .collect::<Result<_, _>>()?)
 }
 
-/// Forget an account's server, its books and their cards. Whether it had one.
+/// Forget an account's server, its books and their cards. Whether it had
+/// one. Books imported from files stay.
 pub fn remove_source(tx: &Transaction<'_>, account_id: &str) -> Result<bool, StoreError> {
+    tx.execute(
+        "DELETE FROM address_books WHERE account_id = ?1 AND imported_at IS NULL",
+        [account_id],
+    )?;
     Ok(tx.execute("DELETE FROM contact_sources WHERE account_id = ?1", [account_id])? > 0)
 }
 
@@ -172,7 +181,7 @@ pub fn set_books(
     unused: impl Fn(&str) -> bool,
 ) -> Result<(), StoreError> {
     let known: Vec<String> = tx
-        .prepare_cached("SELECT url FROM address_books WHERE account_id = ?1")?
+        .prepare_cached("SELECT url FROM address_books WHERE account_id = ?1 AND imported_at IS NULL")?
         .query_map([account_id], |row| row.get(0))?
         .collect::<Result<_, _>>()?;
     for url in &known {
@@ -213,27 +222,82 @@ pub fn use_books(tx: &Transaction<'_>, account_id: &str, urls: &[String]) -> Res
     Ok(())
 }
 
-/// An account's books, in the order found.
+const BOOK_COLUMNS: &str = "b.id, b.account_id, b.url, b.name, b.enabled, b.ctag, b.sync_token, b.sync_refused, \
+     (SELECT COUNT(*) FROM contacts c WHERE c.book_id = b.id AND c.kind <> 'group'), b.imported_at";
+
+fn book_of(row: &rusqlite::Row<'_>) -> rusqlite::Result<Book> {
+    Ok(Book {
+        id: row.get(0)?,
+        account_id: row.get(1)?,
+        url: row.get(2)?,
+        name: row.get(3)?,
+        enabled: row.get(4)?,
+        ctag: row.get(5)?,
+        sync_token: row.get(6)?,
+        sync_refused: row.get(7)?,
+        count: row.get(8)?,
+        imported_at: row.get(9)?,
+    })
+}
+
+/// The books of an account's server, in the order found.
 pub fn books(conn: &Connection, account_id: &str) -> Result<Vec<Book>, StoreError> {
     Ok(conn
-        .prepare_cached(
-            "SELECT b.id, b.account_id, b.url, b.name, b.enabled, b.ctag, b.sync_token, b.sync_refused, \
-                 (SELECT COUNT(*) FROM contacts c WHERE c.book_id = b.id AND c.kind <> 'group') \
-             FROM address_books b WHERE b.account_id = ?1 ORDER BY b.id",
-        )?
-        .query_map([account_id], |row| {
-            Ok(Book {
-                id: row.get(0)?,
-                account_id: row.get(1)?,
-                url: row.get(2)?,
-                name: row.get(3)?,
-                enabled: row.get(4)?,
-                ctag: row.get(5)?,
-                sync_token: row.get(6)?,
-                sync_refused: row.get(7)?,
-                count: row.get(8)?,
-            })
-        })?
+        .prepare_cached(&format!(
+            "SELECT {BOOK_COLUMNS} FROM address_books b \
+             WHERE b.account_id = ?1 AND b.imported_at IS NULL ORDER BY b.id"
+        ))?
+        .query_map([account_id], book_of)?
+        .collect::<Result<_, _>>()?)
+}
+
+/// What a book imported from a file is known by: `file:` and its name.
+pub fn import_url(file_name: &str) -> String {
+    format!("file:{file_name}")
+}
+
+/// Import a file's cards (each its address in the book, its text, and what
+/// was read of it) as one of an account's books, used. A file of the same
+/// name imported before is replaced, cards and all. The book's id.
+pub fn import_book(
+    tx: &Transaction<'_>,
+    account_id: &str,
+    file_name: &str,
+    cards: &[(String, String, Card)],
+    now: i64,
+) -> Result<i64, StoreError> {
+    let id: i64 = tx.query_row(
+        "INSERT INTO address_books (account_id, url, name, enabled, imported_at) VALUES (?1, ?2, ?3, 1, ?4) \
+         ON CONFLICT (account_id, url) DO UPDATE SET name = excluded.name, enabled = 1, \
+             imported_at = excluded.imported_at \
+         RETURNING id",
+        params![account_id, import_url(file_name), file_name, now],
+        |row| row.get(0),
+    )?;
+    tx.execute("DELETE FROM contacts WHERE book_id = ?1", [id])?;
+    for (href, raw, card) in cards {
+        put(tx, id, href, None, raw, card, None)?;
+    }
+    Ok(id)
+}
+
+/// Remove a book imported from a file, with its cards. Whether there was one.
+pub fn remove_import(tx: &Transaction<'_>, account_id: &str, url: &str) -> Result<bool, StoreError> {
+    Ok(tx.execute(
+        "DELETE FROM address_books WHERE account_id = ?1 AND url = ?2 AND imported_at IS NOT NULL",
+        params![account_id, url],
+    )? > 0)
+}
+
+/// Every account's books imported from files, in the order of the accounts,
+/// then of their import.
+pub fn imported(conn: &Connection) -> Result<Vec<Book>, StoreError> {
+    Ok(conn
+        .prepare_cached(&format!(
+            "SELECT {BOOK_COLUMNS} FROM address_books b JOIN accounts a ON a.id = b.account_id \
+             WHERE b.imported_at IS NOT NULL ORDER BY a.position, a.created_at, b.id"
+        ))?
+        .query_map([], book_of)?
         .collect::<Result<_, _>>()?)
 }
 
@@ -510,6 +574,100 @@ mod tests {
         let raw = format!("BEGIN:VCARD\r\nVERSION:3.0\r\n{text}\r\nEND:VCARD\r\n");
         let card = vcard::parse(raw.as_bytes()).remove(0);
         (raw, card)
+    }
+
+    #[tokio::test]
+    async fn an_imported_file_is_a_book_of_its_own_that_outlives_the_server() {
+        let (_temp, store) = store().await;
+        let (lena_raw, lena) = card("UID:lena\r\nFN:Lena Okafor\r\nEMAIL:lena@example.net");
+        let (sam_raw, sam) = card("UID:sam\r\nFN:Sam Rivera\r\nEMAIL:sam@example.net");
+        let cards = vec![
+            ("uid:lena".to_owned(), lena_raw.clone(), lena.clone()),
+            ("uid:sam".to_owned(), sam_raw, sam),
+        ];
+        store
+            .write(move |tx| {
+                set_source(tx, "a1", "https://dav.example.org/", None, "me", false, 10)?;
+                set_books(tx, "a1", &[("https://dav.example.org/ab/".into(), None)], |_| false)?;
+                import_book(tx, "a1", "contacts.vcf", &cards, 20)?;
+                // The server's books found again leave the file's alone.
+                set_books(tx, "a1", &[("https://dav.example.org/ab/".into(), None)], |_| false)?;
+                use_books(tx, "a1", &[])?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let (server, files) = store
+            .read(|conn| Ok((books(conn, "a1")?, imported(conn)?)))
+            .await
+            .unwrap();
+        assert_eq!(server.len(), 1, "a server's books leave the file's out");
+        assert_eq!(files.len(), 1);
+        let file = &files[0];
+        assert_eq!(
+            (
+                file.url.as_str(),
+                file.name.as_deref(),
+                file.enabled,
+                file.count,
+                file.imported_at
+            ),
+            ("file:contacts.vcf", Some("contacts.vcf"), true, 2, Some(20)),
+            "still used when the server's books are not"
+        );
+        let found = store.read(|conn| lookup(conn, "sam@example.net", None)).await.unwrap();
+        assert_eq!(found[0].book.as_deref(), Some("contacts.vcf"));
+
+        // The same file again replaces it; the server disconnected leaves it.
+        let again = vec![("uid:lena".to_owned(), lena_raw, lena)];
+        store
+            .write(move |tx| {
+                import_book(tx, "a1", "contacts.vcf", &again, 30)?;
+                remove_source(tx, "a1")?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let files = store.read(imported).await.unwrap();
+        assert_eq!((files.len(), files[0].count, files[0].imported_at), (1, 1, Some(30)));
+        assert!(
+            store
+                .read(|conn| lookup(conn, "sam@example.net", None))
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            store
+                .read(|conn| lookup(conn, "lena@example.net", None))
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(store.read(|conn| books(conn, "a1")).await.unwrap().is_empty());
+
+        // Only an imported book is removed so; then its cards are gone.
+        let (server_url, file_url) = ("https://dav.example.org/ab/".to_owned(), import_url("contacts.vcf"));
+        let removed = store
+            .write(move |tx| {
+                Ok((
+                    remove_import(tx, "a1", &server_url)?,
+                    remove_import(tx, "a1", &file_url)?,
+                ))
+            })
+            .await
+            .unwrap()
+            .value;
+        assert_eq!(removed, (false, true));
+        assert!(store.read(imported).await.unwrap().is_empty());
+        assert!(
+            store
+                .read(|conn| lookup(conn, "lena@example.net", None))
+                .await
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[tokio::test]
