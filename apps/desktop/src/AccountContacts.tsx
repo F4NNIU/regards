@@ -147,7 +147,7 @@ export function AccountContacts({
                   : source.last_error
                     ? t("Sync failed: {problem}", { problem: serviceError(source.last_error) })
                     : source.last_sync_at
-                      ? t("Synced at {time}", { time: new Date(source.last_sync_at).toLocaleTimeString(appLocale()) })
+                      ? t("Synced at {time}", { time: syncedAt(source.last_sync_at) })
                       : t("Not synced yet")}
           </p>
           <div className="login-buttons">
@@ -337,4 +337,13 @@ function ConnectForm({
       </div>
     </form>
   );
+}
+
+/** When it last synced: the time today, else the day and the time. */
+function syncedAt(ms: number): string {
+  const date = new Date(ms);
+  const clock = { hour: "2-digit", minute: "2-digit" } as const;
+  return date.toDateString() === new Date().toDateString()
+    ? date.toLocaleTimeString(appLocale(), clock)
+    : date.toLocaleString(appLocale(), { day: "numeric", month: "short", ...clock });
 }

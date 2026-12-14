@@ -620,7 +620,6 @@ function AccountRow({
       <li className="account-options">
         <AccountName account={account} />
         {!provider && <AccountLogin key={password} account={account} open={password > 0 ? "password" : null} />}
-        <AccountContacts account={account} confirm={confirm} />
         <label className="account-title">
           {t("Label in Regards")}
           <input
@@ -678,6 +677,7 @@ function AccountRow({
             <RoutesEditor accountId={account.id} />
           </details>
         )}
+        <AccountContacts account={account} confirm={confirm} />
       </li>
     )}
     </>
