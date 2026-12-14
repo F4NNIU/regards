@@ -24,6 +24,7 @@ pub mod search;
 pub mod secret;
 pub mod smart;
 pub mod unsubscribe;
+pub mod vcard;
 
 /// Human-readable product name.
 pub const PRODUCT_NAME: &str = "Regards";
