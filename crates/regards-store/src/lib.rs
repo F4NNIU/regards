@@ -19,6 +19,7 @@ pub mod agent_sends;
 pub mod arrivals;
 pub mod audit;
 pub mod blobs;
+pub mod contacts;
 pub mod draft_sync;
 pub mod drafts;
 pub mod holds;

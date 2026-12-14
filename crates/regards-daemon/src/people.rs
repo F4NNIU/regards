@@ -13,7 +13,9 @@ const DEFAULT_LIMIT: u32 = 8;
 const MAX_LIMIT: u32 = 50;
 const MAX_TYPED: usize = 200;
 
-/// `scope`: the accounts an agent may read; `None` for the app (all, or the one asked for).
+/// `scope`: the accounts an agent may read; `None` for the app (all, or the
+/// one asked for). The app gets every account's contacts (ADR-0022), an
+/// agent those of its accounts.
 pub(crate) async fn suggest(
     state: &State,
     params: PeopleSuggestParams,
@@ -29,12 +31,22 @@ pub(crate) async fn suggest(
     if params.query.len() > MAX_TYPED {
         return Err(RpcError::new(codes::INVALID_PARAMS, "that is too long to look for"));
     }
+    let contact_accounts = scope.clone();
     let accounts = scope.or(params.account_id.map(|account| vec![account]));
     let typed = params.query;
     let now = crate::compose::now_ms();
     let found = state
         .store
-        .read(move |conn| regards_store::people::suggest(conn, &typed, accounts.as_deref(), limit, now))
+        .read(move |conn| {
+            regards_store::people::suggest(
+                conn,
+                &typed,
+                accounts.as_deref(),
+                contact_accounts.as_deref(),
+                limit,
+                now,
+            )
+        })
         .await
         .map_err(crate::session::internal)?;
     Ok(json!(PeopleSuggestResult {
