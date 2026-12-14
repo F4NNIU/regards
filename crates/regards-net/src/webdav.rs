@@ -22,6 +22,15 @@ pub struct Login {
     pub password: Zeroizing<String>,
 }
 
+impl Login {
+    pub fn new(username: impl Into<String>, password: &str) -> Self {
+        Self {
+            username: username.into(),
+            password: Zeroizing::new(password.to_owned()),
+        }
+    }
+}
+
 /// Requests to one contacts server.
 pub struct DavClient {
     login: Option<Login>,

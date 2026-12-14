@@ -15,6 +15,7 @@ mod audit;
 mod backfill;
 mod cleanup;
 mod compose;
+mod contacts;
 mod context;
 mod details;
 mod discover;
@@ -120,6 +121,8 @@ pub(crate) struct State {
     pub(crate) oauth: oauth::Oauth,
     /// Downloading recent inbox mail ahead, when on.
     pub(crate) prefetch: prefetch::Prefetch,
+    /// Syncing the contacts servers (ADR-0022).
+    pub(crate) contacts: contacts::Contacts,
     /// Which certificates IMAP and SMTP connections trust.
     pub(crate) tls: TlsOptions,
     /// Sync progress per account.
@@ -320,6 +323,7 @@ impl Daemon {
             vault: OnceCell::new_with(vault.map(Ok)),
             oauth: oauth::Oauth::new(oauth_apps),
             prefetch: prefetch::Prefetch::default(),
+            contacts: contacts::Contacts::default(),
             tls,
             sync: sync::Tracker::new(Arc::clone(&feed)),
             watchers: push::Watchers::default(),
@@ -357,6 +361,7 @@ impl Daemon {
         let indexing = tokio::spawn(search::run(Arc::clone(&state)));
         let pruning = tokio::spawn(audit::prune(Arc::clone(&state)));
         let prefetching = tokio::spawn(prefetch::run(Arc::clone(&state)));
+        let contacting = tokio::spawn(contacts::run(Arc::clone(&state)));
         let cleaning = tokio::spawn(cleanup::run(Arc::clone(&state)));
         tokio::task::spawn_blocking({
             let opened = state.dirs.opened();
@@ -398,6 +403,7 @@ impl Daemon {
         indexing.abort();
         pruning.abort();
         prefetching.abort();
+        contacting.abort();
         cleaning.abort();
         drop(listener);
         // Releasing the lock last lets a replacement daemon start only after we stopped listening.

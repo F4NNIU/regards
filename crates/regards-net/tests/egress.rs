@@ -29,6 +29,36 @@ const ALLOWED: &[(&str, &str)] = &[
         "an XML namespace's name in contacts requests (getctag), not a connection",
     ),
     (
+        "contacts.icloud.com",
+        "iCloud's contacts server, when the person connects it",
+    ),
+    (
+        "carddav.fastmail.com",
+        "Fastmail's contacts server, when the person connects it",
+    ),
+    (
+        "sync.infomaniak.com",
+        "Infomaniak's contacts server, when the person connects it",
+    ),
+    (
+        "dav.mailbox.org",
+        "mailbox.org's contacts server, when the person connects it",
+    ),
+    ("posteo.de", "Posteo's contacts server, when the person connects it"),
+    ("carddav.gmx.net", "GMX's contacts server, when the person connects it"),
+    (
+        "carddav.web.de",
+        "Web.de's contacts server, when the person connects it",
+    ),
+    (
+        "contacts.zoho.com",
+        "Zoho's contacts server, when the person connects it",
+    ),
+    (
+        "contacts.zoho.eu",
+        "Zoho's contacts server (Europe), when the person connects it",
+    ),
+    (
         "autoconfig.",
         "autoconfig.<the address's domain>: the mail settings file the person's own domain publishes",
     ),

@@ -294,6 +294,9 @@ pub(crate) async fn remove(state: &State, params: AccountRemoveParams) -> Result
             if let Err(error) = vault.delete(&key).await {
                 tracing::warn!(account = %id, %error, "account removed, but its password could not be deleted");
             }
+            if let Err(error) = vault.delete(&crate::contacts::key_of_account(&id)).await {
+                tracing::warn!(account = %id, %error, "account removed, but its contacts password could not be deleted");
+            }
         }
         Err(error) => tracing::warn!(account = %id, ?error, "account removed, but the credential store is unavailable"),
     }

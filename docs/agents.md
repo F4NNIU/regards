@@ -9,7 +9,7 @@ In Regards, open **Settings › Agents** and set each account:
 | Level | Agents may |
 | --- | --- |
 | Off (default) | Nothing: they do not see the account |
-| Read | List, search and read mail, your voice and notes about people. Reading never marks it read |
+| Read | List, search and read mail, your contacts, your voice and notes about people. Reading never marks it read |
 | Triage | Read, and organise (archive, move, label, flag, pin, snooze, sort senders), write drafts, keep notes about people and suggest a voice |
 | Send | Triage, and ask to send |
 

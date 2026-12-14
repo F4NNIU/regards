@@ -435,7 +435,7 @@ fn photo(property: &Property) -> Option<Photo> {
 }
 
 /// The picture's type, by its first bytes; only kinds a page shows safely.
-fn image_type(bytes: &[u8]) -> Option<&'static str> {
+pub fn image_type(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
         Some("image/jpeg")
     } else if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {

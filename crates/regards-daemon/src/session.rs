@@ -1,21 +1,21 @@
 //! One client connection: handshake, then request dispatch.
 
 use crate::{
-    State, access, access_requests, accounts, actions, agents, assistant, attachments, audit, compose, context,
-    discover, draft_sync, erase, folders, holds, identities, invitations, labels, mail, notes, notices, oauth, people,
-    prefetch, queue, routes, saved, scheduler, signatures, smart, templates, unsubscribe, voice,
+    State, access, access_requests, accounts, actions, agents, assistant, attachments, audit, compose, contacts,
+    context, discover, draft_sync, erase, folders, holds, identities, invitations, labels, mail, notes, notices, oauth,
+    people, prefetch, queue, routes, saved, scheduler, signatures, smart, templates, unsubscribe, voice,
 };
 use regards_core::agents::Access;
 use regards_core::build_info::{BUILD_ID, VERSION};
 use regards_ipc::framing::{self, FrameError};
 use regards_ipc::protocol::{
-    AccountRef, AsideParams, AttachmentRef, ChangesNotification, ClientKind, DraftCreateParams, DraftForwardParams,
-    DraftListParams, DraftRef, DraftReplyParams, DraftSendParams, DraftSetFromParams, DraftUpdateParams, HealthResult,
-    HelloParams, HelloResult, HoldRef, JSONRPC, MemoryParams, MessageHtmlParams, MessageIds, MessageListParams,
-    MessageRef, MoveParams, MuteParams, NoteAddParams, NoteListParams, NoteRef, Notification, PROTOCOL_VERSIONS,
-    PeopleSuggestParams, PinParams, Principal, PriorityParams, RemindParams, Request, Response, RpcError, SearchParams,
-    SenderBlockParams, SenderSetParams, ServerStatusParams, SetFlagsParams, SetLabelsParams, SnoozeParams, ViewParams,
-    VoiceSuggestParams, codes, methods, negotiate, notifications,
+    AccountRef, AsideParams, AttachmentRef, ChangesNotification, ClientKind, ContactsSearchParams, DraftCreateParams,
+    DraftForwardParams, DraftListParams, DraftRef, DraftReplyParams, DraftSendParams, DraftSetFromParams,
+    DraftUpdateParams, HealthResult, HelloParams, HelloResult, HoldRef, JSONRPC, MemoryParams, MessageHtmlParams,
+    MessageIds, MessageListParams, MessageRef, MoveParams, MuteParams, NoteAddParams, NoteListParams, NoteRef,
+    Notification, PROTOCOL_VERSIONS, PeopleSuggestParams, PinParams, Principal, PriorityParams, RemindParams, Request,
+    Response, RpcError, SearchParams, SenderBlockParams, SenderSetParams, ServerStatusParams, SetFlagsParams,
+    SetLabelsParams, SnoozeParams, ViewParams, VoiceSuggestParams, codes, methods, negotiate, notifications,
 };
 use regards_ipc::transport::Stream;
 use regards_store::holds::Reason;
@@ -768,6 +768,43 @@ impl Session {
             methods::PEOPLE_FORGET => {
                 self.require_ui()?;
                 people::forget(&self.state, params(request)?).await
+            }
+            methods::CONTACTS_DISCOVER => {
+                self.require_ui()?;
+                contacts::discover(&self.state, params(request)?).await
+            }
+            methods::CONTACTS_CONNECT => {
+                self.require_ui()?;
+                contacts::connect(&self.state, params(request)?).await
+            }
+            methods::CONTACTS_SET_BOOKS => {
+                self.require_ui()?;
+                contacts::set_books(&self.state, params(request)?).await
+            }
+            methods::CONTACTS_DISCONNECT => {
+                self.require_ui()?;
+                contacts::disconnect(&self.state, params(request)?).await
+            }
+            methods::CONTACTS_SYNC => {
+                self.require_ui()?;
+                contacts::sync_now(&self.state, params(request)?).await
+            }
+            methods::CONTACTS_STATUS => {
+                self.require_ui()?;
+                contacts::status(&self.state).await
+            }
+            methods::CONTACTS_PHOTOS => {
+                self.require_ui()?;
+                contacts::photos(&self.state, params(request)?).await
+            }
+            methods::CONTACTS_LOOKUP => {
+                let scope = self.search_scope(None).await?;
+                contacts::lookup(&self.state, params(request)?, scope).await
+            }
+            methods::CONTACTS_SEARCH => {
+                let params: ContactsSearchParams = params(request)?;
+                let scope = self.search_scope(params.account_id.as_deref()).await?;
+                contacts::search(&self.state, params, scope).await
             }
             methods::READING_SETTINGS => {
                 self.require_ui()?;

@@ -338,6 +338,37 @@ pub mod methods {
     /// Stop suggesting someone (a mistyped address, say) until there is new
     /// mail with them ([`PeopleForgetResult`](super::PeopleForgetResult)). `ui` only.
     pub const PEOPLE_FORGET: &str = "people.forget";
+    /// Look for an account's contacts server (ADR-0022) with a login, saving
+    /// nothing: [`ContactsDiscoverResult`](super::ContactsDiscoverResult).
+    /// Takes [`ContactsLoginParams`](super::ContactsLoginParams). `ui` only,
+    /// like the five below.
+    pub const CONTACTS_DISCOVER: &str = "contacts.discover";
+    /// Connect an account's contacts server, read-only
+    /// ([`ContactsConnectParams`](super::ContactsConnectParams)): the login
+    /// is kept and the books chosen are synced. Returns its
+    /// [`ContactsSource`](super::ContactsSource).
+    pub const CONTACTS_CONNECT: &str = "contacts.connect";
+    /// Use these books of the server, and not the others
+    /// ([`ContactsBooksParams`](super::ContactsBooksParams)): its [`ContactsSource`](super::ContactsSource).
+    pub const CONTACTS_SET_BOOKS: &str = "contacts.set_books";
+    /// Forget an account's contacts server, its contacts and its password
+    /// ([`AccountRef`](super::AccountRef)). `{ "removed": bool }`.
+    pub const CONTACTS_DISCONNECT: &str = "contacts.disconnect";
+    /// Sync the contacts now ([`ContactsSyncParams`](super::ContactsSyncParams)).
+    pub const CONTACTS_SYNC: &str = "contacts.sync";
+    /// Every account's contacts server: [`ContactsStatusResult`](super::ContactsStatusResult).
+    pub const CONTACTS_STATUS: &str = "contacts.status";
+    /// The contacts with an address ([`ContactsLookupParams`](super::ContactsLookupParams)):
+    /// [`ContactsResult`](super::ContactsResult). Agents: from the books of
+    /// accounts open to them (Read).
+    pub const CONTACTS_LOOKUP: &str = "contacts.lookup";
+    /// Contacts by name, organization or address
+    /// ([`ContactsSearchParams`](super::ContactsSearchParams)): [`ContactsResult`](super::ContactsResult).
+    /// Agents: as [`CONTACTS_LOOKUP`].
+    pub const CONTACTS_SEARCH: &str = "contacts.search";
+    /// The photos of addresses, for avatars ([`ContactsPhotosParams`](super::ContactsPhotosParams)):
+    /// [`ContactsPhotosResult`](super::ContactsPhotosResult). `ui` only.
+    pub const CONTACTS_PHOTOS: &str = "contacts.photos";
     /// How messages are shown: [`ReadingSettings`]. `ui` only.
     pub const READING_SETTINGS: &str = "reading.settings";
     /// Change [`ReadingSettings`]. `ui` only.
@@ -469,6 +500,9 @@ pub mod codes {
     /// The assistant's provider could not be reached, refused the key, was
     /// busy or declined: the message says which.
     pub const ASSISTANT_FAILED: i32 = -32017;
+    /// The contacts server could not be found or used. `data.reason` is a
+    /// [`ContactsFailure`](super::ContactsFailure).
+    pub const CONTACTS_FAILED: i32 = -32018;
 }
 
 /// A client request.
@@ -2785,6 +2819,226 @@ pub struct PeopleForgetResult {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PeopleSuggestResult {
     pub people: Vec<Person>,
+}
+
+/// Parameters of [`methods::CONTACTS_DISCOVER`]: an account, and the login
+/// to try. `Debug` redacts the password.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ContactsLoginParams {
+    pub account_id: String,
+    /// The server's address as the person typed it (`dav.example.org`, or a
+    /// full URL); looked for from the account's address when omitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// Omitted: the account's user name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    /// A password for the contacts server alone (an app password, say).
+    /// Omitted: the one kept for it, else the account's mail password.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password: Option<Secret>,
+    /// Use the account's mail password, even if another was kept.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mail_password: bool,
+}
+
+/// A book found on a contacts server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FoundBook {
+    pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// `false` for books the server makes itself (Nextcloud's "Recently
+    /// contacted", its users): not offered at first.
+    pub suggested: bool,
+}
+
+/// The result of [`methods::CONTACTS_DISCOVER`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactsDiscoverResult {
+    /// Where the server answered.
+    pub url: String,
+    pub books: Vec<FoundBook>,
+}
+
+/// Parameters of [`methods::CONTACTS_CONNECT`]: the login, as for
+/// [`methods::CONTACTS_DISCOVER`], and the books to use. `Debug` redacts the password.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ContactsConnectParams {
+    pub account_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password: Option<Secret>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mail_password: bool,
+    /// The books to use, by address. Omitted: the suggested ones.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub books: Option<Vec<String>>,
+}
+
+/// Parameters of [`methods::CONTACTS_SET_BOOKS`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactsBooksParams {
+    pub account_id: String,
+    /// The books to use, by address; the others are not.
+    pub books: Vec<String>,
+}
+
+/// Parameters of [`methods::CONTACTS_SYNC`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactsSyncParams {
+    /// Omitted: every account's server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
+}
+
+/// An address book of a connected server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactsBook {
+    pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Synced and shown.
+    pub used: bool,
+    /// Its people (not groups) stored here.
+    pub count: u32,
+}
+
+/// An account's contacts server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactsSource {
+    pub account_id: String,
+    pub url: String,
+    pub username: String,
+    /// Its own password is kept; else the account's mail password is used.
+    pub own_password: bool,
+    pub books: Vec<ContactsBook>,
+    /// Unix ms of the last sync, whether it worked or not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_sync_at: Option<i64>,
+    /// What went wrong then, in words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_error: Option<String>,
+    /// The server refused the login: no more tries until it is entered again.
+    pub needs_password: bool,
+    /// Being synced now.
+    pub syncing: bool,
+}
+
+/// The result of [`methods::CONTACTS_STATUS`]: in the order of the accounts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactsStatusResult {
+    pub sources: Vec<ContactsSource>,
+}
+
+/// Parameters of [`methods::CONTACTS_LOOKUP`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactsLookupParams {
+    pub address: String,
+}
+
+/// Parameters of [`methods::CONTACTS_SEARCH`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactsSearchParams {
+    /// Words each starting a word of the name, nickname, organization or an
+    /// address; accents and case aside. Empty: every contact, by name.
+    pub query: String,
+    /// Only the books of this account.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
+    /// 1 to 200; 20 when omitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+}
+
+/// A value and the label the card gave it (`work`, `home`, `cell` …).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LabelledValue {
+    pub value: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
+
+/// A contact, read-only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactView {
+    /// The account whose server it came from.
+    pub account_id: String,
+    /// The name of its address book.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub book: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nickname: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub organization: Option<String>,
+    /// Their job title.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Lower case, the preferred first.
+    pub emails: Vec<LabelledValue>,
+    pub phones: Vec<LabelledValue>,
+    pub categories: Vec<String>,
+    /// Ask [`methods::CONTACTS_PHOTOS`] for it.
+    pub has_photo: bool,
+}
+
+/// The result of [`methods::CONTACTS_LOOKUP`] and [`methods::CONTACTS_SEARCH`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactsResult {
+    pub contacts: Vec<ContactView>,
+}
+
+/// Parameters of [`methods::CONTACTS_PHOTOS`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactsPhotosParams {
+    /// At most 100.
+    pub addresses: Vec<String>,
+}
+
+/// A contact's photo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactPhoto {
+    /// Lower case.
+    pub address: String,
+    /// `image/jpeg`, `image/png`, `image/gif` or `image/webp`.
+    pub media_type: String,
+    /// Base64.
+    pub data: String,
+}
+
+/// The result of [`methods::CONTACTS_PHOTOS`]: the addresses that have one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactsPhotosResult {
+    pub photos: Vec<ContactPhoto>,
+}
+
+/// Why a contacts server could not be used: `data.reason` of
+/// [`codes::CONTACTS_FAILED`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ContactsFailure {
+    /// No server was found for the account: its address is needed.
+    NotFound,
+    /// The provider has no CardDAV server Regards can use (Microsoft, Proton …).
+    NotOffered,
+    /// Something other than a CardDAV server answered.
+    NotCardDav,
+    /// The server has no address books.
+    NoBooks,
+    /// Wrong user name or password, or none kept.
+    AuthFailed,
+    /// The server could not be reached.
+    Connect,
+    /// The server's certificate was not accepted.
+    Tls,
+    Timeout,
+    /// The server answered with an error.
+    Server,
 }
 
 /// Parameters of [`methods::CONNECTION_LOG_SET`], and the result of both.
