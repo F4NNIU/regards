@@ -17,6 +17,17 @@ use regards_vault::{SecretKey, Vault};
 use serde_json::{Value, json};
 use std::time::Duration;
 
+/// The contacts servers' own passwords (ADR-0022).
+async fn own_contacts_passwords(store: &Store) -> Result<Vec<SecretKey>, regards_store::StoreError> {
+    Ok(store
+        .read(regards_store::contacts::sources)
+        .await?
+        .into_iter()
+        .filter(|source| source.own_password)
+        .map(|source| crate::contacts::key_of_account(&source.account_id))
+        .collect())
+}
+
 /// `daemon.erase`: the credentials now; the files once the daemon has
 /// stopped. The caller stops the daemon after replying.
 pub(crate) async fn erase(state: &State, params: DaemonEraseParams) -> Result<Value, RpcError> {
@@ -37,6 +48,7 @@ pub(crate) async fn erase(state: &State, params: DaemonEraseParams) -> Result<Va
         .into_iter()
         .map(|account| SecretKey::from_stored(account.secret_key))
         .collect();
+    keys.extend(own_contacts_passwords(&state.store).await.map_err(store_error)?);
     keys.push(crate::assistant::key());
     // Without a credential store, nothing was ever kept in one.
     if let Ok(vault) = vault(state).await {
@@ -103,6 +115,7 @@ pub async fn without_daemon(dirs: &DataDirs, vault: Option<Vault>) -> Result<u32
             .into_iter()
             .map(|account| SecretKey::from_stored(account.secret_key))
             .collect();
+        keys.extend(own_contacts_passwords(&store).await?);
         keys.push(crate::assistant::key());
         drop(store);
         let vault = match vault {

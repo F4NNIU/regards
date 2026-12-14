@@ -90,6 +90,100 @@ fn escape(text: &str) -> String {
     quick_xml::escape::escape(text).into_owned()
 }
 
+/// Providers whose contacts server Regards knows: by the address's domain
+/// or the account's IMAP host (a domain of one's own at the provider), where
+/// to start looking.
+const KNOWN: &[(&[&str], &[&str], &str)] = &[
+    (
+        &["icloud.com", "me.com", "mac.com"],
+        &["imap.mail.me.com"],
+        "https://contacts.icloud.com/",
+    ),
+    (
+        &["fastmail.com", "fastmail.fm"],
+        &["imap.fastmail.com"],
+        "https://carddav.fastmail.com/",
+    ),
+    (
+        &["ik.me", "ikmail.com", "etik.com", "infomaniak.com"],
+        &["mail.infomaniak.com"],
+        "https://sync.infomaniak.com/",
+    ),
+    (&["mailbox.org"], &["imap.mailbox.org"], "https://dav.mailbox.org/"),
+    (&["posteo.de", "posteo.net"], &["posteo.de"], "https://posteo.de:8443/"),
+    (
+        &["gmx.de", "gmx.net", "gmx.at", "gmx.ch"],
+        &["imap.gmx.net"],
+        "https://carddav.gmx.net/",
+    ),
+    (&["web.de"], &["imap.web.de"], "https://carddav.web.de/"),
+    (
+        &["zohomail.com", "zoho.com"],
+        &["imap.zoho.com"],
+        "https://contacts.zoho.com/",
+    ),
+    (
+        &["zohomail.eu", "zoho.eu"],
+        &["imap.zoho.eu"],
+        "https://contacts.zoho.eu/",
+    ),
+];
+
+/// Providers with no contacts server Regards can use, by their name.
+const NONE: &[(&[&str], &[&str], &str)] = &[
+    (
+        &["outlook.com", "hotmail.com", "live.com", "msn.com"],
+        &["outlook.office365.com", "imap-mail.outlook.com"],
+        "Microsoft",
+    ),
+    // CardDAV only with its own OAuth permission, not asked for yet.
+    (&["gmail.com", "googlemail.com"], &["imap.gmail.com"], "Google"),
+    (
+        &["proton.me", "protonmail.com", "protonmail.ch", "pm.me"],
+        &[],
+        "Proton",
+    ),
+    (
+        &[
+            "tuta.com",
+            "tutanota.com",
+            "tutanota.de",
+            "tutamail.com",
+            "tuta.io",
+            "keemail.me",
+        ],
+        &[],
+        "Tuta",
+    ),
+    (
+        &["yahoo.com", "ymail.com", "rocketmail.com"],
+        &["imap.mail.yahoo.com"],
+        "Yahoo",
+    ),
+];
+
+fn provider<'a>(table: &'a [(&[&str], &[&str], &str)], domain: &str, imap_host: &str) -> Option<&'a str> {
+    let (domain, imap_host) = (
+        domain.trim().to_ascii_lowercase(),
+        imap_host.trim().to_ascii_lowercase(),
+    );
+    table
+        .iter()
+        .find(|(domains, hosts, _)| domains.contains(&domain.as_str()) || hosts.contains(&imap_host.as_str()))
+        .map(|(_, _, value)| *value)
+}
+
+/// The contacts server of a provider Regards knows, for an address's
+/// domain and its IMAP host.
+pub fn known_server(domain: &str, imap_host: &str) -> Option<&'static str> {
+    provider(KNOWN, domain, imap_host)
+}
+
+/// The provider's name, when it offers no contacts server Regards can use.
+pub fn no_carddav(domain: &str, imap_host: &str) -> Option<&'static str> {
+    provider(NONE, domain, imap_host)
+}
+
 /// A multistatus answer.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Multistatus {
@@ -344,6 +438,23 @@ pub fn is_generated_book(href: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn providers_are_known_by_the_address_or_the_server() {
+        assert_eq!(
+            known_server("icloud.com", "imap.mail.me.com"),
+            Some("https://contacts.icloud.com/")
+        );
+        assert_eq!(
+            known_server("example.ch", "Mail.Infomaniak.com"),
+            Some("https://sync.infomaniak.com/"),
+            "a domain of one's own at Infomaniak"
+        );
+        assert_eq!(known_server("example.org", "imap.example.org"), None);
+        assert_eq!(no_carddav("example.ch", "outlook.office365.com"), Some("Microsoft"));
+        assert_eq!(no_carddav("PROTON.ME", ""), Some("Proton"));
+        assert_eq!(no_carddav("example.org", "imap.example.org"), None);
+    }
 
     #[test]
     fn where_the_account_and_its_books_are() {

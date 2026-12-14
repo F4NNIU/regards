@@ -190,6 +190,25 @@ fn human(tool: &Tool, result: &Value) -> String {
                 None => address,
             }
         }),
+        "contacts" => list(&result["contacts"], |contact| {
+            let values = |field: &str| -> Vec<String> {
+                contact[field]
+                    .as_array()
+                    .map(|all| all.iter().map(|value| text(&value["value"])).collect())
+                    .unwrap_or_default()
+            };
+            let mut line = text(&contact["name"]);
+            let addresses = values("emails");
+            if !addresses.is_empty() {
+                line = format!("{line} <{}>", addresses.join(", "));
+            }
+            for extra in [text(&contact["organization"]), values("phones").join(", ")] {
+                if !extra.is_empty() {
+                    line = format!("{line}  {extra}");
+                }
+            }
+            line.trim().to_owned()
+        }),
         "accounts" if result["accounts"].as_array().is_some_and(Vec::is_empty) => tools::NO_ACCOUNTS_TEXT.to_owned(),
         "request_access" => text(&result["message"]),
         "accounts" => list(&result["accounts"], |account| {

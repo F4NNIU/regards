@@ -228,6 +228,30 @@ pub(crate) const TOOLS: &[Tool] = &[
         read_only: true,
     },
     Tool {
+        name: "contacts",
+        description: "The person's contacts, read from the contacts server they connected in Regards \
+                      (read-only): by the start of a word of a name, nickname, organization or \
+                      address, accents aside (empty: every one, by name). Each with its addresses, \
+                      phones, organization, title and the address book it is in.",
+        access: Access::Read,
+        method: "contacts.search",
+        params: &[
+            first(
+                "query",
+                Kind::Words,
+                "The start of a name, an organization or an address.",
+            ),
+            param(
+                "account_id",
+                Kind::Text,
+                "Only the contacts from this account's server.",
+            ),
+            param("limit", Kind::Integer, "How many (default 20, at most 200)."),
+        ],
+        links: Links::None,
+        read_only: true,
+    },
+    Tool {
         name: "memory",
         description: "What helps you write to someone, before drafting to them: the person's voice (how \
                       they write from this account: their own guidance, follow it), how much each side \
@@ -700,7 +724,7 @@ pub(crate) fn request(tool: &Tool, args: &Map<String, Value>) -> Result<Value, S
             "limit": number("limit"),
             "before": cursor,
         }),
-        "people" => json!({
+        "people" | "contacts" => json!({
             "query": text("query").unwrap_or_default(),
             "account_id": text("account_id"),
             "limit": number("limit"),
@@ -1115,6 +1139,7 @@ mod tests {
                 methods::MESSAGE_LIST => reads::<MessageListParams>(name, request),
                 methods::SEARCH | methods::SEARCH_SERVER => reads::<SearchParams>(name, request),
                 methods::PEOPLE_SUGGEST => reads::<PeopleSuggestParams>(name, request),
+                methods::CONTACTS_SEARCH => reads::<ContactsSearchParams>(name, request),
                 methods::MESSAGE_GET | methods::THREAD_GET | methods::DRAFT_FORWARD | methods::DRAFT_AGAIN => {
                     reads::<MessageRef>(name, request)
                 }
