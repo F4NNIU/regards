@@ -817,6 +817,8 @@ function Details({ detail, id }: { detail: MessageDetail; id: string }) {
       {row(t("Cc"), detail.cc)}
       <dt>{t("Date")}</dt>
       <dd>{new Date(message.sent_at ?? message.received_at).toLocaleString(appLocale())}</dd>
+      <dt>{t("Subject")}</dt>
+      <dd>{message.subject || t("(no subject)")}</dd>
     </dl>
   );
 }

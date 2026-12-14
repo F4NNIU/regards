@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // A message card in a conversation: its head folds it (#364), the only one
-// too (#400), except on its own controls; a chevron shows its From/To/Cc/Date (#346).
+// too (#400), except on its own controls; a chevron shows its From/To/Cc/Date
+// and its own subject (#346).
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MessageDetail, MessageSummary, ThreadEntry } from "./accounts";
@@ -50,14 +51,25 @@ const detail: MessageDetail = {
 };
 const entry: ThreadEntry = { message, mailbox_id: 1, mailbox_name: "Inbox", mailbox_role: "inbox" };
 
-const card = ({ onToggle, expanded = true }: { onToggle: () => void; expanded?: boolean }) => {
+const card = ({
+  onToggle,
+  expanded = true,
+  subject = message.subject,
+}: {
+  onToggle: () => void;
+  expanded?: boolean;
+  subject?: string;
+}) => {
+  const shown: MessageSummary = { ...message, subject };
+  const shownDetail: MessageDetail = { ...detail, message: shown };
+  const shownEntry: ThreadEntry = { ...entry, message: shown };
   const onSender = vi.fn();
   const onPalette = vi.fn();
   const { container } = render(
     <ThreadMessage
-      entry={entry}
+      entry={shownEntry}
       accountId="a"
-      detail={{ state: "ready", detail }}
+      detail={{ state: "ready", detail: shownDetail }}
       expanded={expanded}
       otherFolder={false}
       onToggle={onToggle}
@@ -117,6 +129,22 @@ describe("an open card", () => {
     expect(screen.getByRole("button", { name: "Hide details" }).getAttribute("aria-expanded")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "Hide details" }));
     expect(container.querySelector("dl.mail-details")).toBeNull();
+  });
+
+  it("shows its own subject under its date", () => {
+    const { container } = card({ onToggle: vi.fn() });
+    fireEvent.click(screen.getByRole("button", { name: "Show details" }));
+    const details = container.querySelector("dl.mail-details") as HTMLElement;
+    const labels = [...details.querySelectorAll("dt")].map((dt) => dt.textContent);
+    expect(labels).toEqual(["From", "To", "Date", "Subject"]);
+    expect(details.textContent).toContain("Lunch?");
+  });
+
+  it("says (no subject) when the message has none", () => {
+    const { container } = card({ onToggle: vi.fn(), subject: "" });
+    fireEvent.click(screen.getByRole("button", { name: "Show details" }));
+    const details = container.querySelector("dl.mail-details") as HTMLElement;
+    expect(details.textContent).toContain("(no subject)");
   });
 });
 
