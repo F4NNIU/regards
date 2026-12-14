@@ -8,6 +8,11 @@
 //! (no-reply, notifications, bounces) are left out unless the account wrote
 //! to them; blocked senders always are, and those one asked to forget, until
 //! there is new mail with them (migration 0035).
+//!
+//! The person's contacts (ADR-0022) are suggested too: each address in a
+//! book in use counts as one message received today, so a contact is
+//! found from the first letter but those one writes with often still come
+//! first. A contact's name is shown before the one mail gave.
 
 use crate::StoreError;
 use regards_core::search::fold;
@@ -28,20 +33,26 @@ pub struct Person {
 /// not count; each typed word may start a word of the name, a part of the
 /// address (`lena.okafor`, `okafor`) or of its domain (`example`), in any
 /// order. Those whose name or address starts with what is typed come first,
-/// those found only by their domain last.
+/// those found only by their domain last. Contacts come from the books of
+/// `contact_accounts`, or every account's (the app: contacts are the
+/// person's, whichever account writes).
 pub fn suggest(
     conn: &Connection,
     typed: &str,
     accounts: Option<&[String]>,
+    contact_accounts: Option<&[String]>,
     limit: u32,
     now: i64,
 ) -> Result<Vec<Person>, StoreError> {
     let typed = fold(typed.trim());
     let words: Vec<&str> = typed.split_whitespace().collect();
-    let accounts = accounts.map(|ids| serde_json::to_string(ids).expect("strings always serialize"));
+    let json = |ids: &[String]| serde_json::to_string(ids).expect("strings always serialize");
+    let accounts = accounts.map(json);
+    let contact_accounts = contact_accounts.map(json);
     let mut statement = conn.prepare_cached(
-        "SELECT address, MAX(name), SUM(score) AS total FROM ( \
-             SELECT p.address, p.name, (3.0 * p.sent + p.received) / (1.0 + MAX(0, ?2 - p.last_at) / ?3) AS score \
+        "SELECT address, COALESCE(MAX(contact_name), MAX(name)), SUM(score) AS total FROM ( \
+             SELECT p.address, p.name, NULL AS contact_name, \
+                 (3.0 * p.sent + p.received) / (1.0 + MAX(0, ?2 - p.last_at) / ?3) AS score \
              FROM people p \
              WHERE (?1 IS NULL OR p.account_id IN (SELECT value FROM json_each(?1))) \
              AND (p.forgotten_at IS NULL OR p.last_at > p.forgotten_at) \
@@ -51,10 +62,24 @@ pub fn suggest(
                   OR p.address LIKE '%donotreply%' OR p.address LIKE '%do-not-reply%' \
                   OR p.address LIKE 'mailer-daemon@%' OR p.address LIKE 'postmaster@%' \
                   OR p.address LIKE 'notifications@%' OR p.address LIKE 'notification@%' \
-                  OR p.address LIKE 'bounce%' OR p.address LIKE '%@bounce%'))) \
+                  OR p.address LIKE 'bounce%' OR p.address LIKE '%@bounce%')) \
+             UNION ALL \
+             SELECT e.address, NULL, MAX(c.name), 1.0 \
+             FROM contact_emails e JOIN contacts c ON c.id = e.contact_id \
+             JOIN address_books b ON b.id = c.book_id \
+             WHERE b.enabled = 1 AND c.kind <> 'group' \
+             AND (?4 IS NULL OR b.account_id IN (SELECT value FROM json_each(?4))) \
+             AND NOT EXISTS (SELECT 1 FROM identities i WHERE lower(i.email) = e.address) \
+             AND NOT EXISTS (SELECT 1 FROM people f WHERE f.address = e.address \
+                 AND f.forgotten_at IS NOT NULL AND f.last_at <= f.forgotten_at \
+                 AND (?1 IS NULL OR f.account_id IN (SELECT value FROM json_each(?1)))) \
+             AND NOT EXISTS (SELECT 1 FROM senders s WHERE s.blocked = 1 \
+                 AND (?1 IS NULL OR s.account_id IN (SELECT value FROM json_each(?1))) \
+                 AND (s.address = e.address OR s.address = substr(e.address, instr(e.address, '@')))) \
+             GROUP BY e.address) \
          GROUP BY address",
     )?;
-    let rows = statement.query_map(params![accounts, now, FADE_MS], |row| {
+    let rows = statement.query_map(params![accounts, now, FADE_MS, contact_accounts], |row| {
         let person = Person {
             address: row.get(0)?,
             name: row.get(1)?,
@@ -106,9 +131,18 @@ fn fit(typed: &str, words: &[&str], person: &Person) -> Option<u8> {
 
 /// Not to be suggested any more (a mistyped address, say), by `accounts` or
 /// every account, until there is new mail with them. How many accounts
-/// knew them.
+/// knew them. A contact no account wrote with gets an empty row, so it is
+/// forgotten too.
 pub fn forget(conn: &Connection, address: &str, accounts: Option<&[String]>, now: i64) -> Result<usize, StoreError> {
     let accounts = accounts.map(|ids| serde_json::to_string(ids).expect("strings always serialize"));
+    conn.execute(
+        "INSERT INTO people (account_id, address, sent, received, last_at) \
+         SELECT a.id, lower(trim(?1)), 0, 0, 0 FROM accounts a \
+         WHERE (?2 IS NULL OR a.id IN (SELECT value FROM json_each(?2))) \
+         AND EXISTS (SELECT 1 FROM contact_emails e WHERE e.address = lower(trim(?1))) \
+         ON CONFLICT (account_id, address) DO NOTHING",
+        params![address, accounts],
+    )?;
     Ok(conn.execute(
         "UPDATE people SET forgotten_at = MAX(?3, last_at) \
          WHERE address = lower(trim(?1)) AND (?2 IS NULL OR account_id IN (SELECT value FROM json_each(?2)))",
@@ -131,7 +165,10 @@ pub struct Dealings {
 /// `None` if neither side ever wrote to the other.
 pub fn dealings(conn: &Connection, account_id: &str, address: &str) -> Result<Option<Dealings>, StoreError> {
     Ok(conn
-        .prepare_cached("SELECT name, sent, received, last_at FROM people WHERE account_id = ?1 AND address = ?2")?
+        .prepare_cached(
+            "SELECT name, sent, received, last_at FROM people \
+             WHERE account_id = ?1 AND address = ?2 AND sent + received > 0",
+        )?
         .query_row(params![account_id, address.trim().to_lowercase()], |row| {
             Ok(Dealings {
                 name: row.get(0)?,
@@ -232,7 +269,7 @@ mod tests {
     /// The addresses suggested for `typed`, from every account.
     async fn suggested(store: &Store, typed: &'static str) -> Vec<String> {
         store
-            .read(move |conn| suggest(conn, typed, None, 10, NOW))
+            .read(move |conn| suggest(conn, typed, None, None, 10, NOW))
             .await
             .unwrap()
             .into_iter()
@@ -267,13 +304,13 @@ mod tests {
         assert!(found("noreply").await.is_empty());
         assert!(found("%").await.is_empty(), "typed as is, not a pattern");
         let named = store
-            .read(move |conn| suggest(conn, "bob", Some(&["a1".to_owned()]), 10, now))
+            .read(move |conn| suggest(conn, "bob", Some(&["a1".to_owned()]), None, 10, now))
             .await
             .unwrap();
         assert_eq!(named[0].name.as_deref(), Some("Bob Smith"));
         assert!(
             store
-                .read(move |conn| suggest(conn, "bob", Some(&["other".to_owned()]), 10, now))
+                .read(move |conn| suggest(conn, "bob", Some(&["other".to_owned()]), None, 10, now))
                 .await
                 .unwrap()
                 .is_empty()
@@ -373,5 +410,93 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(found("okafor").await, ["lena.okafor@exmaple.net"], "written to again");
+    }
+
+    #[tokio::test]
+    async fn contacts_are_suggested_and_their_names_win() {
+        use crate::contacts;
+        use regards_core::vcard;
+        let (day, now) = (DAY, NOW);
+        let me = || who(ME.0, ME.1);
+        let (_temp, store) = store_with(vec![
+            mail(1, now - day, me(), vec![who("bob", "bob@example.net")]),
+            mail(2, now - day, me(), vec![who("bob", "bob@example.net")]),
+        ])
+        .await;
+        store
+            .write(|tx| {
+                contacts::set_source(tx, "a1", "https://dav.example.org/", None, "me", false, 0)?;
+                contacts::set_books(tx, "a1", &[("https://dav.example.org/ab/".into(), None)], |_| false)?;
+                let book = contacts::books(tx, "a1")?[0].id;
+                for (href, text) in [
+                    ("/ab/1.vcf", "FN:Robert Smith\r\nEMAIL:Bob@example.net"),
+                    ("/ab/2.vcf", "FN:Carla Diaz\r\nEMAIL:carla@nowhere.example"),
+                    (
+                        "/ab/3.vcf",
+                        "FN:Team\r\nX-ADDRESSBOOKSERVER-KIND:group\r\nEMAIL:team@example.net",
+                    ),
+                    ("/ab/4.vcf", "FN:Me\r\nEMAIL:me@example.org"),
+                    ("/ab/5.vcf", "FN:Spammer\r\nEMAIL:x@bad.example"),
+                ] {
+                    let raw = format!("BEGIN:VCARD\r\nVERSION:3.0\r\n{text}\r\nEND:VCARD\r\n");
+                    let card = vcard::parse(raw.as_bytes()).remove(0);
+                    contacts::put(tx, book, href, None, &raw, &card, None)?;
+                }
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let found = |typed| suggested(&store, typed);
+        assert_eq!(
+            found("").await,
+            ["bob@example.net", "carla@nowhere.example"],
+            "written with first; no group, no address of one's own, no blocked sender"
+        );
+        let named = store
+            .read(move |conn| suggest(conn, "rob", None, None, 10, now))
+            .await
+            .unwrap();
+        assert_eq!(
+            named[0].name.as_deref(),
+            Some("Robert Smith"),
+            "the contact's name, found by it"
+        );
+        let for_agent = |books: &'static str| {
+            let store = store.clone();
+            async move {
+                store
+                    .read(move |conn| {
+                        suggest(
+                            conn,
+                            "carla",
+                            Some(&["a1".to_owned()]),
+                            Some(&[books.to_owned()]),
+                            10,
+                            now,
+                        )
+                    })
+                    .await
+                    .unwrap()
+                    .len()
+            }
+        };
+        assert_eq!(for_agent("a1").await, 1);
+        assert_eq!(for_agent("other").await, 0, "only the books of the accounts open to it");
+
+        // A contact forgotten, though no mail was ever had with it.
+        let forgotten = store
+            .write(move |tx| forget(tx, "Carla@nowhere.example", None, now))
+            .await
+            .unwrap();
+        assert_eq!(forgotten.value, 1);
+        assert!(found("carla").await.is_empty());
+        assert_eq!(
+            store
+                .read(|conn| dealings(conn, "a1", "carla@nowhere.example"))
+                .await
+                .unwrap(),
+            None,
+            "an empty row is no dealing"
+        );
     }
 }
