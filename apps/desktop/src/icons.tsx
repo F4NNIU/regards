@@ -396,6 +396,13 @@ const PATHS = {
     </>
   ),
   // A closed padlock: kept private, encrypted.
+  // A mobile phone: a contact's numbers.
+  phone: (
+    <>
+      <rect x="7" y="2.5" width="10" height="19" rx="2.5" />
+      <path d="M11 18.5h2" />
+    </>
+  ),
   lock: (
     <>
       <rect x="5" y="10.5" width="14" height="10" rx="2" />

@@ -844,6 +844,38 @@ const draftById = (id: number) => {
   return draft;
 };
 
+// Contacts (ADR-0022): one server, connected with ?contacts=on.
+const DEMO_BOOKS = [
+  { url: "https://dav.example.org/ab/me/contacts/", name: "Contacts", suggested: true },
+  { url: "https://dav.example.org/ab/me/z-server-generated--system/", name: "Users", suggested: false },
+];
+let contactsSource: {
+  account_id: string;
+  url: string;
+  username: string;
+  own_password: boolean;
+  books: { url: string; name?: string; used: boolean; count: number }[];
+  last_sync_at?: number;
+  last_error?: string;
+  needs_password: boolean;
+  syncing: boolean;
+} | null =
+  params.get("contacts") === "on" && accounts.length > 0
+    ? {
+        account_id: accounts[0].account.id,
+        url: "https://dav.example.org/",
+        username: accounts[0].account.email,
+        own_password: false,
+        books: [
+          { url: DEMO_BOOKS[0].url, name: "Contacts", used: true, count: 3 },
+          { url: DEMO_BOOKS[1].url, name: "Users", used: false, count: 0 },
+        ],
+        last_sync_at: Date.now() - 4 * 60_000,
+        needs_password: false,
+        syncing: false,
+      }
+    : null;
+
 let detailedLogs = false;
 let connectionLog = false;
 let prefetch = false;
@@ -2208,6 +2240,71 @@ function handle(cmd: string, args: Args): unknown {
       changed();
       return { dismissed: index !== -1, undo: failed ? { id: 9101, description: "Discarded a message that was not sent" } : null };
     }
+    case "contacts_status":
+      return { sources: contactsSource ? [contactsSource] : [] };
+    case "contacts_discover":
+      if (args.password === "wrong") throw new Error("the contacts server refused the user name or password");
+      return { url: String(args.url ?? "") || "https://dav.example.org/", books: DEMO_BOOKS };
+    case "contacts_connect": {
+      if (args.password === "wrong") throw new Error("the contacts server refused the user name or password");
+      const chosen = (args.books as string[] | null) ?? DEMO_BOOKS.filter((b) => b.suggested).map((b) => b.url);
+      const account = accounts.find((a) => a.account.id === args.accountId)?.account;
+      contactsSource = {
+        account_id: String(args.accountId),
+        url: String(args.url ?? "") || "https://dav.example.org/",
+        username: String(args.username ?? "") || account?.email || "",
+        own_password: Boolean(args.password),
+        books: DEMO_BOOKS.map((b) => ({ url: b.url, name: b.name, used: chosen.includes(b.url), count: chosen.includes(b.url) ? 3 : 0 })),
+        last_sync_at: Date.now(),
+        needs_password: false,
+        syncing: false,
+      };
+      changed();
+      return contactsSource;
+    }
+    case "contacts_set_books":
+      if (!contactsSource) throw new Error("this account has no contacts server");
+      contactsSource.books = contactsSource.books.map((b) => {
+        const used = (args.books as string[]).includes(b.url);
+        return { ...b, used, count: used ? 3 : 0 };
+      });
+      changed();
+      return contactsSource;
+    case "contacts_disconnect": {
+      const removed = contactsSource !== null;
+      contactsSource = null;
+      changed();
+      return { removed };
+    }
+    case "contacts_sync":
+      if (contactsSource) contactsSource.last_sync_at = Date.now();
+      changed();
+      return null;
+    case "contacts_lookup": {
+      const address = String(args.address).trim().toLowerCase();
+      const person = contactsSource
+        ? messages.map((m) => m.from).find((from) => from.address?.toLowerCase() === address)
+        : undefined;
+      return {
+        contacts: person
+          ? [
+              {
+                account_id: contactsSource?.account_id,
+                book: "Contacts",
+                name: person.name,
+                organization: "Garden Club",
+                title: "Treasurer",
+                emails: [{ value: address, label: "work" }],
+                phones: [{ value: "+41 22 000 00 00", label: "cell" }],
+                categories: [],
+                has_photo: false,
+              },
+            ]
+          : [],
+      };
+    }
+    case "contacts_photos":
+      return { photos: [] };
   }
   throw new Error(`The preview does not know "${cmd}".`);
 }

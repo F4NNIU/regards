@@ -1199,6 +1199,18 @@ button.link:hover {
   box-shadow: 0 0 0 1.5px var(--bg), 0 0 0 3px var(--ring, var(--hue));
 }
 
+/* A photo from the person's contacts, in place of the initials. */
+.avatar.photo {
+  overflow: hidden;
+}
+
+.avatar.photo img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
 .hue-0 { --hue: #2f9e8a; }
 .hue-1 { --hue: #5b69c2; }
 .hue-2 { --hue: #cf6788; }
@@ -5416,6 +5428,84 @@ body.dragging-recipient .address-chip-name {
 .sender-address .icon-btn {
   flex: none;
   color: var(--muted);
+}
+
+/* Who they are in the person's contacts: title and organization, numbers, other addresses. */
+.sender-role {
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sender-contact {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12.5px;
+  list-style: none;
+}
+
+.sender-contact li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sender-contact .icon {
+  flex: none;
+  color: var(--muted);
+}
+
+.sender-contact-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: text;
+}
+
+.sender-contact-book {
+  font-size: 11.5px;
+}
+
+/* Settings › Accounts › Details › Contacts: the address books, each used or not. */
+.contacts-books {
+  display: grid;
+  gap: 2px;
+  margin: 4px 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.contacts-books li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.contacts-books li:last-child {
+  border-bottom: 0;
+}
+
+.contacts-book {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.contacts-book strong {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sender-section {

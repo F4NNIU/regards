@@ -34,6 +34,8 @@ const ACTIONS: Record<string, string> = {
   "smart.overview": "Counted the Smart Inbox",
   "search.query": "Searched",
   "search.server": "Searched on the server",
+  "contacts.search": "Searched the contacts",
+  "contacts.lookup": "Looked up a contact",
   "draft.list": "Listed drafts",
   "draft.get": "Read a draft",
   "draft.create": "Started a message",
@@ -104,7 +106,7 @@ function describe(entry: Entry): string {
     ].filter(Boolean) as string[];
     if (parts.length > 0) action = parts.length === 2 ? `${parts[0]} and ${parts[1]}` : parts[0].replace(/^f/, "F").replace(/^u/, "U");
   }
-  if (entry.method.startsWith("search.") && typeof args.query === "string" && args.query) {
+  if ((entry.method.startsWith("search.") || entry.method === "contacts.search") && typeof args.query === "string" && args.query) {
     return `${action} “${args.query}”`;
   }
   const count = Array.isArray(args.ids) ? args.ids.length : 0;

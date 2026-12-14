@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { type AccountSummary, removeAccount, syncAccount, updateAccount } from "./accounts";
+import { AccountContacts } from "./AccountContacts";
 import { AgentActivity } from "./AgentActivity";
 import { AgentConnect } from "./AgentConnect";
 import { NotesSection, VoiceEditor, VoiceSection } from "./AgentVoice";
@@ -619,6 +620,7 @@ function AccountRow({
       <li className="account-options">
         <AccountName account={account} />
         {!provider && <AccountLogin key={password} account={account} open={password > 0 ? "password" : null} />}
+        <AccountContacts account={account} confirm={confirm} />
         <label className="account-title">
           {t("Label in Regards")}
           <input
