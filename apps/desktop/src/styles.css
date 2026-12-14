@@ -2529,7 +2529,8 @@ button.list-title:hover {
   min-height: 56px;
 }
 
-.preview-2 .rows.tall .row .preview {
+/* With two preview lines the text itself wraps and clamps; the labels stay beside it. */
+.preview-2 .rows.tall .row .preview .preview-text {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -2760,10 +2761,10 @@ button.list-title:hover {
 }
 
 /*
- * A row with labels: the subject keeps at least half the line. The labels
- * take at most the other half: two of them, then a count of the rest, each
- * name cut short if need be (whole on hover). Rows without labels are drawn
- * as before.
+ * A row with labels by its subject: the subject stands first and keeps at
+ * least half the line. The labels trail it and take at most the other half:
+ * two of them, then a count of the rest, each name cut short if need be
+ * (whole on hover). Rows without labels are drawn as before.
  */
 .row .subject.with-labels {
   display: flex;
@@ -2781,7 +2782,7 @@ button.list-title:hover {
   gap: 4px;
   min-width: 0;
   max-width: 50%;
-  margin-right: 6px;
+  margin-left: 6px;
   overflow: hidden;
 }
 
@@ -2812,6 +2813,32 @@ button.list-title:hover {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/*
+ * Beside the reader, the labels trail the preview: its text yields first
+ * (one line, or two under the two-line setting), and the labels stay.
+ */
+.row .preview {
+  display: flex;
+  align-items: center;
+}
+
+.row .preview .preview-text {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row .preview .label-chips {
+  flex: none;
+}
+
+/* A row with no preview text: its labels start the line themselves. */
+.row .preview .label-chips:first-child {
+  margin-left: 0;
 }
 
 .reader-labels {

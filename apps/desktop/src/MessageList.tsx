@@ -30,7 +30,7 @@ const SOMEDAY = 32_503_680_000_000;
 
 /** When the list is this close to its end, the next page is fetched. */
 const PREFETCH_PX = 800;
-/** Gmail labels a row shows before its subject; more are counted ("+2"), named on hover. */
+/** Gmail labels a row trails its text with; more are counted ("+2"), named on hover. */
 const ROW_LABELS = 2;
 
 /** The top of a list: its name on two lines (with a menu when it has one), and buttons on the right. */
@@ -478,6 +478,30 @@ export function MessageList({
     const actions = actionsFor([item]);
     const snoozedUntil = item.snoozed_until !== null && item.snoozed_until < SOMEDAY ? item.snoozed_until : null;
     const labels = labelsOf?.(item) ?? [];
+    // The labels trail the text they belong to: the preview beside the
+    // reader, else the subject. They never stand before it.
+    const labelsInSubject = mode !== "split" || prefs.previewLines === 0;
+    const chips =
+      labels.length > 0 ? (
+        <span className="label-chips">
+          {labels.slice(0, ROW_LABELS).map((label) => (
+            <span key={label.id} className="label-chip" title={label.name}>
+              {label.name}
+            </span>
+          ))}
+          {labels.length > ROW_LABELS && (
+            <span
+              className="label-chip more"
+              title={labels
+                .slice(ROW_LABELS)
+                .map((label) => label.name)
+                .join(", ")}
+            >
+              +{labels.length - ROW_LABELS}
+            </span>
+          )}
+        </span>
+      ) : null;
     const button = (action: Action, size: number, className: string) => (
       <button
         key={action.id}
@@ -539,35 +563,18 @@ export function MessageList({
             <Avatar person={correspondent(item, own)} size="sm" colour={accountColour(prefs, item.accountId)} />
           </span>
           <span className="from">{who(item, own)}</span>
-          <span className={labels.length > 0 ? "subject with-labels" : "subject"}>
+          <span className={labels.length > 0 && labelsInSubject ? "subject with-labels" : "subject"}>
             {item.pinned && <Icon name="pinFilled" size={13} className="pinned" />}
             {item.muted && (
               <span className="muted-mark" title={t("Muted: new mail here tells of nothing")}>
                 <Icon name="bellOff" size={13} />
               </span>
             )}
-            {labels.length > 0 ? (
+            {labels.length > 0 && labelsInSubject ? (
               <>
-                {/* The labels give way to the subject: two at most, then how many more, each name cut short if need be. */}
-                <span className="label-chips">
-                  {labels.slice(0, ROW_LABELS).map((label) => (
-                    <span key={label.id} className="label-chip" title={label.name}>
-                      {label.name}
-                    </span>
-                  ))}
-                  {labels.length > ROW_LABELS && (
-                    <span
-                      className="label-chip more"
-                      title={labels
-                        .slice(ROW_LABELS)
-                        .map((label) => label.name)
-                        .join(", ")}
-                    >
-                      +{labels.length - ROW_LABELS}
-                    </span>
-                  )}
-                </span>
+                {/* The subject stands first, and the labels give way to it. */}
                 <span className="subject-text">{item.subject || t("(no subject)")}</span>
+                {chips}
               </>
             ) : (
               item.subject || t("(no subject)")
@@ -599,7 +606,13 @@ export function MessageList({
           ) : (
             <span className="date">{listDate(item.received_at)}</span>
           )}
-          {mode === "split" && item.preview && !screen && <span className="preview">{item.preview}</span>}
+          {mode === "split" && !screen && (item.preview || labels.length > 0) && (
+            // The labels trail the preview: its text yields first, they stay.
+            <span className="preview">
+              {item.preview && <span className="preview-text">{item.preview}</span>}
+              {chips}
+            </span>
+          )}
         </button>
         {screen && screener && (
           // A new sender: let them in (People), or block them (their mail goes to Junk).
