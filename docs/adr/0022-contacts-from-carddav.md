@@ -140,6 +140,7 @@ Small pull requests, each one green on its own:
 3. Storage (migration 0052), and contacts in `people.suggest`.
 4. The daemon: discovery, sync, protocol, CLI tool, and tests against a fake CardDAV server.
 5. The app: Settings, sender card, avatars, French and Chinese, the website.
+6. A live test against a real server, Radicale, in the CI job that runs the live IMAP tests: discovery, a wrong password, sync, then another client's changes followed with the server's own sync token.
 
 ### 10. Importing a `.vcf` file
 

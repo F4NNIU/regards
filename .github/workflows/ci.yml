@@ -96,6 +96,38 @@ jobs:
           done
           docker logs dovecot
           exit 1
+      # Contacts (ADR-0022) against a real CardDAV server, with the same CA.
+      - name: Radicale
+        run: |
+          python3 -m venv "$RUNNER_TEMP/radicale"
+          "$RUNNER_TEMP/radicale/bin/pip" install --quiet --no-deps --require-hashes --only-binary :all: \
+            -r .github/live/radicale.txt
+          mkdir -p "$RUNNER_TEMP/dav/collections"
+          printf "ada:pass\n" > "$RUNNER_TEMP/dav/users"
+          cat > "$RUNNER_TEMP/dav/config" <<EOF
+          [server]
+          hosts = 127.0.0.1:35232
+          ssl = True
+          certificate = $RUNNER_TEMP/tls/server.pem
+          key = $RUNNER_TEMP/tls/server.key
+          [auth]
+          type = htpasswd
+          htpasswd_filename = $RUNNER_TEMP/dav/users
+          htpasswd_encryption = plain
+          [storage]
+          filesystem_folder = $RUNNER_TEMP/dav/collections
+          [rights]
+          type = owner_only
+          EOF
+          nohup "$RUNNER_TEMP/radicale/bin/python" -m radicale --config "$RUNNER_TEMP/dav/config" \
+            > "$RUNNER_TEMP/dav/log" 2>&1 &
+          for i in $(seq 30); do
+            if curl -sf --cacert "$RUNNER_TEMP/tls/ca.pem" -u ada:pass -X PROPFIND -H "Depth: 0" \
+              -o /dev/null https://localhost:35232/; then exit 0; fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/dav/log"
+          exit 1
       - name: Fetch the crates
         run: |
           cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
@@ -103,7 +135,12 @@ jobs:
         env:
           REGARDS_TEST_IMAP: localhost:31993
           REGARDS_TEST_IMAP_CA: ${{ runner.temp }}/tls/ca.pem
+          REGARDS_TEST_CARDDAV: https://localhost:35232/
+          REGARDS_TEST_CARDDAV_CA: ${{ runner.temp }}/tls/ca.pem
         run: cargo test -p regards-imap -p regards-daemon -- --ignored live_
+      - name: Radicale's log
+        if: failure()
+        run: cat "$RUNNER_TEMP/dav/log"
 
   frontend:
     name: Desktop frontend
