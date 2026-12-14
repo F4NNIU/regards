@@ -212,6 +212,8 @@ const FR: &[(&str, &str)] = &[
     ("Save attachment", "Enregistrer la pièce jointe"),
     ("Save all attachments in", "Enregistrer toutes les pièces jointes dans"),
     ("Attach files", "Joindre des fichiers"),
+    ("Import contacts", "Importer des contacts"),
+    ("Contacts (vCard)", "Contacts (vCard)"),
 ];
 
 /// The shell's Simplified Chinese: a text for each French one, with the
@@ -315,6 +317,8 @@ const ZH: &[(&str, &str)] = &[
     ("Save attachment", "保存附件"),
     ("Save all attachments in", "将所有附件保存到"),
     ("Attach files", "添加附件"),
+    ("Import contacts", "导入联系人"),
+    ("Contacts (vCard)", "联系人（vCard）"),
 ];
 
 #[cfg(test)]

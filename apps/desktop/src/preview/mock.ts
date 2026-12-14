@@ -876,6 +876,12 @@ let contactsSource: {
       }
     : null;
 
+// A .vcf file imported, with ?contacts=file; one more each time one is imported.
+let contactsImported: { account_id: string; url: string; name: string; count: number; imported_at: number }[] =
+  params.get("contacts") === "file" && accounts.length > 0
+    ? [{ account_id: accounts[0].account.id, url: "file:contacts.vcf", name: "contacts.vcf", count: 214, imported_at: Date.now() - 3 * 86_400_000 }]
+    : [];
+
 let detailedLogs = false;
 let connectionLog = false;
 let prefetch = false;
@@ -2241,7 +2247,18 @@ function handle(cmd: string, args: Args): unknown {
       return { dismissed: index !== -1, undo: failed ? { id: 9101, description: "Discarded a message that was not sent" } : null };
     }
     case "contacts_status":
-      return { sources: contactsSource ? [contactsSource] : [] };
+      return { sources: contactsSource ? [contactsSource] : [], imported: contactsImported };
+    case "contacts_import": {
+      const name = contactsImported.some((book) => book.name === "contacts.vcf") ? "Outlook.vcf" : "contacts.vcf";
+      const book = { account_id: String(args.accountId), url: `file:${name}`, name, count: name === "contacts.vcf" ? 214 : 38, imported_at: Date.now() };
+      contactsImported = [...contactsImported.filter((one) => one.url !== book.url || one.account_id !== book.account_id), book];
+      return { book, skipped: name === "contacts.vcf" ? 0 : 2 };
+    }
+    case "contacts_remove_import": {
+      const before = contactsImported.length;
+      contactsImported = contactsImported.filter((one) => one.url !== args.url || one.account_id !== args.accountId);
+      return { removed: contactsImported.length < before };
+    }
     case "contacts_discover":
       if (args.password === "wrong") throw new Error("the contacts server refused the user name or password");
       return { url: String(args.url ?? "") || "https://dav.example.org/", books: DEMO_BOOKS };
@@ -2282,15 +2299,16 @@ function handle(cmd: string, args: Args): unknown {
       return null;
     case "contacts_lookup": {
       const address = String(args.address).trim().toLowerCase();
-      const person = contactsSource
+      const book = contactsSource ? "Contacts" : contactsImported[0]?.name;
+      const person = book
         ? messages.map((m) => m.from).find((from) => from.address?.toLowerCase() === address)
         : undefined;
       return {
         contacts: person
           ? [
               {
-                account_id: contactsSource?.account_id,
-                book: "Contacts",
+                account_id: contactsSource?.account_id ?? contactsImported[0]?.account_id,
+                book,
                 name: person.name,
                 organization: "Garden Club",
                 title: "Treasurer",

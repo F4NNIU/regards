@@ -33,7 +33,11 @@ Every connection to a mail server, a sign-in service or a hosted AI provider use
 - **Your mail:** messages, folders, drafts, the search index and attachments you downloaded, in Regards' data folder on your computer.
 - **Passwords, sign-in tokens and your AI key:** only in your operating system's credential store (Windows Credential Manager, the macOS Keychain, or the Secret Service on Linux). They never go into Regards' database or logs.
 - **Settings and history:** your settings, the Outbox, and a record of what agents asked (kept 90 days), in the same folder.
-- **Your contacts**, if you connect a contacts server: the cards of the address books you chose, as the server sent them, with their photos, in the same folder. Disconnecting the server, or removing its account, removes them.
+- **Your contacts**, if you connect a contacts server or import a `.vcf` file:
+  - the cards of the address books you chose, as the server sent them, and of the files you imported, as they were in the file;
+  - their photos, kept in the same folder.
+
+  Disconnecting the server removes its contacts. Removing an imported file in Settings removes that file's contacts, and the file on your disk is left as it is. Removing the account removes both. Importing a file uses no network.
 - **Your voices and notes about people** (Settings › Agents), in the same folder: for each of your addresses, how agents should write as it; and short notes about the people you write with, by you or an agent, each saying who wrote it and from which message. Regards never sends them anywhere by itself, and never makes them by running your mail through an AI. **Forget them all** removes every note; removing an account removes its notes.
 - **A log:** Regards' own log, for diagnosing problems. It never contains message content, passwords or tokens. It is kept small: one older copy at most.
   - **Detailed logging** (Settings › Support) makes it say more about what Regards does, under the same rules.

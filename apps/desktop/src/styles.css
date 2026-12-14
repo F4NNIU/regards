@@ -5508,6 +5508,19 @@ body.dragging-recipient .address-chip-name {
   white-space: nowrap;
 }
 
+/* The files imported, under the server: set apart from it by a rule. */
+.contacts-files {
+  display: grid;
+  gap: 6px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.contacts-files .contacts-books {
+  margin: 0;
+}
+
 .sender-section {
   justify-self: start;
   height: var(--control-small);

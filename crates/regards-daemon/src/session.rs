@@ -793,6 +793,14 @@ impl Session {
                 self.require_ui()?;
                 contacts::status(&self.state).await
             }
+            methods::CONTACTS_IMPORT => {
+                self.require_ui()?;
+                contacts::import(&self.state, params(request)?).await
+            }
+            methods::CONTACTS_REMOVE_IMPORT => {
+                self.require_ui()?;
+                contacts::remove_import(&self.state, params(request)?).await
+            }
             methods::CONTACTS_PHOTOS => {
                 self.require_ui()?;
                 contacts::photos(&self.state, params(request)?).await

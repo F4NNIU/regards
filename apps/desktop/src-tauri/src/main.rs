@@ -630,7 +630,54 @@ async fn contacts_sync(bridge: State<'_, Bridge>, account_id: Option<String>) ->
         .map_err(describe)
 }
 
-/// Every account's contacts server.
+/// Pick a `.vcf` file with the system's file dialog and import it as one of
+/// the account's address books. The WebView never sees a path: the dialog
+/// runs here and the daemon reads the file. `None` if the person cancelled.
+#[tauri::command]
+async fn contacts_import(
+    app: AppHandle,
+    bridge: State<'_, Bridge>,
+    account_id: String,
+) -> Result<Option<regards_ipc::protocol::ContactsImportResult>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let picker = app
+        .dialog()
+        .file()
+        .set_title(lang::tr("Import contacts"))
+        .add_filter(lang::tr("Contacts (vCard)"), &["vcf", "vcard"]);
+    let picked = tauri::async_runtime::spawn_blocking(move || picker.blocking_pick_file())
+        .await
+        .map_err(|error| error.to_string())?;
+    let Some(path) = picked else { return Ok(None) };
+    let path = path.into_path().map_err(|error| error.to_string())?;
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(
+            methods::CONTACTS_IMPORT,
+            regards_ipc::protocol::ContactsImportParams {
+                account_id,
+                path: path.to_string_lossy().into_owned(),
+            },
+        )
+        .await
+        .map(Some)
+        .map_err(describe)
+}
+
+/// Remove a book imported from a file, with its contacts.
+#[tauri::command]
+async fn contacts_remove_import(bridge: State<'_, Bridge>, account_id: String, url: String) -> Result<Value, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(
+            methods::CONTACTS_REMOVE_IMPORT,
+            regards_ipc::protocol::ContactsBookRef { account_id, url },
+        )
+        .await
+        .map_err(describe)
+}
+
+/// Every account's contacts server, and the books imported from files.
 #[tauri::command]
 async fn contacts_status(bridge: State<'_, Bridge>) -> Result<regards_ipc::protocol::ContactsStatusResult, String> {
     let mut client = bridge.connect().await?.client;
@@ -2377,6 +2424,8 @@ fn main() {
             contacts_disconnect,
             contacts_sync,
             contacts_status,
+            contacts_import,
+            contacts_remove_import,
             contacts_lookup,
             contacts_photos,
             compose_window::composer_window,

@@ -2,7 +2,8 @@
 //! over TLS: found from the address typed, connected with the account's
 //! mail password, synced, then read back by address, by name, as a
 //! suggestion and as a photo; then only what changed fetched; closed to agents with no access; refused
-//! with a wrong password; and forgotten with the server.
+//! with a wrong password; and forgotten with the server. And a `.vcf` file
+//! imported, without any server: read back, imported again, and removed.
 
 #[path = "../../regards-imap/tests/support/fake_imap.rs"]
 mod fake_imap;
@@ -17,9 +18,10 @@ use rcgen::{
 use regards_core::encoding::base64;
 use regards_core::secret::Secret;
 use regards_ipc::protocol::{
-    AccountRef, ClientKind, ContactsConnectParams, ContactsDiscoverResult, ContactsLoginParams, ContactsLookupParams,
-    ContactsPhotosParams, ContactsPhotosResult, ContactsResult, ContactsSource, ContactsStatusResult,
-    ContactsSyncParams, PeopleSuggestParams, PeopleSuggestResult, codes, methods,
+    AccountRef, ClientKind, ContactsBookRef, ContactsConnectParams, ContactsDiscoverResult, ContactsImportParams,
+    ContactsImportResult, ContactsLoginParams, ContactsLookupParams, ContactsPhotosParams, ContactsPhotosResult,
+    ContactsResult, ContactsSource, ContactsStatusResult, ContactsSyncParams, PeopleSuggestParams, PeopleSuggestResult,
+    codes, methods,
 };
 use regards_ipc::{Client, ClientError};
 use serde_json::Value;
@@ -405,4 +407,141 @@ async fn a_server_is_found_synced_read_and_forgotten() {
     assert!(found.contacts.is_empty());
     let status: ContactsStatusResult = desktop.call(methods::CONTACTS_STATUS, Value::Null).await.unwrap();
     assert!(status.sources.is_empty());
+}
+
+#[tokio::test]
+async fn a_file_is_imported_read_imported_again_and_removed() {
+    let world = World::new(Duration::from_secs(60)).await;
+    let running = world.start().await;
+    let mut desktop = running.desktop;
+    let account = world.add_account(&mut desktop).await;
+    let file = world.temp.path().join("Friends.vcf");
+    // Lena, as a phone exports her; Zoë, as Outlook does (vCard 2.1);
+    // and a card with nothing to show.
+    let zoe = "BEGIN:VCARD\r\nVERSION:2.1\r\nN;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:;Zo=C3=AB\r\n\
+               FN;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:Zo=C3=AB Bianchi\r\nEMAIL;INTERNET:zoe@example.test\r\nEND:VCARD\r\n";
+    std::fs::write(
+        &file,
+        format!("{}{zoe}BEGIN:VCARD\r\nVERSION:3.0\r\nEND:VCARD\r\n", lena()),
+    )
+    .unwrap();
+    let import = |path: &std::path::Path| ContactsImportParams {
+        account_id: account.id.clone(),
+        path: path.to_string_lossy().into_owned(),
+    };
+
+    let refused = refusal(
+        desktop
+            .call::<_, ContactsImportResult>(methods::CONTACTS_IMPORT, import(std::path::Path::new("Friends.vcf")))
+            .await,
+    );
+    assert_eq!(refused.code, codes::INVALID_PARAMS, "only a full path");
+    let empty = world.temp.path().join("notes.vcf");
+    std::fs::write(&empty, "just some notes\r\n").unwrap();
+    let refused = refusal(
+        desktop
+            .call::<_, ContactsImportResult>(methods::CONTACTS_IMPORT, import(&empty))
+            .await,
+    );
+    assert_eq!(refused.message, "this file holds no contacts");
+
+    let imported: ContactsImportResult = desktop.call(methods::CONTACTS_IMPORT, import(&file)).await.unwrap();
+    assert_eq!(
+        (imported.book.name.as_deref(), imported.book.count, imported.skipped),
+        (Some("Friends.vcf"), 2, 1)
+    );
+    let lookup = |address: &str| ContactsLookupParams {
+        address: address.into(),
+    };
+    let found: ContactsResult = desktop
+        .call(methods::CONTACTS_LOOKUP, lookup("zoe@example.test"))
+        .await
+        .unwrap();
+    assert_eq!(
+        (found.contacts[0].name.as_deref(), found.contacts[0].book.as_deref()),
+        (Some("Zoë Bianchi"), Some("Friends.vcf"))
+    );
+    let suggested: PeopleSuggestResult = desktop
+        .call(
+            methods::PEOPLE_SUGGEST,
+            PeopleSuggestParams {
+                query: "bianc".into(),
+                ..PeopleSuggestParams::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(suggested.people[0].address.as_deref(), Some("zoe@example.test"));
+    let photos: ContactsPhotosResult = desktop
+        .call(
+            methods::CONTACTS_PHOTOS,
+            ContactsPhotosParams {
+                addresses: vec!["lena@example.test".into()],
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(photos.photos.len(), 1, "a photo in the file is kept");
+
+    // No server: the file's book is listed alone, and nothing to disconnect.
+    let status: ContactsStatusResult = desktop.call(methods::CONTACTS_STATUS, Value::Null).await.unwrap();
+    assert!(status.sources.is_empty());
+    assert_eq!(status.imported, std::slice::from_ref(&imported.book));
+    let disconnected: Value = desktop
+        .call(
+            methods::CONTACTS_DISCONNECT,
+            AccountRef {
+                account_id: account.id.clone(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(disconnected["removed"], false);
+
+    // An agent with no access to the account sees none of it.
+    let mut agent = Client::connect(&running.endpoint, ClientKind::Mcp).await.unwrap();
+    let seen: ContactsResult = agent
+        .call(methods::CONTACTS_LOOKUP, lookup("zoe@example.test"))
+        .await
+        .unwrap();
+    assert!(seen.contacts.is_empty());
+    let refused = refusal(
+        agent
+            .call::<_, ContactsImportResult>(methods::CONTACTS_IMPORT, import(&file))
+            .await,
+    );
+    assert_eq!(refused.code, codes::FORBIDDEN);
+
+    // The file again, without Lena: she goes.
+    std::fs::write(&file, zoe).unwrap();
+    let again: ContactsImportResult = desktop.call(methods::CONTACTS_IMPORT, import(&file)).await.unwrap();
+    assert_eq!(
+        (again.book.url.as_str(), again.book.count, again.skipped),
+        ("file:Friends.vcf", 1, 0)
+    );
+    let found: ContactsResult = desktop
+        .call(methods::CONTACTS_LOOKUP, lookup("lena@example.test"))
+        .await
+        .unwrap();
+    assert!(found.contacts.is_empty());
+
+    // Removed: its contacts go with it.
+    let removed: Value = desktop
+        .call(
+            methods::CONTACTS_REMOVE_IMPORT,
+            ContactsBookRef {
+                account_id: account.id.clone(),
+                url: again.book.url.clone(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(removed["removed"], true);
+    let found: ContactsResult = desktop
+        .call(methods::CONTACTS_LOOKUP, lookup("zoe@example.test"))
+        .await
+        .unwrap();
+    assert!(found.contacts.is_empty());
+    let status: ContactsStatusResult = desktop.call(methods::CONTACTS_STATUS, Value::Null).await.unwrap();
+    assert!(status.imported.is_empty());
 }

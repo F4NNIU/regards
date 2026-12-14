@@ -356,8 +356,18 @@ pub mod methods {
     pub const CONTACTS_DISCONNECT: &str = "contacts.disconnect";
     /// Sync the contacts now ([`ContactsSyncParams`](super::ContactsSyncParams)).
     pub const CONTACTS_SYNC: &str = "contacts.sync";
-    /// Every account's contacts server: [`ContactsStatusResult`](super::ContactsStatusResult).
+    /// Every account's contacts server, and the books imported from files:
+    /// [`ContactsStatusResult`](super::ContactsStatusResult).
     pub const CONTACTS_STATUS: &str = "contacts.status";
+    /// Import a `.vcf` file as one of an account's address books
+    /// ([`ContactsImportParams`](super::ContactsImportParams)): the daemon
+    /// reads the file, and replaces a file of the same name imported before.
+    /// [`ContactsImportResult`](super::ContactsImportResult). `ui` only, like
+    /// the one below.
+    pub const CONTACTS_IMPORT: &str = "contacts.import";
+    /// Remove a book imported from a file, with its contacts
+    /// ([`ContactsBookRef`](super::ContactsBookRef)). `{ "removed": bool }`.
+    pub const CONTACTS_REMOVE_IMPORT: &str = "contacts.remove_import";
     /// The contacts with an address ([`ContactsLookupParams`](super::ContactsLookupParams)):
     /// [`ContactsResult`](super::ContactsResult). Agents: from the books of
     /// accounts open to them (Read).
@@ -2932,6 +2942,47 @@ pub struct ContactsSource {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContactsStatusResult {
     pub sources: Vec<ContactsSource>,
+    /// Books imported from `.vcf` files, whether or not the account has a server.
+    #[serde(default)]
+    pub imported: Vec<ContactsImported>,
+}
+
+/// An address book imported from a `.vcf` file: used, never synced.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactsImported {
+    pub account_id: String,
+    /// `file:` and the file's name: what [`methods::CONTACTS_REMOVE_IMPORT`] takes.
+    pub url: String,
+    /// The file's name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Its people (not groups).
+    pub count: u32,
+    /// When, in Unix milliseconds.
+    pub imported_at: i64,
+}
+
+/// Parameters of [`methods::CONTACTS_IMPORT`]: the file's full path, as the
+/// person chose it in the system's dialog.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactsImportParams {
+    pub account_id: String,
+    pub path: String,
+}
+
+/// The result of [`methods::CONTACTS_IMPORT`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactsImportResult {
+    pub book: ContactsImported,
+    /// Cards left out: unreadable, too large, or with neither a name nor an address.
+    pub skipped: u32,
+}
+
+/// Parameters of [`methods::CONTACTS_REMOVE_IMPORT`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactsBookRef {
+    pub account_id: String,
+    pub url: String,
 }
 
 /// Parameters of [`methods::CONTACTS_LOOKUP`].

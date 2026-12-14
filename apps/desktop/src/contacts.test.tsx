@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
-const { discoverContacts, refreshPhotos, useContactPhoto } = await import("./contacts");
+const { discoverContacts, importContacts, refreshPhotos, useContactPhoto } = await import("./contacts");
 
 function Photo({ address }: { address: string }) {
   const photo = useContactPhoto(address);
@@ -59,5 +59,26 @@ describe("photos on avatars", () => {
     const asked = invoke.mock.calls.filter((call) => call[0] === "contacts_photos");
     expect(asked).toEqual([["contacts_photos", { addresses: ["lena@example.test", "sam@example.test"] }]]);
     expect(page.container.querySelector('[data-address="sam@example.test"]')?.textContent).toBe("none");
+  });
+});
+
+describe("a .vcf file", () => {
+  it("is picked and imported for its account, or nothing when the dialog is cancelled", async () => {
+    invoke.mockResolvedValueOnce(null);
+    expect(await importContacts("a1")).toBeNull();
+    expect(invoke).toHaveBeenLastCalledWith("contacts_import", { accountId: "a1" });
+  });
+
+  it("turns photos on by itself, without a server", async () => {
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "contacts_status") {
+        return { sources: [], imported: [{ account_id: "a1", url: "file:contacts.vcf", count: 1, imported_at: 1 }] };
+      }
+      if (command === "contacts_photos") return { photos: [] };
+      throw new Error(command);
+    });
+    await refreshPhotos();
+    render(<Photo address="zoe@example.test" />);
+    await waitFor(() => expect(invoke.mock.calls.some((call) => call[0] === "contacts_photos")).toBe(true));
   });
 });
