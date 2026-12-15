@@ -2314,6 +2314,7 @@ export function App() {
         `avatars-${appPrefs.avatars}`,
         `density-${appPrefs.density}`,
         `preview-${appPrefs.previewLines}`,
+        `unread-${appPrefs.unreadLook}`,
         appPrefs.sidebarCounts ? "" : "no-counts",
       ].join(" ")}
     >

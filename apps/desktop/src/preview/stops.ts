@@ -86,6 +86,7 @@ export const TOUR: Group[] = [
       },
       { id: "compact", label: "Compact, no pictures", note: "Settings › Appearance: compact density, pictures nowhere, no preview line.", prefs: { density: "compact", avatars: "nowhere", previewLines: 0 } },
       { id: "two-lines", label: "Two preview lines", note: "Settings › Appearance › Preview lines.", prefs: { previewLines: 2 } },
+      { id: "unread-plain", label: "Unread without the band", note: "Settings › Appearance › Unread mail: a dot and bold only.", prefs: { unreadLook: "plain" } },
       { id: "colours", label: "A colour for each account", note: "Settings › Appearance › Colour for each account: a ring around pictures.", params: { accounts: "2" }, prefs: { colourCoding: true } },
       { id: "hidden-account", label: "An account left out of the inbox", note: "Settings › Inbox › Email groups: the work account stays in its own inbox.", params: { accounts: "2" }, prefs: { hiddenAccounts: ["work"] } },
       { id: "no-counts", label: "No unread counts", note: "Settings › Notifications › Unread counts in the sidebar, off.", prefs: { sidebarCounts: false } },
