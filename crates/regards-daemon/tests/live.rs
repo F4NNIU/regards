@@ -1187,6 +1187,51 @@ async fn live_rules_sort_new_mail_and_what_is_put_back_stays() {
     handle.abort();
 }
 
+#[tokio::test]
+#[ignore = "needs a real IMAP server (REGARDS_TEST_IMAP, REGARDS_TEST_IMAP_CA)"]
+async fn live_mail_an_earlier_sync_skipped_is_fetched_again() {
+    let live = live();
+    let mut seed = Session::login(&live.server, &live.user, &live.password, &live.tls)
+        .await
+        .unwrap();
+    for n in 1..=5 {
+        seed.append(b"INBOX", &[], &message(n, &format!("Skipped {n}"), "ada@example.test"))
+            .await
+            .unwrap();
+    }
+    let (temp, mut desktop, account, inbox, handle) = daemon_with_account(&live).await;
+    assert_eq!(messages(&mut desktop, inbox).await.messages.len(), 5);
+
+    // As if two responses had come back unreadable (QQ Mail's dates on the
+    // 1st to the 9th): one in the middle, and the newest.
+    let uids = server_uids(&mut seed, b"INBOX").await;
+    let db = rusqlite::Connection::open(DataDirs::at(temp.path()).mail_db()).unwrap();
+    db.busy_timeout(Duration::from_secs(5)).unwrap();
+    let gone = db
+        .execute(
+            "DELETE FROM messages WHERE mailbox_id = ?1 AND uid IN (?2, ?3)",
+            rusqlite::params![inbox, uids[2], uids[4]],
+        )
+        .unwrap();
+    assert_eq!(gone, 2);
+    drop(db);
+
+    // Dovecot has QRESYNC, which skips the deletion check: the first sync of
+    // this daemon run still looks for what is missing.
+    let result = sync(&mut desktop, &account.id).await;
+    assert_eq!(result.unreadable, 0);
+    let subjects: std::collections::BTreeSet<String> = messages(&mut desktop, inbox)
+        .await
+        .messages
+        .into_iter()
+        .map(|m| m.subject)
+        .collect();
+    assert_eq!(subjects, (1..=5).map(|n| format!("Skipped {n}")).collect());
+
+    seed.logout().await;
+    handle.abort();
+}
+
 /// Wait until the account's push connection is (or is no longer) up.
 async fn push_becomes(desktop: &mut Client, account_id: &str, active: bool) {
     let deadline = Instant::now() + Duration::from_secs(15);

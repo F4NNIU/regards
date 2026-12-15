@@ -59,6 +59,11 @@ pub(crate) struct Summary {
 pub(crate) struct Tracker {
     states: Mutex<HashMap<String, SyncState>>,
     feed: Arc<Feed>,
+    /// Per mailbox: its UIDVALIDITY and the UIDs a heal fetched and could not
+    /// read. Not asked for again until the daemon restarts.
+    unreadable: Mutex<HashMap<i64, (u32, BTreeSet<u32>)>>,
+    /// Mailboxes whose missing mail was looked for in this daemon run.
+    looked_for_missing: Mutex<std::collections::HashSet<i64>>,
 }
 
 impl Tracker {
@@ -66,6 +71,8 @@ impl Tracker {
         Self {
             states: Mutex::default(),
             feed,
+            unreadable: Mutex::default(),
+            looked_for_missing: Mutex::default(),
         }
     }
 
@@ -151,6 +158,35 @@ impl Tracker {
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, SyncState>> {
         self.states.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// The UIDs of `mailbox_id` a heal could not read, at `uid_validity`.
+    fn unreadable(&self, mailbox_id: i64, uid_validity: u32) -> BTreeSet<u32> {
+        let known = self.unreadable.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        match known.get(&mailbox_id) {
+            Some((validity, uids)) if *validity == uid_validity => uids.clone(),
+            _ => BTreeSet::new(),
+        }
+    }
+
+    /// Whether this is the first time in this daemon run that `mailbox_id`'s
+    /// missing mail is looked for.
+    fn first_look_for_missing(&self, mailbox_id: i64) -> bool {
+        self.looked_for_missing
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(mailbox_id)
+    }
+
+    fn note_unreadable(&self, mailbox_id: i64, uid_validity: u32, uids: impl IntoIterator<Item = u32>) {
+        let mut known = self.unreadable.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let entry = known
+            .entry(mailbox_id)
+            .or_insert_with(|| (uid_validity, BTreeSet::new()));
+        if entry.0 != uid_validity {
+            *entry = (uid_validity, BTreeSet::new());
+        }
+        entry.1.extend(uids);
     }
 }
 
@@ -391,6 +427,43 @@ const MOVED_LOOKUPS: usize = 50;
 /// How many of what those searches found, not stored yet, one sync fetches.
 const MOVED_FETCH: usize = 200;
 
+/// How many missing messages one sync fetches again ([`missing_uids`]).
+const HEAL_FETCH: usize = 200;
+
+/// UIDs the server has, from the oldest stored one up, that this folder
+/// lacks and this sync did not fetch: responses an earlier sync or backfill
+/// skipped as unreadable (QQ Mail's dates, before `regards_imap` fixed them).
+/// Rows go only once the server says a message is gone, so nothing removed
+/// here comes back. The newest `limit`, ascending; not those in `skip`,
+/// which stayed unreadable.
+fn missing_uids(
+    present: &BTreeSet<u32>,
+    known: &BTreeSet<u32>,
+    fetched: &BTreeSet<u32>,
+    skip: &BTreeSet<u32>,
+    limit: usize,
+) -> Vec<u32> {
+    let Some(&oldest) = known.first() else {
+        return Vec::new();
+    };
+    let mut missing: Vec<u32> = present
+        .range(oldest..)
+        .rev()
+        .filter(|uid| !known.contains(uid) && !fetched.contains(uid) && !skip.contains(uid))
+        .take(limit)
+        .copied()
+        .collect();
+    missing.reverse();
+    missing
+}
+
+/// Where the next sync starts: the server's UIDNEXT, or past the newest UID
+/// seen if that is higher. A response skipped as unreadable does not hold it
+/// back: [`missing_uids`] fetches that message again.
+fn next_uid(server: Option<u32>, highest_seen: Option<u32>) -> Option<u32> {
+    server.max(highest_seen.map(|uid| uid.saturating_add(1)))
+}
+
 pub(crate) async fn sync_mailbox(
     state: &State,
     session: &mut Session,
@@ -493,19 +566,46 @@ pub(crate) async fn sync_mailbox(
         flag_updates = fetched.items;
     }
 
-    if plan.check_deletions {
+    // Messages an earlier sync skipped as unreadable, fetched again. The
+    // deletion check lists the server's UIDs anyway; with QRESYNC (which says
+    // what vanished) they are listed for this once a daemon run, and after a
+    // sync that skipped a response.
+    let mut healed = Vec::new();
+    let look_for_missing = plan.check_deletions
+        || (!plan.reset
+            && stored.known.is_some()
+            && (changes.unreadable > 0 || state.sync.first_look_for_missing(mailbox_id)));
+    if look_for_missing {
         let present: BTreeSet<u32> = session.uid_search_all().await?.into_iter().collect();
         let known: BTreeSet<u32> = if plan.reset {
             BTreeSet::new()
         } else {
             known_uids.iter().copied().collect()
         };
-        removed = known
-            .iter()
-            .chain(new.iter().map(|m| &m.uid))
-            .filter(|uid| !present.contains(uid))
-            .copied()
-            .collect();
+        if plan.check_deletions {
+            removed = known
+                .iter()
+                .chain(new.iter().map(|m| &m.uid))
+                .filter(|uid| !present.contains(uid))
+                .copied()
+                .collect();
+        }
+        let fetched: BTreeSet<u32> = new.iter().chain(&moved_here).map(|m| m.uid).collect();
+        let skip = state.sync.unreadable(mailbox_id, selected.uid_validity);
+        let missing = missing_uids(&present, &known, &fetched, &skip, HEAL_FETCH);
+        if !missing.is_empty() {
+            let got = session
+                .fetch_headers(MessageSet::Uids(crate::backfill::uid_set(&missing)))
+                .await?;
+            changes.unreadable += got.skipped;
+            let read: BTreeSet<u32> = got.items.iter().map(|m| m.uid).collect();
+            state.sync.note_unreadable(
+                mailbox_id,
+                selected.uid_validity,
+                missing.iter().copied().filter(|uid| !read.contains(uid)),
+            );
+            healed = got.items;
+        }
     }
 
     let seen_modseq = new
@@ -513,15 +613,17 @@ pub(crate) async fn sync_mailbox(
         .filter_map(|m| m.modseq)
         .chain(flag_updates.iter().filter_map(|u| u.modseq))
         .max();
+    // After a reset the stored UIDs belong to the old UIDVALIDITY.
     let highest_uid = new
         .iter()
         .chain(&moved_here)
+        .chain(&healed)
         .map(|m| m.uid)
-        .chain(known_uids.last().copied())
+        .chain(known_uids.last().copied().filter(|_| !plan.reset))
         .max();
     let point = SyncPoint {
         uid_validity: selected.uid_validity,
-        uid_next: selected.uid_next.or(highest_uid.map(|uid| uid + 1)),
+        uid_next: next_uid(selected.uid_next, highest_uid),
         // Dovecot can omit HIGHESTMODSEQ on a new mailbox (spike 07 §6).
         highest_modseq: selected.highest_modseq.or(seen_modseq).or(if plan.reset {
             None
@@ -564,10 +666,15 @@ pub(crate) async fn sync_mailbox(
             Some((id, r.headers.from.as_ref().and_then(|p| p.address.clone())))
         })
         .collect();
+    // Mail fetched again came in long ago: it is no news, but it still goes
+    // to Junk from a blocked sender.
+    let junk_uids: Vec<u32> = new_uids.iter().copied().chain(healed.iter().map(|m| m.uid)).collect();
     // Stored with the rest, each in place of the row that waited for it (`upsert`).
     let mut records = records;
     records.extend(moved_here.into_iter().map(record));
-    // Folder rules sort new inbox mail, like a notice (not a first look).
+    records.extend(healed.into_iter().map(record));
+    // Folder rules sort new inbox mail, like a notice (not a first look, and
+    // not mail fetched again: that came in long ago).
     let sort = tell.is_some();
     let new_ids: Vec<String> = arrived.iter().map(|(id, _)| id.clone()).collect();
     let committed = state
@@ -589,9 +696,10 @@ pub(crate) async fn sync_mailbox(
             // Actions the server has not heard about yet win over its older flags (ADR-0010 §2).
             operations::reapply_pending(tx, mailbox_id, point.uid_validity)?;
             mailboxes::set_sync_point(tx, mailbox_id, point)?;
-            // Mail from blocked senders goes on to Junk; folder rules sort what remains in the inbox.
+            // Mail from blocked senders goes on to Junk, mail fetched again
+            // included; folder rules sort what remains of the new inbox mail.
             let now = now_ms();
-            let mut to_wake = crate::actions::junk_blocked(tx, mailbox_id, &new_uids, now)?;
+            let mut to_wake = crate::actions::junk_blocked(tx, mailbox_id, &junk_uids, now)?;
             if sort {
                 to_wake.extend(crate::rules::apply_new(tx, mailbox_id, &new_uids, &held, now)?);
             }
@@ -703,6 +811,75 @@ mod tests {
         highest_modseq: None,
         known: None,
     };
+
+    fn uids(list: &[u32]) -> BTreeSet<u32> {
+        list.iter().copied().collect()
+    }
+
+    #[test]
+    fn an_unreadable_newest_message_does_not_hold_the_next_sync_back_and_is_fetched_again() {
+        // UID 4 came back unreadable: the next sync still starts at the server's UIDNEXT…
+        assert_eq!(next_uid(Some(5), Some(3)), Some(5));
+        // …and the deletion check finds 4 missing and fetches it.
+        let (present, known) = (uids(&[1, 2, 3, 4]), uids(&[1, 2, 3]));
+        let none = BTreeSet::new();
+        assert_eq!(missing_uids(&present, &known, &none, &none, 200), vec![4]);
+        // Once it stayed unreadable, not again until the daemon restarts.
+        assert_eq!(
+            missing_uids(&present, &known, &none, &uids(&[4]), 200),
+            Vec::<u32>::new()
+        );
+        // A server whose UIDNEXT says less than it gave (#353) is not asked for them twice.
+        assert_eq!(next_uid(Some(3), Some(7)), Some(8));
+        assert_eq!(next_uid(None, Some(7)), Some(8));
+    }
+
+    #[test]
+    fn missing_mail_is_looked_for_from_the_oldest_stored_message_up_newest_first() {
+        let present = uids(&(1..=10).collect::<Vec<_>>());
+        let known = uids(&[5, 6, 8]);
+        let none = BTreeSet::new();
+        // 1 to 4 are older than what is stored: the backfill's, not missing.
+        assert_eq!(missing_uids(&present, &known, &none, &none, 200), vec![7, 9, 10]);
+        // What this sync fetched already is not fetched twice.
+        assert_eq!(missing_uids(&present, &known, &uids(&[10]), &none, 200), vec![7, 9]);
+        // A bounded batch, the newest first.
+        assert_eq!(missing_uids(&present, &known, &none, &none, 2), vec![9, 10]);
+        // Nothing stored (a first sync, a reset): nothing is missing.
+        assert_eq!(
+            missing_uids(&present, &BTreeSet::new(), &none, &none, 200),
+            Vec::<u32>::new()
+        );
+    }
+
+    #[test]
+    fn a_first_sync_where_nothing_was_readable_still_stores_where_the_next_one_starts() {
+        // Nothing fetched, nothing stored: the server's UIDNEXT, so the next
+        // sync is not a first sync again.
+        assert_eq!(next_uid(Some(50), None), Some(50));
+        assert_eq!(next_uid(None, None), None);
+    }
+
+    #[test]
+    fn the_tracker_forgets_unreadable_uids_when_the_mailbox_is_reset() {
+        let tracker = Tracker::new(Arc::new(Feed::new(0)));
+        tracker.note_unreadable(1, 7, [4, 9]);
+        assert_eq!(tracker.unreadable(1, 7), uids(&[4, 9]));
+        assert_eq!(tracker.unreadable(2, 7), BTreeSet::new());
+        // A new UIDVALIDITY: the old UIDs mean nothing.
+        assert_eq!(tracker.unreadable(1, 8), BTreeSet::new());
+        tracker.note_unreadable(1, 8, [2]);
+        assert_eq!(tracker.unreadable(1, 8), uids(&[2]));
+        assert_eq!(tracker.unreadable(1, 7), BTreeSet::new());
+    }
+
+    #[test]
+    fn with_qresync_missing_mail_is_looked_for_once_a_daemon_run() {
+        let tracker = Tracker::new(Arc::new(Feed::new(0)));
+        assert!(tracker.first_look_for_missing(1));
+        assert!(!tracker.first_look_for_missing(1));
+        assert!(tracker.first_look_for_missing(2));
+    }
 
     #[test]
     fn a_first_sync_fetches_the_newest_window_and_nothing_else() {
