@@ -1,7 +1,7 @@
 //! A small command/response layer over imap-next's client state machine.
 
 use crate::ImapError;
-use crate::quirks::{NormalizedClient, ServerQuirks};
+use crate::quirks::NormalizedClient;
 use imap_next::client::{Client, Event, Options};
 use imap_next::stream::{Error as StreamError, Stream};
 use imap_types::auth::{AuthMechanism, AuthenticateData};
@@ -56,7 +56,7 @@ impl Conn {
     /// Wrap a stream connected to `host` and wait for the server greeting.
     pub(crate) async fn open(mut stream: Stream, host: &str) -> Result<(Self, Greeting<'static>), ImapError> {
         let log = Conversation::new("imap", host);
-        let mut client = NormalizedClient::new(Client::new(Options::default()), ServerQuirks::for_host(host));
+        let mut client = NormalizedClient::new(Client::new(Options::default()));
         let greeting = tokio::time::timeout(COMMAND_TIMEOUT, async {
             loop {
                 match stream.next(&mut client).await {
