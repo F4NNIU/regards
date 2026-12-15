@@ -2,7 +2,7 @@ import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react
 import { type MailboxSummary, applyUndo } from "./accounts";
 import { Icon } from "./icons";
 import { t, tn } from "./i18n";
-import { fromService } from "./i18n-daemon";
+import { fromService, serviceError } from "./i18n-daemon";
 import type { AccountMail } from "./mail";
 import { accountLabel, usePrefs } from "./prefs";
 import {
@@ -50,7 +50,13 @@ function operatorLabel(op: RuleOperator): string {
 
 function summarizeConditions(rule: Rule): string {
   const sep = rule.match_mode === "all" ? ` ${t("and")} ` : ` ${t("or")} `;
-  return rule.conditions.map((c) => `${fieldLabel(c.field)} ${operatorLabel(c.op)} “${c.value}”`).join(sep);
+  return rule.conditions
+    .map((c, index) => {
+      // One sentence: only its first field keeps a capital ("Subject contains … or from …").
+      const field = index === 0 ? fieldLabel(c.field) : fieldLabel(c.field).toLocaleLowerCase();
+      return t("{field} {operator} “{value}”", { field, operator: operatorLabel(c.op), value: c.value });
+    })
+    .join(sep);
 }
 
 /**
@@ -66,6 +72,12 @@ export function RulesEditor({ accounts }: { accounts: AccountMail[] }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ text: string; undoId: number | null } | null>(null);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), 10_000);
+    return () => clearTimeout(timer);
+  }, [notice]);
 
   useEffect(() => {
     if (accounts.length === 0) {
@@ -95,7 +107,7 @@ export function RulesEditor({ accounts }: { accounts: AccountMail[] }) {
       setRules([]);
       return;
     }
-    listRules(accountId).then(setRules, (failure: unknown) => setError(String(failure)));
+    listRules(accountId).then(setRules, (failure: unknown) => setError(serviceError(String(failure))));
   }, [accountId]);
 
   useEffect(() => {
@@ -126,7 +138,7 @@ export function RulesEditor({ accounts }: { accounts: AccountMail[] }) {
         setNotice({ text, undoId: result.undo?.id ?? null });
       }
     } catch (failure) {
-      setError(String(failure));
+      setError(serviceError(String(failure)));
     } finally {
       setBusy(false);
     }
@@ -139,13 +151,19 @@ export function RulesEditor({ accounts }: { accounts: AccountMail[] }) {
       await applyUndo(id);
       setNotice({ text: t("Undone."), undoId: null });
     } catch (failure) {
-      setError(String(failure));
+      setError(serviceError(String(failure)));
     } finally {
       setBusy(false);
     }
   };
 
   const toggleRule = async (rule: Rule, enabled: boolean) => {
+    // Its folder is gone: choose another first.
+    if (rule.target_mailbox_id === null || !folderById.has(rule.target_mailbox_id)) {
+      setAdding(false);
+      setEditing(rule.id);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -161,7 +179,7 @@ export function RulesEditor({ accounts }: { accounts: AccountMail[] }) {
       });
       reload();
     } catch (failure) {
-      setError(String(failure));
+      setError(serviceError(String(failure)));
     } finally {
       setBusy(false);
     }
@@ -183,7 +201,7 @@ export function RulesEditor({ accounts }: { accounts: AccountMail[] }) {
       );
       reload();
     } catch (failure) {
-      setError(String(failure));
+      setError(serviceError(String(failure)));
       reload();
     }
   };
@@ -196,7 +214,7 @@ export function RulesEditor({ accounts }: { accounts: AccountMail[] }) {
       if (editing === id) setEditing(null);
       reload();
     } catch (failure) {
-      setError(String(failure));
+      setError(serviceError(String(failure)));
     } finally {
       setBusy(false);
     }
@@ -222,13 +240,20 @@ export function RulesEditor({ accounts }: { accounts: AccountMail[] }) {
         </p>
       )}
       {notice && (
-        <div className="rule-banner" role="status">
-          <span>{notice.text}</span>
-          {notice.undoId !== null && (
-            <button type="button" className="btn small" disabled={busy} onClick={() => void undoRun(notice.undoId!)}>
-              {t("Undo")}
-            </button>
-          )}
+        <div className="dock rules-dock">
+          <div className="toast" role="status">
+            <Icon name="check" size={18} />
+            <span>{notice.text}</span>
+            {notice.undoId !== null ? (
+              <button type="button" disabled={busy} onClick={() => void undoRun(notice.undoId!)}>
+                {t("Undo")}
+              </button>
+            ) : (
+              <button type="button" onClick={() => setNotice(null)}>
+                {t("Done")}
+              </button>
+            )}
+          </div>
         </div>
       )}
       {folders.length === 0 ? (
@@ -291,18 +316,19 @@ export function RulesEditor({ accounts }: { accounts: AccountMail[] }) {
                     </li>
                   );
                 }
-                const target = folderById.get(rule.target_mailbox_id);
+                const target = rule.target_mailbox_id === null ? undefined : folderById.get(rule.target_mailbox_id);
                 return (
                   <li key={rule.id} className={rule.enabled ? "rule-card" : "rule-card disabled"}>
                     <div className="rule-card-head">
                       <div className="rule-card-title">
                         <strong>{rule.name}</strong>
                         <span className="rule-summary muted small">
-                          {summarizeConditions(rule)}
-                          {" → "}
-                          {target ? folderLabel(target) : t("Unknown folder")}
-                          {rule.mark_read ? ` · ${t("Mark as read")}` : ""}
+                          {target
+                            ? t("{conditions} → {folder}", { conditions: summarizeConditions(rule), folder: folderLabel(target) })
+                            : summarizeConditions(rule)}
+                          {target && rule.mark_read ? ` · ${t("Mark as read")}` : ""}
                         </span>
+                        {!target && <span className="rule-gone small">{t("Its folder is gone: choose another.")}</span>}
                       </div>
                       <div className="rule-card-actions">
                         {rules.length > 1 && (
@@ -401,8 +427,9 @@ function RuleForm({
   const [conditions, setConditions] = useState<RuleCondition[]>(
     rule?.conditions.length ? rule.conditions : [{ field: "from", op: "contains", value: "" }],
   );
+  // A rule whose folder is gone waits for a choice; a new one starts on the first folder.
   const [targetId, setTargetId] = useState<number>(
-    rule && folders.some((f) => f.id === rule.target_mailbox_id) ? rule.target_mailbox_id : (folders[0]?.id ?? 0),
+    rule ? (folders.find((f) => f.id === rule.target_mailbox_id)?.id ?? 0) : (folders[0]?.id ?? 0),
   );
   const [markRead, setMarkRead] = useState(rule?.mark_read ?? false);
   const [busy, setBusy] = useState(false);
@@ -440,7 +467,7 @@ function RuleForm({
       });
       onDone();
     } catch (failure) {
-      onError(String(failure));
+      onError(serviceError(String(failure)));
     } finally {
       setBusy(false);
     }
@@ -532,6 +559,7 @@ function RuleForm({
               value={targetId}
               options={folderOptions}
               onChange={setTargetId}
+              placeholder={t("Choose a folder")}
             />
           </label>
           <div className="rule-mark-read">

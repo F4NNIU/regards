@@ -19,7 +19,8 @@ export interface Rule {
   enabled: boolean;
   match_mode: RuleMatchMode;
   conditions: RuleCondition[];
-  target_mailbox_id: number;
+  /** `null` once its folder is gone (deleted, or renamed in webmail): it sorts nothing until another is chosen. */
+  target_mailbox_id: number | null;
   mark_read: boolean;
   position: number;
   updated_at: number;

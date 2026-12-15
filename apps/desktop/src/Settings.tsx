@@ -800,7 +800,7 @@ function RulesTab({ accounts }: { accounts: AccountMail[] }) {
     <>
       <h3>{t("Rules")}</h3>
       <p className="muted settings-lead">
-        {t("Sort new inbox mail into folders automatically. Rules run on this computer in order from top to bottom; the first rule that matches wins.")}
+        {t("Rules sort new inbox mail into folders as it arrives. They run on this computer from top to bottom, and the first that matches wins. Mail they sort doesn't notify you.")}
       </p>
       <RulesEditor accounts={accounts} />
     </>

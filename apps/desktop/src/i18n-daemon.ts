@@ -140,6 +140,12 @@ export const ERRORS_ALONE = [
   "enter the password of the contacts server",
   "this account has no contacts server",
   "this file holds no contacts",
+  // Folder rules.
+  "give the rule a name",
+  "every condition needs text to match",
+  "no such rule",
+  "choose a folder that belongs to this account",
+  "choose a folder other than the inbox",
   // Files the person chose.
   "give the file's full path",
   "that is not a file",

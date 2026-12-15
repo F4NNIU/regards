@@ -122,4 +122,21 @@ describe("folder rules editor", () => {
     await waitFor(() => expect(invoke).toHaveBeenCalledWith("undo_apply", { id: 99 }));
     expect(await screen.findByText("Undone.")).toBeTruthy();
   });
+
+  it("says in one sentence what a rule does", async () => {
+    render(<RulesEditor accounts={ACCOUNTS} />);
+    expect(await screen.findByText("Subject contains “invoice” → Receipts · Mark as read")).toBeTruthy();
+  });
+
+  it("keeps a rule whose folder is gone, and asks for another before turning it on", async () => {
+    stored = [{ ...stored[0], target_mailbox_id: null, enabled: false }];
+    render(<RulesEditor accounts={ACCOUNTS} />);
+    expect(await screen.findByText("Its folder is gone: choose another.")).toBeTruthy();
+
+    // Turning it on opens it, waiting for a folder: nothing is saved yet.
+    fireEvent.click(screen.getByRole("switch", { name: "Enable Invoices" }));
+    expect(await screen.findByText("Choose a folder")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(invoke).not.toHaveBeenCalledWith("rule_save", expect.anything());
+  });
 });

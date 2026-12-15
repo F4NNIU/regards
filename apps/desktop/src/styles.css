@@ -8442,16 +8442,8 @@ button.sender-row:hover:not(:disabled) {
   gap: 8px;
 }
 
-.rule-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px 12px;
-  border-radius: 8px;
-  background: var(--pill);
-  border: 1px solid var(--border);
-  font-size: 13px;
+.rules-dock {
+  position: fixed;
 }
 
 .rule-list {
@@ -8465,9 +8457,9 @@ button.sender-row:hover:not(:disabled) {
 
 .rule-card {
   padding: 10px 12px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   border: 1px solid var(--border);
-  background: var(--surface);
+  background: var(--bg-elev);
 }
 
 .rule-card.disabled {
@@ -8492,6 +8484,11 @@ button.sender-row:hover:not(:disabled) {
 
 .rule-summary {
   word-break: break-word;
+}
+
+/* A rule whose folder is gone: it waits for another. */
+.rule-gone {
+  color: var(--warm-text);
 }
 
 .rule-card-actions {
