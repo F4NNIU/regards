@@ -14,6 +14,7 @@ import {
   forgetPhotos,
   importContacts,
   removeImportedContacts,
+  refreshContactBooks,
   setContactBooks,
   syncContacts,
 } from "./contacts";
@@ -102,6 +103,12 @@ export function AccountContacts({
     }
   };
   const sync = () => void act(() => syncContacts(account.id));
+  /** Ask the server for its books again, and show the list. */
+  const refreshBooks = async () => {
+    await act(() => refreshContactBooks(account.id));
+    setDetails(true);
+    setToast(t("The list of books is up to date."));
+  };
   const disconnect = async () => {
     if (!source) return;
     const ok = await confirm({
@@ -168,6 +175,7 @@ export function AccountContacts({
       entries: [
         { label: t("Sync now"), icon: "refresh", disabled: busy || source?.syncing || source?.needs_password, onSelect: sync },
         { label: t("Change sign-in…"), icon: "lock", onSelect: () => setConnecting(true) },
+        { label: t("Refresh the list of books"), icon: "people", disabled: busy || source?.needs_password, onSelect: () => void refreshBooks() },
         { label: details ? t("Hide details") : t("Details"), icon: "settings", onSelect: () => setDetails(!details) },
         "separator",
         { label: t("Disconnect…"), icon: "trash", danger: true, onSelect: () => void disconnect() },

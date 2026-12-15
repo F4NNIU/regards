@@ -1812,8 +1812,12 @@ export const FR: Record<string, Entry> = {
   "In the list and on cards": "Dans la liste et sur les fiches",
   "On cards only": "Sur les fiches seulement",
   // Contacts (ADR-0022).
+  "Refresh the list of books": "Actualiser la liste des carnets",
+  "The list of books is up to date.": "La liste des carnets est à jour.",
   // The sender's card.
   "In your contacts · {book}": "Dans vos contacts · {book}",
+  "First wrote on {date}": "Premier courrier le {date}",
+  "First wrote on {date} · {count} since": "Premier courrier le {date} · {count} depuis",
   "In your contacts": "Dans vos contacts",
   "Not in your contacts": "Pas dans vos contacts",
   "Blocked": "Bloqué",

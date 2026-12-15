@@ -172,6 +172,20 @@ pub struct Dealings {
     pub last_at: i64,
 }
 
+/// When the first message an account holds from `address` arrived (Unix
+/// ms), and how many it holds from them, in every folder; `None` without one.
+pub fn first_from(conn: &Connection, account_id: &str, address: &str) -> Result<Option<(i64, u32)>, StoreError> {
+    let (first, count): (Option<i64>, u32) = conn
+        .prepare_cached(
+            "SELECT MIN(m.received_at), COUNT(*) FROM messages m JOIN mailboxes b ON b.id = m.mailbox_id \
+             WHERE b.account_id = ?1 AND lower(m.from_address) = ?2",
+        )?
+        .query_row(params![account_id, address.trim().to_lowercase()], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?;
+    Ok(first.map(|first| (first, count)))
+}
+
 /// `None` if neither side ever wrote to the other.
 pub fn dealings(conn: &Connection, account_id: &str, address: &str) -> Result<Option<Dealings>, StoreError> {
     Ok(conn

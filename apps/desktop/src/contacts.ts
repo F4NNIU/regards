@@ -74,6 +74,8 @@ export interface Contact {
   title?: string;
   emails: Labelled[];
   phones: Labelled[];
+  /** Postal addresses, each as one line. */
+  addresses?: Labelled[];
   categories: string[];
   has_photo: boolean;
 }
@@ -128,6 +130,9 @@ export const setContactBooks = (accountId: string, books: string[]) =>
   });
 
 /** Forget the server, its contacts and its password. */
+/** Ask the server for its address books again: new ones listed and not used, gone ones removed. */
+export const refreshContactBooks = (accountId: string) => invoke<ContactsSource>("contacts_refresh_books", { accountId });
+
 export const disconnectContacts = (accountId: string) =>
   invoke<{ removed: boolean }>("contacts_disconnect", { accountId }).then((result) => {
     void refreshPhotos();

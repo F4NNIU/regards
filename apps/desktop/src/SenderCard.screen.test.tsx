@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 let contacts: Record<string, unknown>[] = [];
-let sender = { address: "lena@example.net", policy: null as string | null, priority: false, written_to: true, blocked: false, quiet: false };
+let sender = { address: "lena@example.net", policy: null as string | null, priority: false, written_to: true, blocked: false, quiet: false, first_at: Date.UTC(2024, 2, 12, 9), received: 39 };
 const calls: string[] = [];
 
 const invoke = vi.fn((command: string): Promise<unknown> => {
@@ -78,6 +78,7 @@ describe("the sender's card", () => {
         title: "Treasurer",
         emails: [{ value: "lena@example.net" }, { value: "lena@gardenclub.example", label: "work" }],
         phones: [{ value: "+41 22 000 00 00", label: "cell" }],
+        addresses: [{ value: "Rue du Jardin 3, 1201 Genève", label: "home" }],
         categories: [],
         has_photo: false,
       },
@@ -87,6 +88,8 @@ describe("the sender's card", () => {
     expect(await screen.findByText("In your contacts · Family")).toBeTruthy();
     expect(screen.getByText("Treasurer · Garden Club")).toBeTruthy();
     expect(screen.getByText("+41 22 000 00 00")).toBeTruthy();
+    expect(screen.getByText("Rue du Jardin 3, 1201 Genève")).toBeTruthy();
+    expect(screen.getByText(/^First wrote on .*2024.* · 38 since$/)).toBeTruthy();
     expect(screen.getByText("lena@gardenclub.example")).toBeTruthy();
     expect(screen.getAllByText("Priority").length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: /Save as .vcf/ })).toBeNull();

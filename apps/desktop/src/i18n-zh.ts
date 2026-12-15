@@ -1752,7 +1752,11 @@ export const ZH: Record<string, Entry> = {
   "In the list and on cards": "在列表和卡片上",
   "On cards only": "仅在卡片上",
   // Contacts (ADR-0022).
+  "Refresh the list of books": "刷新通讯录列表",
+  "The list of books is up to date.": "通讯录列表已是最新。",
   // The sender's card.
+  "First wrote on {date}": "首次来信于 {date}",
+  "First wrote on {date} · {count} since": "首次来信于 {date} · 此后 {count} 封",
   "In your contacts · {book}": "在你的联系人中 · {book}",
   "In your contacts": "在你的联系人中",
   "Not in your contacts": "不在你的联系人中",

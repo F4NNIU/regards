@@ -31,6 +31,8 @@ pub struct Card {
     /// The preferred one first, each address once.
     pub emails: Vec<Email>,
     pub phones: Vec<Phone>,
+    /// Postal addresses (`ADR`), the preferred one first.
+    pub addresses: Vec<Address>,
     pub photo: Option<Photo>,
     /// The groups it is filed under (`CATEGORIES`).
     pub categories: Vec<String>,
@@ -58,6 +60,16 @@ pub struct Email {
 pub struct Phone {
     pub number: String,
     /// `cell`, `work`, `home`, `fax`… in lower case, or the card's own words.
+    pub label: Option<String>,
+}
+
+/// A postal address, as one line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Address {
+    /// Street, postal code and town, region, country: those given, with
+    /// commas between.
+    pub text: String,
+    /// `home`, `work`… in lower case, or the card's own words.
     pub label: Option<String>,
 }
 
@@ -521,6 +533,7 @@ struct Builder {
     /// Each address with its group, preference and order, before Apple's labels are known.
     emails: Vec<(Option<String>, u8, Email)>,
     phones: Vec<(Option<String>, u8, Phone)>,
+    addresses: Vec<(Option<String>, u8, Address)>,
     /// `item1` → its `X-ABLabel`.
     labels: Vec<(String, String)>,
 }
@@ -588,6 +601,34 @@ impl Builder {
                     self.emails.push((property.group.clone(), preference(&property), email));
                 }
             }
+            "ADR" => {
+                // Post office box; extended; street; locality; region; postal code; country.
+                let parts = components(&property.text());
+                let at = |index: usize| parts.get(index).map(String::as_str).unwrap_or_default();
+                let street = [at(0), at(1), at(2)]
+                    .into_iter()
+                    .filter(|part| !part.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                let town = [at(5), at(3)]
+                    .into_iter()
+                    .filter(|part| !part.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                let text = [street.as_str(), town.as_str(), at(4), at(6)]
+                    .into_iter()
+                    .filter(|part| !part.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                if let Some(text) = filled(text) {
+                    let address = Address {
+                        text,
+                        label: type_label(&property),
+                    };
+                    self.addresses
+                        .push((property.group.clone(), preference(&property), address));
+                }
+            }
             "TEL" => {
                 let text = unescape(&property.text());
                 if let Some(number) = filled(strip_scheme(text.trim(), "tel:").to_owned()) {
@@ -638,6 +679,13 @@ impl Builder {
                 phone.label = Some(label);
             }
             self.card.phones.push(phone);
+        }
+        self.addresses.sort_by_key(|(_, rank, _)| *rank);
+        for (group, _, mut address) in self.addresses {
+            if let Some(label) = label_of(&group) {
+                address.label = Some(label);
+            }
+            self.card.addresses.push(address);
         }
         // Some servers write the address as the name when there is none.
         let is_an_address = |name: &String| {
@@ -722,6 +770,13 @@ PHOTO;VALUE=URI:data:image/jpeg;base64\\,{JPEG}\r\nREV:20261109T074339Z\r\nEND:V
         assert_eq!(card.uid.as_deref(), Some("debcfc69-c315-4bee-80c7-7713488890f8"));
         assert_eq!(card.name.as_deref(), Some("Camille Durand"));
         assert_eq!(card.categories, ["family", "Contacts Perso", "Amis", "starred"]);
+        assert_eq!(
+            card.addresses,
+            [Address {
+                text: "1, Rue de l'Exemple, 44000 Nantes, France".into(),
+                label: Some("home".into()),
+            }]
+        );
         assert_eq!(
             card.emails,
             [

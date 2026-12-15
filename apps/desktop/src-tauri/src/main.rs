@@ -618,6 +618,19 @@ async fn contacts_disconnect(bridge: State<'_, Bridge>, account_id: String) -> R
         .map_err(describe)
 }
 
+/// Ask the account's contacts server for its address books again.
+#[tauri::command]
+async fn contacts_refresh_books(
+    bridge: State<'_, Bridge>,
+    account_id: String,
+) -> Result<regards_ipc::protocol::ContactsSource, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(methods::CONTACTS_REFRESH_BOOKS, AccountRef { account_id })
+        .await
+        .map_err(describe)
+}
+
 /// Sync the contacts now: one account's server, or every one.
 #[tauri::command]
 async fn contacts_sync(bridge: State<'_, Bridge>, account_id: Option<String>) -> Result<Value, String> {
@@ -2506,6 +2519,7 @@ fn main() {
             contacts_discover,
             contacts_connect,
             contacts_set_books,
+            contacts_refresh_books,
             contacts_disconnect,
             contacts_sync,
             contacts_status,

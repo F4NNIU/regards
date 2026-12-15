@@ -233,6 +233,12 @@ const PATHS = {
       <path d="M12 13.5v7" />
     </>
   ),
+  place: (
+    <>
+      <path d="M12 21.5s-6.5-5.6-6.5-10.8a6.5 6.5 0 0 1 13 0C18.5 15.9 12 21.5 12 21.5z" />
+      <circle cx="12" cy="10.7" r="2.3" />
+    </>
+  ),
   pinFilled: (
     <>
       <path d="M9 3.5h6l-.9 5.2 3.4 3.3v1.5h-11V12l3.4-3.3z" fill="currentColor" />

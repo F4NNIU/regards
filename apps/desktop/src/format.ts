@@ -54,6 +54,13 @@ export function listDate(ms: number, now = Date.now()): string {
   return date.toLocaleDateString(appLocale(), { day: "numeric", month: "short", year: "numeric" });
 }
 
+/** A day alone: day and month, with the year when it is not this one. */
+export function dayDate(ms: number): string {
+  const date = new Date(ms);
+  const year = date.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
+  return date.toLocaleDateString(appLocale(), { day: "numeric", month: "short", year });
+}
+
 /** The date in a message header: weekday, day, month and time. */
 export function fullDate(ms: number): string {
   return new Date(ms).toLocaleString(appLocale(), {

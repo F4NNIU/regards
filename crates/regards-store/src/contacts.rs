@@ -9,7 +9,7 @@
 
 use crate::StoreError;
 use regards_core::search::fold;
-use regards_core::vcard::{Card, Kind, Photo};
+use regards_core::vcard::{self, Card, Kind, Photo};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -66,6 +66,8 @@ pub struct Contact {
     pub title: Option<String>,
     pub emails: Vec<Labelled>,
     pub phones: Vec<Labelled>,
+    /// Postal addresses, each as one line.
+    pub addresses: Vec<Labelled>,
     pub categories: Vec<String>,
     pub has_photo: bool,
 }
@@ -350,19 +352,20 @@ pub fn put(
             label: phone.label.clone(),
         })
         .collect();
+    let addresses = addresses_of(card);
     let photo = photo.or(match &card.photo {
         Some(Photo::Inline { media_type, bytes }) => Some((*media_type, bytes.as_slice())),
         _ => None,
     });
     let id: i64 = tx.query_row(
         "INSERT INTO contacts (book_id, href, etag, uid, kind, name, nickname, organization, title, \
-             phones, categories, photo, photo_type, card) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14) \
+             phones, categories, photo, photo_type, card, addresses) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15) \
          ON CONFLICT (book_id, href) DO UPDATE SET etag = excluded.etag, uid = excluded.uid, \
              kind = excluded.kind, name = excluded.name, nickname = excluded.nickname, \
              organization = excluded.organization, title = excluded.title, phones = excluded.phones, \
              categories = excluded.categories, photo = excluded.photo, photo_type = excluded.photo_type, \
-             card = excluded.card \
+             card = excluded.card, addresses = excluded.addresses \
          RETURNING id",
         params![
             book_id,
@@ -379,6 +382,7 @@ pub fn put(
             photo.map(|(_, bytes)| bytes),
             photo.map(|(media_type, _)| media_type),
             raw,
+            serde_json::to_string(&addresses).expect("strings always serialize"),
         ],
         |row| row.get(0),
     )?;
@@ -402,12 +406,34 @@ pub fn remove(tx: &Transaction<'_>, book_id: i64, hrefs: &[String]) -> Result<us
 }
 
 const CONTACT_COLUMNS: &str = "c.id, b.account_id, b.name, c.name, c.nickname, c.organization, c.title, \
-     c.phones, c.categories, c.photo IS NOT NULL";
+     c.phones, c.categories, c.photo IS NOT NULL, c.addresses, c.card";
+
+/// A card's postal addresses, as stored.
+fn addresses_of(card: &Card) -> Vec<Labelled> {
+    card.addresses
+        .iter()
+        .map(|address| Labelled {
+            value: address.text.clone(),
+            label: address.label.clone(),
+        })
+        .collect()
+}
 
 fn contact_of(conn: &Connection, row: &rusqlite::Row<'_>) -> Result<Contact, StoreError> {
     let id: i64 = row.get(0)?;
     let phones: String = row.get(7)?;
     let categories: String = row.get(8)?;
+    // Stored since migration 54; before it, read from the card itself.
+    let addresses = match row.get::<_, Option<String>>(10)? {
+        Some(json) => serde_json::from_str(&json).unwrap_or_default(),
+        None => {
+            let raw: String = row.get(11)?;
+            vcard::parse(raw.as_bytes())
+                .first()
+                .map(addresses_of)
+                .unwrap_or_default()
+        }
+    };
     let emails = conn
         .prepare_cached("SELECT address, label FROM contact_emails WHERE contact_id = ?1 ORDER BY position")?
         .query_map([id], |row| {
@@ -427,6 +453,7 @@ fn contact_of(conn: &Connection, row: &rusqlite::Row<'_>) -> Result<Contact, Sto
         title: row.get(6)?,
         emails,
         phones: serde_json::from_str(&phones).unwrap_or_default(),
+        addresses,
         categories: serde_json::from_str(&categories).unwrap_or_default(),
         has_photo: row.get(9)?,
     })
@@ -471,7 +498,7 @@ pub fn search(
     let mut rows = statement.query(params![accounts_json(accounts)])?;
     let mut found: Vec<(u8, String, Contact)> = Vec::new();
     while let Some(row) = rows.next()? {
-        let addresses: Option<String> = row.get(10)?;
+        let addresses: Option<String> = row.get(12)?;
         let named: Vec<Option<String>> = vec![row.get(3)?, row.get(4)?, row.get(5)?];
         let parts = |text: &str| -> Vec<String> {
             fold(text)
@@ -706,7 +733,7 @@ mod tests {
                     |url| url.contains("z-server-generated--"),
                 )?;
                 let books = books(tx, "a1")?;
-                let (raw, lena) = card("FN:Lena Okafor\r\nORG:Garden Club\r\nEMAIL;TYPE=work:Lena@Example.net\r\nEMAIL:lena@home.example\r\nTEL;TYPE=cell:+41 22 000 00 00\r\nCATEGORIES:Friends");
+                let (raw, lena) = card("FN:Lena Okafor\r\nORG:Garden Club\r\nEMAIL;TYPE=work:Lena@Example.net\r\nEMAIL:lena@home.example\r\nTEL;TYPE=cell:+41 22 000 00 00\r\nADR;TYPE=home:;;Rue du Jardin 3;Genève;;1201;Switzerland\r\nCATEGORIES:Friends");
                 put(tx, books[0].id, "/ab/me/contacts/lena.vcf", Some("e1"), &raw, &lena, None)?;
                 let (raw, group) = card("FN:Club\r\nX-ADDRESSBOOKSERVER-KIND:group\r\nEMAIL:club@example.net");
                 put(tx, books[0].id, "/ab/me/contacts/club.vcf", Some("e2"), &raw, &group, None)?;
@@ -733,6 +760,10 @@ mod tests {
         assert_eq!(lena.emails[0].value, "lena@example.net", "lower case");
         assert_eq!(lena.emails[0].label.as_deref(), Some("work"));
         assert_eq!(lena.phones[0].label.as_deref(), Some("cell"));
+        assert_eq!(
+            (lena.addresses[0].value.as_str(), lena.addresses[0].label.as_deref()),
+            ("Rue du Jardin 3, 1201 Genève, Switzerland", Some("home"))
+        );
         assert_eq!(lena.categories, ["Friends"]);
         assert!(!lena.has_photo);
         assert!(
