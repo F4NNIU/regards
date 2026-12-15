@@ -69,6 +69,12 @@ await s("Page.enable");
 await s("Runtime.enable");
 await s("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1.5, mobile: false });
 const evalJs = async (expr) => (await s("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true })).result.value;
+// Runs fn in the page with args handed over as values, never pasted into code.
+const callJs = async (fn, ...args) => {
+  const { result: page } = await s("Runtime.evaluate", { expression: "globalThis" });
+  const call = { objectId: page.objectId, functionDeclaration: fn.toString(), arguments: args.map((value) => ({ value })) };
+  return (await s("Runtime.callFunctionOn", { ...call, awaitPromise: true, returnByValue: true })).result.value;
+};
 
 // The tour's stops, as the preview itself defines them.
 await s("Page.navigate", { url: `${BASE}/preview.html` });
@@ -88,8 +94,12 @@ for (const w of wanted) {
   params.theme = theme === "dark" ? "dark" : "light";
   const q = new URLSearchParams(params);
   if (stop.steps?.length) q.set("do", stop.steps.join("|"));
-  const prefs = JSON.stringify({ language: "en", ...(stop.prefs || {}) });
-  await evalJs(`(() => { localStorage.clear(); localStorage.setItem("regards.prefs", ${JSON.stringify(prefs)}); return 1; })()`);
+  const prefs = JSON.stringify({ language: "en", mailAppAsked: true, ...(stop.prefs || {}) });
+  await callJs((value) => {
+    localStorage.clear();
+    localStorage.setItem("regards.prefs", value);
+    return 1;
+  }, prefs);
   await s("Page.navigate", { url: `${BASE}/preview.html?${q}` });
   await sleep((stop.steps || []).reduce((t, st) => t + (st.startsWith("wait:") ? +st.slice(5) : 150), 0) + 2500);
   await evalJs(`(() => { const st = document.createElement("style"); st.textContent = ".tour-launch, .tour { display: none !important }"; document.head.appendChild(st); return 1; })()`);

@@ -5158,8 +5158,10 @@ body.dragging-recipient .address-chip-name {
 }
 
 .toast button {
+  flex-shrink: 0;
   height: 28px;
   padding: 0 10px;
+  white-space: nowrap;
   border-radius: var(--radius-sm);
   color: var(--accent);
   font-weight: 700;
