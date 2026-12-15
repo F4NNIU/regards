@@ -36,6 +36,8 @@
   --border: #e8eae9;
   /* Borders of controls (fields, switches, checks): 3:1 against the page. */
   --border-strong: #8a918d;
+  /* A field at rest: lighter than a control's edge; darker under the pointer, green when typed in. */
+  --field-border: #c6ccc8;
 
   /* The sidebar is dark in both themes. */
   --rail: #1d2023;
@@ -118,6 +120,7 @@
     --muted: #8a928e;
     --border: #2a2e2c;
     --border-strong: #636a66;
+    --field-border: #474d4a;
     --rail: #121415;
     --rail-2: #1b1e20;
     --rail-3: #24282b;
@@ -170,6 +173,7 @@
   --muted: #8a928e;
   --border: #2a2e2c;
   --border-strong: #636a66;
+  --field-border: #474d4a;
   --rail: #121415;
   --rail-2: #1b1e20;
   --rail-3: #24282b;
@@ -1126,16 +1130,40 @@ button.danger {
   width: 100%;
   height: var(--control);
   padding: 0 11px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--field-border);
   border-radius: var(--control-radius);
   background: var(--bg);
   color: var(--text);
 }
 
-.input:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
-  border-color: transparent;
+.input:hover,
+.link-input input:hover,
+.note-edit input:hover,
+.notes-add input:hover,
+.time-input:hover,
+.agent-level:hover,
+.voice-editor textarea:hover,
+.hold-edit textarea:hover,
+.settings-select:hover,
+.signature-text:hover,
+.menu-filter:hover {
+  border-color: var(--border-strong);
+}
+
+.input:focus-visible,
+.link-input input:focus-visible,
+.note-edit input:focus-visible,
+.notes-add input:focus-visible,
+.time-input:focus-visible,
+.agent-level:focus-visible,
+.voice-editor textarea:focus-visible,
+.hold-edit textarea:focus-visible,
+.settings-select:focus-visible,
+.signature-text:focus-visible,
+.menu-filter:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--pill-strong);
 }
 
 /* A field whose value is wrong says so itself: red, with the reason under it. */
@@ -1144,8 +1172,9 @@ button.danger {
   background: var(--danger-soft);
 }
 
+.input[aria-invalid="true"]:hover,
 .input[aria-invalid="true"]:focus-visible {
-  outline-color: var(--danger);
+  border-color: var(--danger);
 }
 
 .field-error {
@@ -4752,7 +4781,7 @@ body.dragging-recipient .address-chip-name {
   width: 16em;
   height: 30px;
   padding: 0 8px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--field-border);
   border-radius: 7px;
   background: var(--bg);
 }
@@ -5725,7 +5754,7 @@ body.dragging-recipient .address-chip-name {
   min-width: 0;
   height: 30px;
   padding: 0 9px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--field-border);
   border-radius: 7px;
   background: var(--bg-elev);
   color: var(--text);
@@ -6422,7 +6451,7 @@ button.sender-row:hover:not(:disabled) {
   gap: 1px;
   height: var(--control);
   padding: 0 8px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--field-border);
   border-radius: var(--control-radius);
   background: var(--bg);
   color: var(--text);
@@ -6856,7 +6885,7 @@ button.sender-row:hover:not(:disabled) {
   flex: none;
   height: var(--control);
   padding: 0 6px 0 10px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--field-border);
   border-radius: var(--control-radius);
   background: var(--bg);
   color: var(--text);
@@ -7074,7 +7103,7 @@ button.sender-row:hover:not(:disabled) {
 .voice-editor textarea {
   width: 100%;
   padding: 12px 14px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--field-border);
   border-radius: 10px;
   background: var(--bg-elev);
   color: var(--text);
@@ -7385,7 +7414,7 @@ button.sender-row:hover:not(:disabled) {
 .hold-edit textarea {
   width: 100%;
   padding: 10px 12px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--field-border);
   border-radius: 9px;
   background: var(--bg-elev);
   color: var(--text);
@@ -8730,7 +8759,7 @@ button.sender-row:hover:not(:disabled) {
   max-width: 260px;
   height: var(--control);
   padding: 0 8px 0 10px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--field-border);
   border-radius: var(--control-radius);
   background: var(--bg);
   color: var(--text);
@@ -8878,7 +8907,7 @@ button.sender-row:hover:not(:disabled) {
   display: flex;
   flex-direction: column;
   padding: 2px 12px 8px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--field-border);
   border-radius: 8px;
   background: var(--bg);
   font-weight: 400;
@@ -9236,7 +9265,7 @@ button.sender-row:hover:not(:disabled) {
   height: var(--control);
   margin-bottom: 4px;
   padding: 0 10px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--field-border);
   border-radius: var(--control-radius);
   background: var(--bg);
   color: var(--text);
