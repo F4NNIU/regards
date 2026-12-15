@@ -463,6 +463,18 @@ export function AppearancePage({
           onChange={(avatars) => setPrefs({ avatars })}
         />
       </Option>
+      <Option icon="image" label={t("Photos from your contacts")} description={t("On the people in your address books, instead of their initials.")}>
+        <Select
+          label={t("Photos from your contacts")}
+          value={prefs.photos}
+          options={[
+            { id: "everywhere", label: t("In the list and on cards") },
+            { id: "cards", label: t("On cards only") },
+            { id: "nowhere", label: t("Nowhere") },
+          ]}
+          onChange={(photos) => setPrefs({ photos })}
+        />
+      </Option>
       <Option icon="text" label={t("Preview lines")} description={t("Lines of each message's start in the list, when it is beside the reader.")}>
         <Select
           label={t("Preview lines")}

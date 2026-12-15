@@ -26,6 +26,11 @@ const FADE_MS: f64 = 30.0 * 24.0 * 3600.0 * 1000.0;
 pub struct Person {
     pub name: Option<String>,
     pub address: String,
+    /// In one of the person's address books (ADR-0022).
+    pub contact: bool,
+    /// That book's name, when it has one.
+    pub book: Option<String>,
+    pub organization: Option<String>,
 }
 
 /// Up to `limit` people for what is typed, best first; of `accounts` only,
@@ -50,9 +55,11 @@ pub fn suggest(
     let accounts = accounts.map(json);
     let contact_accounts = contact_accounts.map(json);
     let mut statement = conn.prepare_cached(
-        "SELECT address, COALESCE(MAX(contact_name), MAX(name)), SUM(score) AS total FROM ( \
+        "SELECT address, COALESCE(MAX(contact_name), MAX(name)), SUM(score) AS total, \
+             MAX(contact), MAX(book), MAX(organization) FROM ( \
              SELECT p.address, p.name, NULL AS contact_name, \
-                 (3.0 * p.sent + p.received) / (1.0 + MAX(0, ?2 - p.last_at) / ?3) AS score \
+                 (3.0 * p.sent + p.received) / (1.0 + MAX(0, ?2 - p.last_at) / ?3) AS score, \
+                 0 AS contact, NULL AS book, NULL AS organization \
              FROM people p \
              WHERE (?1 IS NULL OR p.account_id IN (SELECT value FROM json_each(?1))) \
              AND (p.forgotten_at IS NULL OR p.last_at > p.forgotten_at) \
@@ -64,7 +71,7 @@ pub fn suggest(
                   OR p.address LIKE 'notifications@%' OR p.address LIKE 'notification@%' \
                   OR p.address LIKE 'bounce%' OR p.address LIKE '%@bounce%')) \
              UNION ALL \
-             SELECT e.address, NULL, MAX(c.name), 1.0 \
+             SELECT e.address, NULL, MAX(c.name), 1.0, 1, MAX(b.name), MAX(c.organization) \
              FROM contact_emails e JOIN contacts c ON c.id = e.contact_id \
              JOIN address_books b ON b.id = c.book_id \
              WHERE b.enabled = 1 AND c.kind <> 'group' \
@@ -83,6 +90,9 @@ pub fn suggest(
         let person = Person {
             address: row.get(0)?,
             name: row.get(1)?,
+            contact: row.get::<_, i64>(3)? != 0,
+            book: row.get(4)?,
+            organization: row.get(5)?,
         };
         Ok((person, row.get::<_, f64>(2)?))
     })?;

@@ -502,6 +502,26 @@ pub fn search(
 
 /// A photo for each of `addresses` that has one, from books in use of
 /// `accounts` or every account: (address, media type, bytes).
+/// Which of `addresses` belong to a contact in a book in use (not a group),
+/// lower-cased; of `accounts` only, or every account's.
+pub fn known(conn: &Connection, addresses: &[String], accounts: Option<&[String]>) -> Result<Vec<String>, StoreError> {
+    let mut statement = conn.prepare_cached(
+        "SELECT 1 FROM contact_emails e \
+         JOIN contacts c ON c.id = e.contact_id JOIN address_books b ON b.id = c.book_id \
+         WHERE e.address = lower(trim(?1)) AND b.enabled = 1 AND c.kind <> 'group' \
+         AND (?2 IS NULL OR b.account_id IN (SELECT value FROM json_each(?2))) \
+         LIMIT 1",
+    )?;
+    let accounts = accounts_json(accounts);
+    let mut found = Vec::new();
+    for address in addresses {
+        if statement.exists(params![address, accounts])? {
+            found.push(address.trim().to_lowercase());
+        }
+    }
+    Ok(found)
+}
+
 pub fn photos(
     conn: &Connection,
     addresses: &[String],

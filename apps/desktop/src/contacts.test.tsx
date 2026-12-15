@@ -7,11 +7,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
-const { discoverContacts, importContacts, refreshPhotos, useContactPhoto } = await import("./contacts");
+const { discoverContacts, importContacts, refreshPhotos, useContactPhoto, useKnownContact } = await import("./contacts");
 
 function Photo({ address }: { address: string }) {
   const photo = useContactPhoto(address);
   return <span data-address={address}>{photo ?? "none"}</span>;
+}
+
+// Whether the address is in the person's contacts: "known", "stranger", or "?" before an answer.
+function Known({ address }: { address: string }) {
+  const known = useKnownContact(address);
+  return <span data-known={address}>{known === null ? "?" : known ? "known" : "stranger"}</span>;
 }
 
 beforeEach(() => {
@@ -45,7 +51,8 @@ describe("photos on avatars", () => {
   it("are asked for together once one is, and shown", async () => {
     invoke.mockImplementation(async (command: string) => {
       if (command === "contacts_status") return { sources: [{ account_id: "a1" }] };
-      if (command === "contacts_photos") return { photos: [{ address: "lena@example.test", media_type: "image/png", data: "iVBO" }] };
+      if (command === "contacts_photos")
+        return { photos: [{ address: "lena@example.test", media_type: "image/png", data: "iVBO" }], known: ["lena@example.test"] };
       throw new Error(command);
     });
     await refreshPhotos();
@@ -53,12 +60,25 @@ describe("photos on avatars", () => {
       <>
         <Photo address="Lena@Example.test" />
         <Photo address="sam@example.test" />
+        <Known address="lena@example.test" />
+        <Known address="sam@example.test" />
       </>,
     );
     await waitFor(() => expect(page.container.textContent).toContain("data:image/png;base64,iVBO"));
     const asked = invoke.mock.calls.filter((call) => call[0] === "contacts_photos");
     expect(asked).toEqual([["contacts_photos", { addresses: ["lena@example.test", "sam@example.test"] }]]);
     expect(page.container.querySelector('[data-address="sam@example.test"]')?.textContent).toBe("none");
+    // The same answer says who is in the contacts at all: the list greys the others.
+    expect(page.container.querySelector('[data-known="lena@example.test"]')?.textContent).toBe("known");
+    expect(page.container.querySelector('[data-known="sam@example.test"]')?.textContent).toBe("stranger");
+  });
+
+  it("leave who is known open while no contacts server is connected", async () => {
+    invoke.mockResolvedValueOnce({ sources: [] });
+    await refreshPhotos();
+    const page = render(<Known address="lena@example.test" />);
+    await new Promise((done) => setTimeout(done, 60));
+    expect(page.container.textContent).toBe("?");
   });
 });
 

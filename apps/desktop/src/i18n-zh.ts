@@ -1746,6 +1746,11 @@ export const ZH: Record<string, Entry> = {
   "the message is larger than the server accepts ({size} KB, at most {limit} KB)": "邮件超过服务器允许的大小（{size} KB，最多 {limit} KB）",
   "the connection was lost while the server was accepting the message ({problem}); it may or may not have been sent": "服务器接收邮件时连接中断（{problem}）；邮件可能已发送，也可能未发送",
   "the connection was lost: {problem}": "连接已中断：{problem}",
+  // Photos from the contacts (Appearance), and strangers in the list.
+  "Photos from your contacts": "联系人照片",
+  "On the people in your address books, instead of their initials.": "用于通讯录中的人，取代其姓名首字母。",
+  "In the list and on cards": "在列表和卡片上",
+  "On cards only": "仅在卡片上",
   // Contacts (ADR-0022).
   // The sender's card.
   "In your contacts · {book}": "在你的联系人中 · {book}",

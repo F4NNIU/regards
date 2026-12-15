@@ -877,6 +877,22 @@ let contactsSource: {
       }
     : null;
 
+/**
+ * Who is in the preview's address book, once there is one (a server or a
+ * file): the people the account wrote to. Others are strangers: grey in the
+ * list, their address after their name.
+ */
+function knownContacts(): Set<string> {
+  const known = new Set<string>();
+  if (!contactsSource && contactsImported.length === 0) return known;
+  for (const message of messages) {
+    const owner = accountOfMailbox(message.mailboxId);
+    if (owner?.mailboxes.find((m) => m.id === message.mailboxId)?.role !== "sent") continue;
+    for (const person of [...message.to, ...message.cc]) if (person.address) known.add(person.address.toLowerCase());
+  }
+  return known;
+}
+
 // A .vcf file imported, with ?contacts=file or "both"; one more each time one is imported.
 let contactsImported: { account_id: string; url: string; name: string; count: number; imported_at: number }[] =
   ["file", "both"].includes(params.get("contacts") ?? "") && accounts.length > 0
@@ -1165,7 +1181,11 @@ function handle(cmd: string, args: Args): unknown {
         })
         .sort((a, b) => b.wrote - a.wrote || b.got - a.got)
         .slice(0, Math.min(Number(args.limit ?? 8), 50))
-        .map(({ person }) => person);
+        .map(({ person }) => {
+          const contact = knownContacts().has(person.address?.toLowerCase() ?? "");
+          const book = contactsSource ? "Contacts" : contactsImported[0]?.name;
+          return contact ? { ...person, contact: true, book, organization: "Garden Club" } : person;
+        });
       return { people };
     }
     // A message's own window: a tab here, with the composer alone.
@@ -2304,7 +2324,7 @@ function handle(cmd: string, args: Args): unknown {
     case "contacts_lookup": {
       const address = String(args.address).trim().toLowerCase();
       const book = contactsSource ? "Contacts" : contactsImported[0]?.name;
-      const person = book
+      const person = book && knownContacts().has(address)
         ? messages.map((m) => m.from).find((from) => from.address?.toLowerCase() === address)
         : undefined;
       return {
@@ -2325,8 +2345,10 @@ function handle(cmd: string, args: Args): unknown {
           : [],
       };
     }
-    case "contacts_photos":
-      return { photos: [] };
+    case "contacts_photos": {
+      const known = knownContacts();
+      return { photos: [], known: (args.addresses as string[]).map((one) => one.trim().toLowerCase()).filter((one) => known.has(one)) };
+    }
   }
   throw new Error(`The preview does not know "${cmd}".`);
 }
