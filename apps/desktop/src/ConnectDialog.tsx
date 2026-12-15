@@ -352,7 +352,7 @@ export function ConnectDialog({
               {line.can_add ? t("Path") : t("PATH")} yet.
             </p>
             {line.can_add ? (
-              <button type="button" className="btn primary small" disabled={adding} onClick={addToPath}>
+              <button type="button" className="btn small" disabled={adding} onClick={addToPath}>
                 {adding ? t("Adding…") : t("Add it to the Path")}
               </button>
             ) : (
