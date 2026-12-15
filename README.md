@@ -102,6 +102,8 @@ REGARDS_DATA_DIR=/tmp/regards-dev regards daemon run      # macOS / Linux
 $env:REGARDS_DATA_DIR="$env:TEMP\regards-dev"; regards daemon run   # Windows PowerShell
 ```
 
+**It runs beside the installed app.** A debug build of the desktop app is a second app, `app.regards.desktop.dev`, with its own WebView data, and it says "Regards (dev)" in its title and in the tray. It makes `regards://` links its own only while no other program has them, so the installed app keeps its links.
+
 Set `REGARDS_LOG=debug` for verbose daemon logs.
 
 `daemon status` exit codes: `0` running, `3` not running. `daemon run` exits with `4` when another daemon already owns the data directory.
