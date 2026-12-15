@@ -475,6 +475,17 @@ export function AppearancePage({
           onChange={(previewLines) => setPrefs({ previewLines: previewLines as Prefs["previewLines"] })}
         />
       </Option>
+      <Option icon="circleFilled" label={t("Unread mail")} description={t("How unread messages stand out in the list.")}>
+        <Select
+          label={t("Unread mail")}
+          value={prefs.unreadLook}
+          options={[
+            { id: "band", label: t("A green band") },
+            { id: "plain", label: t("A dot and bold only") },
+          ]}
+          onChange={(unreadLook) => setPrefs({ unreadLook })}
+        />
+      </Option>
       <LinkRow
         icon="user"
         label={t("Colour for each account")}

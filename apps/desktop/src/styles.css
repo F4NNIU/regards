@@ -2805,6 +2805,11 @@ button.list-title:hover {
   background: var(--row-unread);
 }
 
+/* Settings › Appearance › Unread mail: the dot and the bold alone, no band. */
+.app.unread-plain {
+  --row-unread: transparent;
+}
+
 .row .preview {
   color: var(--muted);
   font-size: 14px;
