@@ -202,15 +202,39 @@ mod tests {
             subject: "[regards] Pull request #42: 财务报表",
         };
 
-        assert!(matches_one(&condition(Field::From, Operator::EndsWith, "@GITHUB.COM"), &mail));
-        assert!(matches_one(&condition(Field::From, Operator::Contains, "github"), &mail));
-        assert!(matches_one(&condition(Field::From, Operator::Equals, "notifications@github.com"), &mail));
-        assert!(matches_one(&condition(Field::To, Operator::Equals, "ADA@EXAMPLE.ORG"), &mail));
+        assert!(matches_one(
+            &condition(Field::From, Operator::EndsWith, "@GITHUB.COM"),
+            &mail
+        ));
+        assert!(matches_one(
+            &condition(Field::From, Operator::Contains, "github"),
+            &mail
+        ));
+        assert!(matches_one(
+            &condition(Field::From, Operator::Equals, "notifications@github.com"),
+            &mail
+        ));
+        assert!(matches_one(
+            &condition(Field::To, Operator::Equals, "ADA@EXAMPLE.ORG"),
+            &mail
+        ));
         assert!(matches_one(&condition(Field::Cc, Operator::Contains, "eng@"), &mail));
-        assert!(matches_one(&condition(Field::Subject, Operator::StartsWith, "[REGARDS]"), &mail));
-        assert!(matches_one(&condition(Field::Subject, Operator::Contains, "财务"), &mail));
-        assert!(matches_one(&condition(Field::Subject, Operator::NotContains, "urgent"), &mail));
-        assert!(!matches_one(&condition(Field::Subject, Operator::NotContains, "pull request"), &mail));
+        assert!(matches_one(
+            &condition(Field::Subject, Operator::StartsWith, "[REGARDS]"),
+            &mail
+        ));
+        assert!(matches_one(
+            &condition(Field::Subject, Operator::Contains, "财务"),
+            &mail
+        ));
+        assert!(matches_one(
+            &condition(Field::Subject, Operator::NotContains, "urgent"),
+            &mail
+        ));
+        assert!(!matches_one(
+            &condition(Field::Subject, Operator::NotContains, "pull request"),
+            &mail
+        ));
     }
 
     #[test]
@@ -251,7 +275,10 @@ mod tests {
         assert!(matches_one(&condition(Field::From, Operator::NotContains, "a"), &mail));
         assert!(!matches_one(&condition(Field::To, Operator::Equals, "a"), &mail));
         assert!(matches_one(&condition(Field::Cc, Operator::NotContains, "a"), &mail));
-        assert!(!matches_one(&condition(Field::Subject, Operator::Contains, "   "), &mail));
+        assert!(!matches_one(
+            &condition(Field::Subject, Operator::Contains, "   "),
+            &mail
+        ));
     }
 
     #[test]
@@ -263,8 +290,17 @@ mod tests {
             cc: &[],
             subject: "Weekly digest",
         };
-        assert!(!matches_one(&condition(Field::From, Operator::NotContains, "newsletter"), &mail));
-        assert!(!matches_one(&condition(Field::From, Operator::NotContains, "@shop.example"), &mail));
-        assert!(matches_one(&condition(Field::From, Operator::NotContains, "bank"), &mail));
+        assert!(!matches_one(
+            &condition(Field::From, Operator::NotContains, "newsletter"),
+            &mail
+        ));
+        assert!(!matches_one(
+            &condition(Field::From, Operator::NotContains, "@shop.example"),
+            &mail
+        ));
+        assert!(matches_one(
+            &condition(Field::From, Operator::NotContains, "bank"),
+            &mail
+        ));
     }
 }

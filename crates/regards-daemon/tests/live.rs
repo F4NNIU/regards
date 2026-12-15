@@ -1069,6 +1069,124 @@ async fn live_older_mail_is_fetched_in_the_background() {
     handle.abort();
 }
 
+/// How many messages of `mailbox` on the server are read and unread, once they are `want`.
+async fn server_seen_becomes(seed: &mut Session, mailbox: &[u8], want: (usize, usize)) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        seed.select(mailbox).await.unwrap();
+        let flags = seed.fetch_flags("1:*", None).await.unwrap().items;
+        let seen = flags.iter().filter(|f| f.flags.seen).count();
+        if (seen, flags.len() - seen) == want {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "read and unread never became {want:?}: {flags:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs a real IMAP server (REGARDS_TEST_IMAP, REGARDS_TEST_IMAP_CA)"]
+async fn live_rules_sort_new_mail_and_what_is_put_back_stays() {
+    use regards_ipc::protocol::{
+        RuleCondition, RuleField, RuleMatchMode, RuleOperator, RuleRunParams, RuleRunResult, RuleSaveParams, RuleView,
+    };
+    let live = live();
+    let mut seed = Session::login(&live.server, &live.user, &live.password, &live.tls)
+        .await
+        .unwrap();
+    seed.create_mailbox(b"Receipts").await.unwrap();
+    seed.append(b"INBOX", &[], &message(1, "Hello", "ada@example.test"))
+        .await
+        .unwrap();
+    let (_temp, mut desktop, account, _inbox, handle) = daemon_with_account(&live).await;
+    let receipts = folders(&mut desktop, &account.id)
+        .await
+        .mailboxes
+        .iter()
+        .find(|m| m.name == "Receipts")
+        .unwrap()
+        .id;
+    let rule = |enabled: bool, id: Option<i64>| RuleSaveParams {
+        id,
+        account_id: account.id.clone(),
+        name: "Invoices".into(),
+        enabled,
+        match_mode: RuleMatchMode::All,
+        conditions: vec![RuleCondition {
+            field: RuleField::Subject,
+            op: RuleOperator::Contains,
+            value: "invoice".into(),
+        }],
+        target_mailbox_id: receipts,
+        mark_read: true,
+    };
+    let saved: RuleView = desktop.call(methods::RULE_SAVE, rule(true, None)).await.unwrap();
+
+    // New mail that matches goes to Receipts, read, on the server too.
+    seed.append(b"INBOX", &[], &message(2, "May invoice", "billing@shop.example"))
+        .await
+        .unwrap();
+    seed.append(b"INBOX", &[], &message(3, "Lunch?", "bob@example.test"))
+        .await
+        .unwrap();
+    sync(&mut desktop, &account.id).await;
+    server_count_becomes(&mut seed, b"Receipts", 1).await;
+    server_count_becomes(&mut seed, b"INBOX", 2).await;
+    server_seen_becomes(&mut seed, b"Receipts", (1, 0)).await;
+
+    // Put back in the inbox by another client: it stays there.
+    seed.select(b"Receipts").await.unwrap();
+    seed.move_messages("1:*", b"INBOX").await.unwrap();
+    sync(&mut desktop, &account.id).await;
+    sync(&mut desktop, &account.id).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    server_count_becomes(&mut seed, b"INBOX", 3).await;
+    server_count_becomes(&mut seed, b"Receipts", 0).await;
+
+    // Run by hand, then undone: what it marked read is unread again on the
+    // server (the flags go back before the move does).
+    let _: RuleView = desktop
+        .call(methods::RULE_SAVE, rule(false, Some(saved.id)))
+        .await
+        .unwrap();
+    seed.append(b"INBOX", &[], &message(4, "June invoice", "billing@shop.example"))
+        .await
+        .unwrap();
+    sync(&mut desktop, &account.id).await;
+    server_seen_becomes(&mut seed, b"INBOX", (1, 3)).await;
+    let ran: RuleRunResult = desktop
+        .call(
+            methods::RULE_RUN,
+            RuleRunParams {
+                account_id: account.id.clone(),
+                rule_id: Some(saved.id),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(ran.moved, 2);
+    server_seen_becomes(&mut seed, b"Receipts", (2, 0)).await;
+    let undone: UndoResult = desktop
+        .call(
+            methods::UNDO_APPLY,
+            UndoParams {
+                id: ran.undo.unwrap().id,
+            },
+        )
+        .await
+        .unwrap();
+    assert!(undone.undone >= 2);
+    server_count_becomes(&mut seed, b"Receipts", 0).await;
+    // Hello and Lunch? unread, May invoice read (as it was), June invoice unread again.
+    server_seen_becomes(&mut seed, b"INBOX", (1, 3)).await;
+
+    seed.logout().await;
+    handle.abort();
+}
+
 /// Wait until the account's push connection is (or is no longer) up.
 async fn push_becomes(desktop: &mut Client, account_id: &str, active: bool) {
     let deadline = Instant::now() + Duration::from_secs(15);

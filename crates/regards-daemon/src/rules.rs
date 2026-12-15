@@ -8,8 +8,8 @@ use regards_core::headers::Person;
 use regards_core::mailbox::Role;
 use regards_core::rules::{self as matcher, Candidate, Condition};
 use regards_ipc::protocol::{
-    RpcError, RuleListParams, RuleListResult, RuleRef, RuleReorderParams, RuleRunParams, RuleRunResult,
-    RuleSaveParams, RuleView, codes,
+    RpcError, RuleListParams, RuleListResult, RuleRef, RuleReorderParams, RuleRunParams, RuleRunResult, RuleSaveParams,
+    RuleView, codes,
 };
 use regards_store::operations::FlagName;
 use regards_store::rules::{self, Fields, Rule};
@@ -163,7 +163,10 @@ pub(crate) async fn run(state: &Arc<State>, params: RuleRunParams) -> Result<Val
             };
             let active: Vec<Rule> = active
                 .into_iter()
-                .filter(|rule| selectable.contains(&rule.target_mailbox_id))
+                .filter(|rule| {
+                    rule.target_mailbox_id
+                        .is_some_and(|target| selectable.contains(&target))
+                })
                 .collect();
             if active.is_empty() {
                 return Ok((0, 0, None, BTreeSet::new()));
@@ -180,6 +183,8 @@ pub(crate) async fn run(state: &Arc<State>, params: RuleRunParams) -> Result<Val
             let (flag_undo, mut accounts) = actions::change_flags(tx, &flag_wanted, now)?;
             let (moved, move_inverse, move_accounts) = actions::plan_moves(tx, &move_requests, now)?;
             accounts.extend(move_accounts);
+            let sorted = sorted_ids(&inbox_messages, &move_requests);
+            rules::note_sorted(tx, &account_id, &sorted, now)?;
 
             let undo = if moved > 0 {
                 let base = match single_name {
@@ -215,11 +220,15 @@ pub(crate) async fn run(state: &Arc<State>, params: RuleRunParams) -> Result<Val
 }
 
 /// Apply the account's enabled folder rules to newly synced inbox messages.
-/// Returns the accounts whose operation queue should be woken.
+/// Not to one put back in the inbox: `held` (from [`rules::held_elsewhere`],
+/// read before the sync stored its rows) names those another folder holds,
+/// and one a rule sorted before stays too. Returns the accounts whose
+/// operation queue should be woken.
 pub(crate) fn apply_new(
     tx: &Transaction<'_>,
     mailbox_id: i64,
     uids: &[u32],
+    held: &HashSet<String>,
     now: i64,
 ) -> Result<BTreeSet<String>, StoreError> {
     if uids.is_empty() {
@@ -239,13 +248,26 @@ pub(crate) fn apply_new(
         .collect();
     let active: Vec<Rule> = active
         .into_iter()
-        .filter(|rule| selectable.contains(&rule.target_mailbox_id))
+        .filter(|rule| {
+            rule.target_mailbox_id
+                .is_some_and(|target| selectable.contains(&target))
+        })
         .collect();
     if active.is_empty() {
         return Ok(BTreeSet::new());
     }
 
     let candidates = load_uid_candidates(tx, mailbox_id, uids)?;
+    let ids: Vec<String> = candidates.iter().filter_map(|c| c.message_id.clone()).collect();
+    let before = rules::sorted_before(tx, &inbox.account_id, &ids)?;
+    let candidates: Vec<StoredCandidate> = candidates
+        .into_iter()
+        .filter(|c| {
+            c.message_id
+                .as_ref()
+                .is_none_or(|id| !held.contains(id) && !before.contains(id))
+        })
+        .collect();
     let (move_requests, flag_wanted) = evaluate(&active, &candidates);
     if move_requests.is_empty() {
         return Ok(BTreeSet::new());
@@ -254,11 +276,22 @@ pub(crate) fn apply_new(
     let (_, mut accounts) = actions::change_flags(tx, &flag_wanted, now)?;
     let (_, _, move_accounts) = actions::plan_moves(tx, &move_requests, now)?;
     accounts.extend(move_accounts);
+    rules::note_sorted(tx, &inbox.account_id, &sorted_ids(&candidates, &move_requests), now)?;
     Ok(accounts)
+}
+
+/// The Message-IDs of the candidates a rule moves.
+fn sorted_ids(candidates: &[StoredCandidate], moves: &[(i64, i64)]) -> Vec<String> {
+    candidates
+        .iter()
+        .filter(|c| moves.iter().any(|(id, _)| *id == c.id))
+        .filter_map(|c| c.message_id.clone())
+        .collect()
 }
 
 struct StoredCandidate {
     id: i64,
+    message_id: Option<String>,
     subject: String,
     from: Option<Person>,
     to: Vec<Person>,
@@ -279,7 +312,10 @@ fn evaluate(rules: &[Rule], candidates: &[StoredCandidate]) -> (Vec<(i64, i64)>,
             .iter()
             .find(|rule| matcher::matches(rule.match_mode, &rule.conditions, &candidate))
         {
-            moves.push((item.id, rule.target_mailbox_id));
+            let Some(target) = rule.target_mailbox_id else {
+                continue;
+            };
+            moves.push((item.id, target));
             if rule.mark_read {
                 flags.push((item.id, FlagName::Seen, true));
             }
@@ -309,12 +345,13 @@ fn decode_candidate(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredCandidate
         from,
         to: people(4)?,
         cc: people(5)?,
+        message_id: row.get(6)?,
     })
 }
 
 fn load_inbox_candidates(tx: &Transaction<'_>, inbox_id: i64) -> Result<Vec<StoredCandidate>, StoreError> {
     let mut statement = tx.prepare_cached(
-        "SELECT id, subject, from_name, from_address, to_json, cc_json \
+        "SELECT id, subject, from_name, from_address, to_json, cc_json, message_id_header \
          FROM messages \
          WHERE mailbox_id = ?1 AND deleted = 0 AND moving_to IS NULL \
          ORDER BY received_at DESC, id DESC",
@@ -323,9 +360,13 @@ fn load_inbox_candidates(tx: &Transaction<'_>, inbox_id: i64) -> Result<Vec<Stor
     Ok(rows.collect::<Result<Vec<_>, _>>()?)
 }
 
-fn load_uid_candidates(tx: &Transaction<'_>, mailbox_id: i64, uids: &[u32]) -> Result<Vec<StoredCandidate>, StoreError> {
+fn load_uid_candidates(
+    tx: &Transaction<'_>,
+    mailbox_id: i64,
+    uids: &[u32],
+) -> Result<Vec<StoredCandidate>, StoreError> {
     let mut statement = tx.prepare_cached(
-        "SELECT id, subject, from_name, from_address, to_json, cc_json \
+        "SELECT id, subject, from_name, from_address, to_json, cc_json, message_id_header \
          FROM messages \
          WHERE mailbox_id = ?1 AND uid = ?2 AND deleted = 0 AND moving_to IS NULL",
     )?;
@@ -455,11 +496,21 @@ mod tests {
                             selectable: true,
                             attributes: vec![],
                         },
+                        RemoteMailbox {
+                            remote_name: b"All Mail".to_vec(),
+                            name: "All Mail".into(),
+                            delimiter: Some('/'),
+                            role: Some(Role::All),
+                            selectable: true,
+                            attributes: vec![],
+                        },
                     ],
                 )?;
                 let folders = mailboxes::list(tx, "a1")?;
                 let find = |name: &str| folders.iter().find(|m| m.name == name).unwrap().id;
                 let inbox = find("INBOX");
+                // Gmail's All Mail holds a copy of every message: not put back.
+                messages::upsert(tx, find("All Mail"), &[mail(1, "billing@cloud.example", "May Invoice")])?;
                 let receipts = find("Receipts");
                 let alerts = find("Alerts");
                 mailboxes::set_sync_point(
@@ -541,8 +592,15 @@ mod tests {
             .unwrap()
             .value;
 
-        let (to_wake, arrivals) = store
+        let (to_wake, arrivals, held, sorted) = store
             .write(move |tx| {
+                // An invoice moved back to the inbox from Receipts (here, or
+                // on a phone): Receipts still holds it when the inbox syncs.
+                messages::upsert(tx, receipts, &[mail(5, "billing@cloud.example", "June Invoice")])?;
+                // One a rule sorted before, put back after Receipts synced.
+                rules::note_sorted(tx, "a1", &["m6@example.test".to_owned()], 150)?;
+                let ids: Vec<String> = (1..=6).map(|n| format!("m{n}@example.test")).collect();
+                let held = rules::held_elsewhere(tx, inbox, &ids)?;
                 messages::upsert(
                     tx,
                     inbox,
@@ -551,25 +609,37 @@ mod tests {
                         mail(2, "ops@cloud.example", "CPU warning"),
                         mail(3, "spam@cloud.example", "Invoice spam"),
                         mail(4, "lena@friend.example", "Hello there"),
+                        mail(5, "billing@cloud.example", "June Invoice"),
+                        mail(6, "billing@cloud.example", "July Invoice"),
                     ],
                 )?;
-                let mut wake = actions::junk_blocked(tx, inbox, &[1, 2, 3, 4], 200)?;
-                wake.extend(apply_new(tx, inbox, &[1, 2, 3, 4], 200)?);
-                let arrivals = regards_store::arrivals::add(tx, inbox, "a1", &[1, 2, 3, 4], 200)?;
-                Ok((wake, arrivals))
+                let uids = [1, 2, 3, 4, 5, 6];
+                let mut wake = actions::junk_blocked(tx, inbox, &uids, 200)?;
+                wake.extend(apply_new(tx, inbox, &uids, &held, 200)?);
+                let arrivals = regards_store::arrivals::add(tx, inbox, "a1", &uids, 200)?;
+                let sorted = rules::sorted_before(tx, "a1", &ids)?;
+                Ok((wake, arrivals, held, sorted))
             })
             .await
             .unwrap()
             .value;
 
         assert!(to_wake.contains("a1"));
-        assert_eq!(arrivals, 1, "only the unfiled message triggers an inbox arrival");
+        assert_eq!(held, HashSet::from(["m5@example.test".to_owned()]));
+        assert_eq!(arrivals, 3, "only the unfiled messages tell of their arrival");
+        assert_eq!(
+            sorted,
+            HashSet::from([
+                "m1@example.test".into(),
+                "m2@example.test".into(),
+                "m6@example.test".into()
+            ])
+        );
 
         let (msgs, ops) = store
             .read(move |conn| {
-                let mut rows = conn.prepare(
-                    "SELECT uid, seen, moving_to FROM messages WHERE mailbox_id = ?1 ORDER BY uid",
-                )?;
+                let mut rows =
+                    conn.prepare("SELECT uid, seen, moving_to FROM messages WHERE mailbox_id = ?1 ORDER BY uid")?;
                 let msgs: Vec<(u32, bool, Option<i64>)> = rows
                     .query_map([inbox], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? != 0, r.get(2)?)))?
                     .collect::<Result<_, _>>()?;
@@ -579,13 +649,19 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(msgs[0], (1, true, Some(receipts)), "rule 1 matched first and marked read");
+        assert_eq!(
+            msgs[0],
+            (1, true, Some(receipts)),
+            "rule 1 matched first and marked read"
+        );
         assert_eq!(msgs[1], (2, false, Some(alerts)), "rule 2 matched second");
-        assert_eq!(msgs[2].1, false);
+        assert!(!msgs[2].1);
         assert_ne!(msgs[2].2, Some(receipts));
         assert_ne!(msgs[2].2, Some(alerts));
         assert!(msgs[2].2.is_some(), "blocked sender went to Junk, not folder rule");
         assert_eq!(msgs[3], (4, false, None), "disabled rule ignored; stays in inbox");
+        assert_eq!(msgs[4], (5, false, None), "put back from Receipts: stays");
+        assert_eq!(msgs[5], (6, false, None), "sorted before: stays");
 
         // Verify AddFlags for UID 1 was queued before its Move to Receipts.
         let flag_pos = ops

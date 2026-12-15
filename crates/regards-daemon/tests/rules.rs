@@ -310,7 +310,11 @@ async fn rules_crud_validation_reorder_run_and_undo() {
     // Agents cannot touch rules (`ui` only).
     let mut agent = Client::connect(&endpoint, ClientKind::Cli).await.unwrap();
     assert_eq!(
-        code(agent.call::<_, RuleListResult>(methods::RULE_LIST, RuleListParams::default()).await),
+        code(
+            agent
+                .call::<_, RuleListResult>(methods::RULE_LIST, RuleListParams::default())
+                .await
+        ),
         codes::FORBIDDEN
     );
 
@@ -320,7 +324,11 @@ async fn rules_crud_validation_reorder_run_and_undo() {
         .await
         .unwrap();
     assert_eq!(
-        code(desktop.call::<_, Value>(methods::RULE_REMOVE, RuleRef { id: first.id }).await),
+        code(
+            desktop
+                .call::<_, Value>(methods::RULE_REMOVE, RuleRef { id: first.id })
+                .await
+        ),
         codes::NOT_FOUND
     );
 

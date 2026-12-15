@@ -4,6 +4,7 @@
 use crate::StoreError;
 use regards_core::rules::{Condition, MatchMode};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
+use std::collections::HashSet;
 
 /// A stored folder rule.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,7 +15,8 @@ pub struct Rule {
     pub enabled: bool,
     pub match_mode: MatchMode,
     pub conditions: Vec<Condition>,
-    pub target_mailbox_id: i64,
+    /// `None` once the folder is gone: the rule waits for another.
+    pub target_mailbox_id: Option<i64>,
     pub mark_read: bool,
     pub position: i64,
     pub updated_at: i64,
@@ -45,9 +47,8 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<Rule> {
         )
     })?;
     let conditions_text: String = row.get(5)?;
-    let conditions: Vec<Condition> = serde_json::from_str(&conditions_text).map_err(|error| {
-        rusqlite::Error::FromSqlConversionFailure(5, rusqlite::types::Type::Text, Box::new(error))
-    })?;
+    let conditions: Vec<Condition> = serde_json::from_str(&conditions_text)
+        .map_err(|error| rusqlite::Error::FromSqlConversionFailure(5, rusqlite::types::Type::Text, Box::new(error)))?;
     Ok(Rule {
         id: row.get(0)?,
         account_id: row.get(1)?,
@@ -62,6 +63,22 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<Rule> {
     })
 }
 
+/// The rules in `rows`. One this version cannot read (a mode or a field a
+/// later version added) is left out, so it never stops a sync.
+fn readable(rows: impl Iterator<Item = rusqlite::Result<Rule>>) -> Result<Vec<Rule>, StoreError> {
+    let mut rules = Vec::new();
+    for row in rows {
+        match row {
+            Ok(rule) => rules.push(rule),
+            Err(rusqlite::Error::FromSqlConversionFailure(..)) => {
+                tracing::warn!("left out a folder rule this version cannot read");
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(rules)
+}
+
 fn conditions_json(conditions: &[Condition]) -> String {
     serde_json::to_string(conditions).expect("conditions always serialize")
 }
@@ -73,15 +90,13 @@ pub fn list(conn: &Connection, account_id: Option<&str>) -> Result<Vec<Rule>, St
             let mut statement = conn.prepare_cached(&format!(
                 "SELECT {COLUMNS} FROM rules WHERE account_id = ?1 ORDER BY position, id"
             ))?;
-            let rows = statement.query_map([account_id], from_row)?;
-            Ok(rows.collect::<Result<Vec<_>, _>>()?)
+            readable(statement.query_map([account_id], from_row)?)
         }
         None => {
             let mut statement = conn.prepare_cached(&format!(
                 "SELECT {COLUMNS} FROM rules ORDER BY account_id, position, id"
             ))?;
-            let rows = statement.query_map([], from_row)?;
-            Ok(rows.collect::<Result<Vec<_>, _>>()?)
+            readable(statement.query_map([], from_row)?)
         }
     }
 }
@@ -91,8 +106,7 @@ pub fn list_enabled(conn: &Connection, account_id: &str) -> Result<Vec<Rule>, St
     let mut statement = conn.prepare_cached(&format!(
         "SELECT {COLUMNS} FROM rules WHERE account_id = ?1 AND enabled = 1 ORDER BY position, id"
     ))?;
-    let rows = statement.query_map([account_id], from_row)?;
-    Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    readable(statement.query_map([account_id], from_row)?)
 }
 
 pub fn get(conn: &Connection, id: i64) -> Result<Option<Rule>, StoreError> {
@@ -162,6 +176,60 @@ pub fn reorder(tx: &Transaction<'_>, account_id: &str, ids: &[i64]) -> Result<()
 /// `false` if there is no such rule.
 pub fn remove(tx: &Transaction<'_>, id: i64) -> Result<bool, StoreError> {
     Ok(tx.execute("DELETE FROM rules WHERE id = ?1", [id])? == 1)
+}
+
+/// Of `message_ids`, those a rule already sorted in `account_id`.
+pub fn sorted_before(
+    conn: &Connection,
+    account_id: &str,
+    message_ids: &[String],
+) -> Result<HashSet<String>, StoreError> {
+    if message_ids.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let mut statement = conn.prepare_cached(
+        "SELECT message_id FROM rule_sorted \
+         WHERE account_id = ?1 AND message_id IN (SELECT value FROM json_each(?2))",
+    )?;
+    let ids = serde_json::to_string(message_ids).expect("strings serialize");
+    let found = statement
+        .query_map(params![account_id, ids], |row| row.get(0))?
+        .collect::<Result<HashSet<String>, _>>()?;
+    Ok(found)
+}
+
+/// A rule sorted these messages: they are not sorted again.
+pub fn note_sorted(tx: &Transaction<'_>, account_id: &str, message_ids: &[String], now: i64) -> Result<(), StoreError> {
+    let mut statement =
+        tx.prepare_cached("INSERT OR IGNORE INTO rule_sorted (account_id, message_id, sorted_at) VALUES (?1, ?2, ?3)")?;
+    for id in message_ids {
+        statement.execute(params![account_id, id, now])?;
+    }
+    Ok(())
+}
+
+/// Of `message_ids`, those the account of `mailbox_id` holds in another of
+/// its folders: put in this one (moved, restored from Trash), not new mail.
+/// Gmail's All Mail and a flagged view hold every message, so they don't count.
+pub fn held_elsewhere(
+    conn: &Connection,
+    mailbox_id: i64,
+    message_ids: &[String],
+) -> Result<HashSet<String>, StoreError> {
+    if message_ids.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let mut statement = conn.prepare_cached(
+        "SELECT DISTINCT m.message_id_header FROM messages m JOIN mailboxes b ON b.id = m.mailbox_id \
+         WHERE b.account_id = (SELECT account_id FROM mailboxes WHERE id = ?1) AND m.mailbox_id != ?1 \
+         AND (b.role IS NULL OR b.role NOT IN ('all', 'flagged')) \
+         AND m.message_id_header IN (SELECT value FROM json_each(?2))",
+    )?;
+    let ids = serde_json::to_string(message_ids).expect("strings serialize");
+    let found = statement
+        .query_map(params![mailbox_id, ids], |row| row.get(0))?
+        .collect::<Result<HashSet<String>, _>>()?;
+    Ok(found)
 }
 
 #[cfg(test)]
@@ -255,7 +323,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn rules_keep_order_update_reorder_and_cascade_with_folder() {
+    async fn rules_keep_order_update_reorder_and_outlive_their_folder() {
         let (_temp, store, receipts, news) = setup().await;
         let (first, second) = store
             .write(move |tx| {
@@ -297,15 +365,52 @@ mod tests {
             ("Weekly Digest", true, true, MatchMode::Any)
         );
 
-        // Removing a folder cascades to rules targeting it.
+        // A folder gone (deleted, or renamed in webmail): its rule stays, waiting for another.
         store
             .write(move |tx| Ok(tx.execute("DELETE FROM mailboxes WHERE id = ?1", [news])?))
             .await
             .unwrap();
         let remaining = store.read(|c| list(c, Some("a1"))).await.unwrap();
-        assert_eq!(remaining.iter().map(|r| r.id).collect::<Vec<_>>(), [first]);
+        assert_eq!(remaining.iter().map(|r| r.id).collect::<Vec<_>>(), [second, first]);
+        assert_eq!(remaining[0].target_mailbox_id, None);
+        assert_eq!(remaining[1].target_mailbox_id, Some(receipts));
 
         assert!(store.write(move |tx| remove(tx, first)).await.unwrap().value);
         assert!(!store.write(move |tx| remove(tx, first)).await.unwrap().value);
+    }
+
+    #[tokio::test]
+    async fn a_rule_this_version_cannot_read_is_left_out() {
+        let (_temp, store, receipts, _) = setup().await;
+        let id = store
+            .write(move |tx| add(tx, &rule_fields("Invoice", receipts, true), 1))
+            .await
+            .unwrap()
+            .value;
+        store
+            .write(move |tx| {
+                // As a later version could write them: another mode, another field.
+                tx.execute("UPDATE rules SET match_mode = 'most' WHERE id = 1", [])?;
+                add(tx, &rule_fields("Later", receipts, true), 2)?;
+                Ok(tx.execute(
+                    "UPDATE rules SET conditions_json = '[{\"field\":\"reply_to\",\"op\":\"contains\",\"value\":\"x\"}]' WHERE id = 2",
+                    [],
+                )?)
+            })
+            .await
+            .unwrap();
+        assert_eq!(id, 1);
+        assert!(store.read(|c| list_enabled(c, "a1")).await.unwrap().is_empty());
+        assert!(store.read(|c| list(c, Some("a1"))).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn sorted_messages_are_remembered_per_account() {
+        let (_temp, store, _, _) = setup().await;
+        let ids = vec!["<a@x>".to_owned(), "<b@x>".to_owned()];
+        store.write(move |tx| note_sorted(tx, "a1", &ids, 5)).await.unwrap();
+        let asked = vec!["<a@x>".to_owned(), "<c@x>".to_owned()];
+        let found = store.read(move |c| sorted_before(c, "a1", &asked)).await.unwrap();
+        assert_eq!(found, HashSet::from(["<a@x>".to_owned()]));
     }
 }

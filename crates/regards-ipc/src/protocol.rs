@@ -2574,7 +2574,9 @@ pub struct RuleView {
     pub enabled: bool,
     pub match_mode: RuleMatchMode,
     pub conditions: Vec<RuleCondition>,
-    pub target_mailbox_id: i64,
+    /// `None` once its folder is gone (deleted, or renamed in webmail): the
+    /// rule sorts nothing until another is chosen.
+    pub target_mailbox_id: Option<i64>,
     pub mark_read: bool,
     pub position: i64,
     pub updated_at: i64,

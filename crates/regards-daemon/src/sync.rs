@@ -567,12 +567,22 @@ pub(crate) async fn sync_mailbox(
     // Stored with the rest, each in place of the row that waited for it (`upsert`).
     let mut records = records;
     records.extend(moved_here.into_iter().map(record));
+    // Folder rules sort new inbox mail, like a notice (not a first look).
+    let sort = tell.is_some();
+    let new_ids: Vec<String> = arrived.iter().map(|(id, _)| id.clone()).collect();
     let committed = state
         .store
         .write(move |tx| {
             if reset {
                 messages::clear(tx, mailbox_id)?;
             }
+            // What another folder holds was put in the inbox, not sent to it:
+            // read before `upsert` takes the place of rows that waited for it.
+            let held = if sort {
+                regards_store::rules::held_elsewhere(tx, mailbox_id, &new_ids)?
+            } else {
+                Default::default()
+            };
             let added = messages::upsert(tx, mailbox_id, &records)?;
             let flagged = messages::apply_flags(tx, mailbox_id, &flag_changes)?;
             let removed = messages::delete_uids(tx, mailbox_id, &removed)?;
@@ -582,7 +592,9 @@ pub(crate) async fn sync_mailbox(
             // Mail from blocked senders goes on to Junk; folder rules sort what remains in the inbox.
             let now = now_ms();
             let mut to_wake = crate::actions::junk_blocked(tx, mailbox_id, &new_uids, now)?;
-            to_wake.extend(crate::rules::apply_new(tx, mailbox_id, &new_uids, now)?);
+            if sort {
+                to_wake.extend(crate::rules::apply_new(tx, mailbox_id, &new_uids, &held, now)?);
+            }
             if let Some(account_id) = &tell
                 && added > 0
             {
