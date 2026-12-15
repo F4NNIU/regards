@@ -78,11 +78,19 @@
 
   --list-w: 420px;
 
+  /* Corners: chips and key caps; small buttons; buttons, fields and menu rows; cards and menus; dialogs.
+     Round things (pictures, switches) say 50% or 999px themselves. */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+
   /* Controls come in two sizes: regular for forms, dialogs and Settings; small for toolbars and cards. */
   --control: 32px;
-  --control-radius: 7px;
+  --control-radius: var(--radius-md);
   --control-small: 26px;
-  --control-small-radius: 6px;
+  --control-small-radius: var(--radius-sm);
 
   color-scheme: light;
   font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, "SF Pro Text",
@@ -283,7 +291,7 @@ button:disabled {
   gap: 10px 14px;
   padding: 10px 14px;
   border: 1px solid var(--warm-line);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--warm-soft);
   font-size: 13.5px;
 }
@@ -341,7 +349,7 @@ button:disabled {
   min-width: 18px;
   height: 18px;
   padding: 0 5px;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: var(--chip);
   color: var(--muted);
   font-size: 11px;
@@ -365,7 +373,7 @@ button:disabled {
 
 .connect-card {
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--bg-elev);
 }
 
@@ -380,7 +388,7 @@ button:disabled {
   width: 100%;
   min-height: 58px;
   padding: 10px 14px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   text-align: left;
 }
 
@@ -391,7 +399,7 @@ button:disabled {
 .connect-card-head .agent-mark {
   width: 30px;
   height: 30px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   font-size: 11.5px;
 }
 
@@ -439,7 +447,7 @@ button:disabled {
 }
 
 .connect-card.open .connect-card-head {
-  border-radius: 10px 10px 0 0;
+  border-radius: 8px 8px 0 0;
 }
 
 .connect-card-body {
@@ -513,7 +521,7 @@ button:disabled {
   min-width: 0;
   padding: 14px 16px 10px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--notice);
 }
 
@@ -543,7 +551,7 @@ button:disabled {
 .connect-tag {
   margin-left: 8px;
   padding: 1px 7px;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: var(--pill);
   color: var(--accent-hover);
   font-size: 11px;
@@ -553,7 +561,7 @@ button:disabled {
 .connect-note {
   padding: 10px 12px;
   border: 1px solid rgb(59 125 216 / 0.3);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--blue-soft);
   font-size: 13px;
   line-height: 1.45;
@@ -597,7 +605,7 @@ button:disabled {
 
 .assistant-preview {
   padding: 10px 12px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--notice);
   color: var(--text-2);
   font-size: 13.5px;
@@ -636,7 +644,7 @@ button:disabled {
   overflow: auto;
   padding: 12px 14px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   white-space: pre-wrap;
   line-height: 1.55;
 }
@@ -667,7 +675,7 @@ button:disabled {
   gap: 10px;
   padding: 11px 12px;
   border: 1px solid var(--pill-strong);
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: var(--pill);
   font-size: 13.5px;
 }
@@ -774,7 +782,7 @@ button:disabled {
   padding: 12px 14px;
   overflow: auto;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--notice);
   font: 12px/1.5 ui-monospace, "Cascadia Code", Consolas, monospace;
   white-space: pre-wrap;
@@ -817,7 +825,7 @@ button:disabled {
   margin: 0 0 10px;
   padding: 10px 12px;
   overflow: auto;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--notice);
   font: 12px/1.5 ui-monospace, "Cascadia Code", Consolas, monospace;
   white-space: pre-wrap;
@@ -878,7 +886,7 @@ kbd {
   padding: 0 5px;
   border: 1px solid var(--border-strong);
   border-bottom-width: 2px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   background: var(--bg-elev);
   color: var(--text-2);
   font-family: ui-monospace, "Cascadia Code", Menlo, monospace;
@@ -910,7 +918,7 @@ kbd {
 
 ::-webkit-scrollbar-thumb {
   border: 3px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--border-strong);
   background-clip: content-box;
 }
@@ -1039,7 +1047,7 @@ button.danger {
   place-items: center;
   width: 32px;
   height: 32px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   color: var(--text-2);
   transition: background 0.12s, color 0.12s;
 }
@@ -1069,7 +1077,7 @@ button.danger {
 .icon-btn.small {
   width: 28px;
   height: 28px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
 }
 
 .spinning .icon {
@@ -1083,7 +1091,7 @@ button.danger {
   gap: 1px;
   height: 32px;
   overflow: hidden;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
 }
 
 .segmented button {
@@ -1113,7 +1121,7 @@ button.danger {
   gap: 5px;
   height: 20px;
   padding: 0 7px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--chip);
   color: var(--text-2);
   font-size: 11.5px;
@@ -1179,7 +1187,7 @@ button.danger {
 
 button.link {
   padding: 3px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--accent);
   font-size: 12.5px;
   font-weight: 500;
@@ -1394,7 +1402,7 @@ button.link:hover {
   place-items: center;
   width: 36px;
   height: 36px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   color: var(--rail-text);
 }
 
@@ -1485,7 +1493,7 @@ button.link:hover {
   place-items: center;
   width: 32px;
   height: 30px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--rail-dim);
 }
 
@@ -1532,7 +1540,7 @@ button.link:hover {
   height: 34px;
   margin: 0 11px;
   padding: 0 10px 0 15px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   color: var(--rail-text);
   font-size: 14px;
   text-align: left;
@@ -1569,7 +1577,7 @@ button.link:hover {
   min-width: 20px;
   height: 20px;
   padding: 0 6px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--warm);
   color: #2a1a06;
   font-weight: 700;
@@ -1653,7 +1661,7 @@ button.link:hover {
   gap: 5px;
   height: 24px;
   padding: 0 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--accent);
   font-size: 12.5px;
   font-weight: 600;
@@ -1689,7 +1697,7 @@ button.link:hover {
   width: calc(100% - 16px);
   margin: 0 8px 8px;
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--rail-hover);
   color: var(--rail-strong);
   font-size: 12.5px;
@@ -1786,7 +1794,7 @@ button.link:hover {
   display: flex;
   align-items: center;
   margin: 0 9px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 
 .panel-row:hover:not(.static),
@@ -1834,7 +1842,7 @@ button.link:hover {
   width: 28px;
   height: 28px;
   margin-right: 2px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--rail-dim);
   opacity: 0;
 }
@@ -2016,7 +2024,7 @@ button.link:hover {
   left: 1px;
   width: 6px;
   height: 56px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: var(--accent);
   content: "";
   opacity: 0;
@@ -2058,7 +2066,7 @@ button.link:hover {
   left: -3px;
   width: 6px;
   height: 56px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: var(--accent);
   content: "";
   opacity: 0;
@@ -2097,7 +2105,7 @@ button.link:hover {
 button.list-title {
   margin-left: -8px;
   padding: 3px 8px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
 }
 
 button.list-title:hover {
@@ -2166,7 +2174,7 @@ button.list-title:hover {
   height: 38px;
   padding: 0 8px 0 13px;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: var(--bg-elev);
   color: var(--muted);
   transition: border-color 0.12s;
@@ -2227,7 +2235,7 @@ button.list-title:hover {
   height: 24px;
   padding: 0 10px;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   font: inherit;
   font-size: 12px;
   font-weight: 500;
@@ -2261,7 +2269,7 @@ button.list-title:hover {
   gap: 11px;
   width: 100%;
   padding: 8px 10px;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   text-align: left;
 }
 
@@ -2299,7 +2307,7 @@ button.list-title:hover {
 
 .search-hint code {
   padding: 1px 5px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   background: var(--chip);
   color: var(--text-2);
   font-family: inherit;
@@ -2315,7 +2323,7 @@ button.list-title:hover {
 .search-recents li {
   display: flex;
   align-items: center;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
 }
 
 .search-recents li:hover {
@@ -2530,7 +2538,7 @@ button.list-title:hover {
   gap: 8px;
   margin: 8px 16px 0 33px;
   padding: 8px 12px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--danger-soft);
   color: var(--danger);
   font-size: 12.5px;
@@ -2686,7 +2694,7 @@ button.list-title:hover {
 }
 
 .rows.wide .row {
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
 }
 
 .rows.wide .row:not(.open):not(.picked):hover,
@@ -2817,7 +2825,7 @@ button.list-title:hover {
   height: 18px;
   margin-right: 6px;
   padding: 0 7px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--chip);
   color: var(--text-2);
   font-size: 11.5px;
@@ -2984,7 +2992,7 @@ button.list-title:hover {
   min-width: 18px;
   height: 16px;
   padding: 0 4px;
-  border-radius: 3px;
+  border-radius: var(--radius-xs);
   background: var(--chip);
   color: var(--text-2);
   font-size: 11px;
@@ -3028,7 +3036,7 @@ button.list-title:hover {
   place-items: center;
   width: 22px;
   height: 20px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   color: var(--muted);
 }
 
@@ -3160,7 +3168,7 @@ button.list-title:hover {
 
 .bone {
   display: block;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: linear-gradient(90deg, var(--chip) 0%, var(--hover) 50%, var(--chip) 100%);
   background-size: 200% 100%;
   animation: shimmer 1.4s ease-in-out infinite;
@@ -3191,7 +3199,7 @@ button.list-title:hover {
   place-items: center;
   width: 16px;
   height: 40px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--border-strong);
   transform: translateY(-50%);
 }
@@ -3262,7 +3270,7 @@ button.list-title:hover {
   display: grid;
   place-items: center;
   border: 1px solid var(--border-strong);
-  border-radius: 14px;
+  border-radius: var(--radius-lg);
   background: var(--bg-elev);
   box-shadow: var(--shadow-sm);
 }
@@ -3326,7 +3334,7 @@ button.list-title:hover {
   gap: 6px;
   height: 32px;
   padding: 0 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--button);
   color: var(--text-2);
   font-size: 13px;
@@ -3392,7 +3400,7 @@ button.list-title:hover {
 .mail-card {
   padding: 0 16px 8px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--bg-elev);
 }
 
@@ -3413,7 +3421,7 @@ button.list-title:hover {
   width: 100%;
   padding: 12px 16px;
   border: 1.5px dashed var(--border-strong);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: transparent;
   text-align: left;
 }
@@ -3586,7 +3594,7 @@ button.list-title:hover {
   gap: 3px 14px;
   margin: 10px 0 0 37px;
   padding: 10px 12px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--notice);
   font-size: 12.5px;
 }
@@ -3610,7 +3618,7 @@ button.list-title:hover {
   gap: 10px;
   margin-bottom: 12px;
   padding: 8px 10px 8px 12px;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: var(--notice);
   color: var(--text-2);
   font-size: 12.5px;
@@ -3630,7 +3638,7 @@ button.list-title:hover {
   width: 100%;
   height: 160px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: #fff;
 }
 
@@ -3645,7 +3653,7 @@ button.list-title:hover {
   margin: 0 0 10px;
   padding: 5px 6px 5px 10px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--bg-elev);
   box-shadow: var(--shadow-md);
 }
@@ -3692,7 +3700,7 @@ button.list-title:hover {
   margin: 0 0 14px;
   padding: 14px 16px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--pill);
 }
 
@@ -3711,7 +3719,7 @@ button.list-title:hover {
   place-items: center;
   width: 38px;
   height: 38px;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: var(--bg-elev);
   color: var(--accent);
 }
@@ -3836,7 +3844,7 @@ button.list-title:hover {
   height: 96px;
   margin-bottom: 4px;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: var(--chip);
   color: var(--text-2);
   font-size: 15px;
@@ -4022,7 +4030,7 @@ button.list-title:hover {
   gap: 7px;
   height: 34px;
   padding: 0 14px;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: rgb(255 255 255 / 0.12);
   color: #f2f4f3;
   font-weight: 500;
@@ -4048,7 +4056,7 @@ button.list-title:hover {
 .viewer-error {
   margin: 0 16px 8px;
   padding: 8px 12px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: #5c1f1a;
   color: #ffe4e0;
 }
@@ -4069,7 +4077,7 @@ button.list-title:hover {
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   /* Transparent images show on white, as on a page. */
   background: #ffffff;
   box-shadow: 0 8px 40px rgb(0 0 0 / 0.5);
@@ -4096,7 +4104,7 @@ button.list-title:hover {
   margin: 0;
   padding: 20px 24px;
   overflow: auto;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--bg-elev);
   color: var(--text);
   font: 13px/1.55 var(--mono, ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace);
@@ -4124,7 +4132,7 @@ button.list-title:hover {
   place-items: center;
   width: 120px;
   height: 140px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: rgb(255 255 255 / 0.1);
   font-size: 22px;
   font-weight: 700;
@@ -4190,7 +4198,7 @@ button.list-title:hover {
   z-index: 2;
   display: grid;
   place-items: center;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--accent) 10%, transparent);
   color: var(--accent);
   font-weight: 600;
@@ -4213,7 +4221,7 @@ button.list-title:hover {
   height: min(500px, calc(100% - 32px));
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
   animation: rise 0.16s ease-out;
 }
@@ -4290,7 +4298,7 @@ button.list-title:hover {
 .composer-from {
   height: 30px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: transparent;
   field-sizing: content;
 }
@@ -4307,7 +4315,7 @@ button.list-title:hover {
   max-width: 260px;
   min-width: 0;
   padding: 3px 6px 3px 8px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   color: var(--text-2);
 }
 
@@ -4319,14 +4327,14 @@ button.list-title:hover {
   gap: 2px;
   min-width: 0;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   padding: 1px;
 }
 .composer-offer .offer-switch {
   max-width: 220px;
   min-width: 0;
   padding: 2px 6px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--text-2);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4334,7 +4342,7 @@ button.list-title:hover {
 }
 .composer-offer .offer-always {
   padding: 2px 6px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--text-2);
   white-space: nowrap;
 }
@@ -4483,7 +4491,7 @@ button.list-title:hover {
 /* A chip is being dragged over this field: it takes it. Nothing that changes
    the line's height — the chips would move under the pointer. */
 .address-input.drop-target {
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--hover);
 }
 
@@ -4617,7 +4625,7 @@ body.dragging-recipient .address-chip-name {
   padding: 4px;
   list-style: none;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--bg-elev);
   box-shadow: var(--shadow-md);
 }
@@ -4627,7 +4635,7 @@ body.dragging-recipient .address-chip-name {
   align-items: center;
   gap: 10px;
   padding: 6px 8px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
 }
 
@@ -4730,7 +4738,7 @@ body.dragging-recipient .address-chip-name {
   gap: 2px;
   padding: 4px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--bg-elev);
   box-shadow: var(--shadow-md);
 }
@@ -4739,7 +4747,7 @@ body.dragging-recipient .address-chip-name {
   min-width: 30px;
   height: 30px;
   padding: 0 8px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   color: var(--text-2);
   font-size: 12.5px;
   font-weight: 600;
@@ -4782,7 +4790,7 @@ body.dragging-recipient .address-chip-name {
   height: 30px;
   padding: 0 8px;
   border: 1px solid var(--field-border);
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: var(--bg);
 }
 
@@ -4792,7 +4800,7 @@ body.dragging-recipient .address-chip-name {
   height: 30px;
   padding: 0 6px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--text-2);
   font-size: 12.5px;
@@ -4826,7 +4834,7 @@ body.dragging-recipient .address-chip-name {
 
 .highlight-mark {
   padding: 0 3px;
-  border-radius: 3px;
+  border-radius: var(--radius-xs);
   background: var(--chip);
 }
 
@@ -4919,7 +4927,7 @@ body.dragging-recipient .address-chip-name {
   width: 10px;
   height: 10px;
   border: 1.5px solid var(--bg-elev);
-  border-radius: 3px;
+  border-radius: var(--radius-xs);
   background: var(--accent);
   opacity: 0;
 }
@@ -5014,7 +5022,7 @@ body.dragging-recipient .address-chip-name {
   display: grid;
   place-items: center;
   border: 2px dashed var(--accent);
-  border-radius: 14px;
+  border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--bg) 82%, transparent);
   pointer-events: none;
 }
@@ -5024,7 +5032,7 @@ body.dragging-recipient .address-chip-name {
   justify-items: center;
   gap: 10px;
   padding: 18px 24px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--bg-elev);
   box-shadow: var(--shadow-md);
   color: var(--text);
@@ -5065,7 +5073,7 @@ body.dragging-recipient .address-chip-name {
   max-width: min(520px, calc(100vw - 120px));
   padding: 4px 6px 4px 12px;
   border: 1px solid var(--border);
-  border-radius: 11px;
+  border-radius: var(--radius-lg);
   background: var(--bg-elev);
   color: var(--text);
   font-size: 13px;
@@ -5088,7 +5096,7 @@ body.dragging-recipient .address-chip-name {
 .toast button {
   height: 28px;
   padding: 0 10px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   color: var(--accent);
   font-weight: 700;
 }
@@ -5177,7 +5185,7 @@ body.dragging-recipient .address-chip-name {
 .screen-all button {
   height: 24px;
   padding: 0 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   font-size: 12.5px;
   font-weight: 600;
 }
@@ -5233,7 +5241,7 @@ body.dragging-recipient .address-chip-name {
   width: calc(100% - 28px);
   margin: 4px 14px 6px;
   padding: 9px 14px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   color: var(--text);
   text-align: left;
 }
@@ -5291,7 +5299,7 @@ body.dragging-recipient .address-chip-name {
   width: 30px;
   height: 30px;
   padding: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
 }
 
 /* Beside the list the icon says it; the word stays for screen readers. */
@@ -5310,7 +5318,7 @@ body.dragging-recipient .address-chip-name {
   gap: 6px;
   height: 25px;
   padding: 0 11px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   font-size: 12.5px;
   font-weight: 600;
 }
@@ -5430,7 +5438,7 @@ body.dragging-recipient .address-chip-name {
   width: 330px;
   padding: 14px 6px 6px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--bg-elev);
   box-shadow: var(--shadow-lg);
   animation: fade 0.08s ease-out;
@@ -5602,7 +5610,7 @@ body.dragging-recipient .address-chip-name {
   min-height: 32px;
   padding: 4px 8px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   color: var(--text);
   font-size: 12.5px;
   font-weight: 600;
@@ -5694,7 +5702,7 @@ body.dragging-recipient .address-chip-name {
 .note-item {
   position: relative;
   padding: 5px 62px 5px 37px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
 }
 
 .note-item:hover,
@@ -5723,7 +5731,7 @@ body.dragging-recipient .address-chip-name {
   gap: 4px;
   height: 18px;
   padding: 0 6px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--chip);
   color: var(--text-2);
   font-weight: 500;
@@ -5755,7 +5763,7 @@ body.dragging-recipient .address-chip-name {
   height: 30px;
   padding: 0 9px;
   border: 1px solid var(--field-border);
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: var(--bg-elev);
   color: var(--text);
   font-size: 13px;
@@ -5781,7 +5789,7 @@ body.dragging-recipient .address-chip-name {
   gap: 8px;
   margin: 6px 8px 0 33px;
   padding: 6px 8px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: var(--notice);
   color: var(--text);
   font-size: 12.5px;
@@ -5817,7 +5825,7 @@ body.dragging-recipient .address-chip-name {
   gap: 11px;
   min-height: 34px;
   padding: 6px 10px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   color: var(--text);
   font-size: 13.5px;
   text-align: left;
@@ -5879,7 +5887,7 @@ button.sender-row:hover:not(:disabled) {
   flex: none;
   width: 30px;
   height: 18px;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: var(--border-strong);
   transition: background 0.12s;
 }
@@ -5913,7 +5921,7 @@ button.sender-row:hover:not(:disabled) {
   width: min(340px, calc(100vw - 16px));
   max-height: min(560px, calc(100vh - 16px));
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius-lg);
   background: var(--bg-elev);
   box-shadow: var(--shadow-lg);
   animation: fade 0.08s ease-out;
@@ -5974,7 +5982,7 @@ button.sender-row:hover:not(:disabled) {
   margin: 8px 8px 0;
   padding: 0 10px 0 12px;
   border: 1px solid var(--warm-line);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--warm-soft);
   color: var(--text);
   font-size: 13px;
@@ -6015,7 +6023,7 @@ button.sender-row:hover:not(:disabled) {
   width: 100%;
   min-height: 36px;
   padding: 6px 8px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   font-size: 13.5px;
   text-align: left;
 }
@@ -6064,7 +6072,7 @@ button.sender-row:hover:not(:disabled) {
   place-items: center;
   width: 24px;
   height: 24px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--chip);
   color: var(--text-2);
   font-size: 10px;
@@ -6083,7 +6091,7 @@ button.sender-row:hover:not(:disabled) {
   gap: 6px;
   height: 24px;
   padding: 0 10px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--pill);
   color: var(--accent);
   font-size: 12px;
@@ -6101,7 +6109,7 @@ button.sender-row:hover:not(:disabled) {
 .pill-btn {
   height: 28px;
   padding: 0 12px;
-  border-radius: 14px;
+  border-radius: var(--radius-lg);
   background: var(--button);
   font-size: 12.5px;
   font-weight: 500;
@@ -6114,7 +6122,7 @@ button.sender-row:hover:not(:disabled) {
 .agents-said {
   margin: 10px 2px 0;
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--notice);
   color: var(--text-2);
   font-size: 12.5px;
@@ -6148,7 +6156,7 @@ button.sender-row:hover:not(:disabled) {
   width: min(760px, calc(100vw - 16px));
   padding: 16px 18px 18px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--bg-elev);
   box-shadow: var(--shadow-lg);
   animation: fade 0.08s ease-out;
@@ -6180,7 +6188,7 @@ button.sender-row:hover:not(:disabled) {
   align-content: start;
   gap: 2px;
   padding: 6px 4px 4px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   text-align: center;
 }
 
@@ -6208,7 +6216,7 @@ button.sender-row:hover:not(:disabled) {
   margin-bottom: 16px;
   padding: 13px 11px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--bg-elev);
   box-shadow: var(--shadow-sm);
   text-align: left;
@@ -6324,7 +6332,7 @@ button.sender-row:hover:not(:disabled) {
   gap: 3px;
   height: 9px;
   padding: 0 4px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   background: var(--chip);
 }
 
@@ -6423,7 +6431,7 @@ button.sender-row:hover:not(:disabled) {
   max-height: 100%;
   overflow: auto;
   padding: 24px;
-  border-radius: 14px;
+  border-radius: var(--radius-lg);
   background: var(--bg-elev);
   box-shadow: var(--shadow-lg);
   animation: rise 0.16s ease-out;
@@ -6517,7 +6525,7 @@ button.sender-row:hover:not(:disabled) {
 
 .calendar-day {
   height: 34px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   font-size: 13px;
   text-align: center;
 }
@@ -6637,7 +6645,7 @@ button.sender-row:hover:not(:disabled) {
   width: 100%;
   margin-bottom: 18px;
   padding: 12px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   text-align: left;
 }
 
@@ -6679,7 +6687,7 @@ button.sender-row:hover:not(:disabled) {
   height: 34px;
   padding: 0 10px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   font-size: 14px;
 }
 
@@ -6764,14 +6772,14 @@ button.sender-row:hover:not(:disabled) {
   display: inline-flex;
   gap: 2px;
   padding: 3px;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: var(--chip);
 }
 
 .choice button {
   height: 28px;
   padding: 0 12px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   color: var(--text-2);
   font-size: 13px;
   font-weight: 500;
@@ -6811,7 +6819,7 @@ button.sender-row:hover:not(:disabled) {
   gap: 12px 16px;
   padding: 14px 16px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
 }
 
 .account-text {
@@ -6992,7 +7000,7 @@ button.sender-row:hover:not(:disabled) {
   min-width: 0;
   margin-left: -6px;
   padding: 8px 6px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   color: var(--text);
   text-align: left;
 }
@@ -7042,7 +7050,7 @@ button.sender-row:hover:not(:disabled) {
   gap: 8px;
   margin: 0 0 12px;
   padding: 12px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--notice);
   font-size: 13px;
 }
@@ -7060,7 +7068,7 @@ button.sender-row:hover:not(:disabled) {
 .voice-prompt {
   margin: 0;
   padding: 9px 11px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--bg-elev);
   box-shadow: inset 0 0 0 1px var(--border);
   font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
@@ -7104,7 +7112,7 @@ button.sender-row:hover:not(:disabled) {
   width: 100%;
   padding: 12px 14px;
   border: 1px solid var(--field-border);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--bg-elev);
   color: var(--text);
   font-size: 14px;
@@ -7215,7 +7223,7 @@ button.sender-row:hover:not(:disabled) {
 .activity-session {
   padding: 10px 6px 8px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
 }
 
 .activity-session-head {
@@ -7247,7 +7255,7 @@ button.sender-row:hover:not(:disabled) {
   gap: 10px;
   min-height: 30px;
   padding: 0 8px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   font-size: 13px;
   list-style: none;
   cursor: pointer;
@@ -7325,7 +7333,7 @@ button.sender-row:hover:not(:disabled) {
 .hold-card {
   padding: 12px 14px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--bg-elev);
 }
 
@@ -7380,7 +7388,7 @@ button.sender-row:hover:not(:disabled) {
   margin: 10px 0 0 26px;
   padding: 8px 10px;
   border: 1px solid var(--warm-line);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--warm-soft);
   color: var(--text);
   font-size: 12.5px;
@@ -7398,7 +7406,7 @@ button.sender-row:hover:not(:disabled) {
   margin: 10px 0 0 26px;
   padding: 10px 12px;
   border: 1px solid transparent;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: var(--notice);
   font-size: 13.5px;
   white-space: pre-line;
@@ -7415,7 +7423,7 @@ button.sender-row:hover:not(:disabled) {
   width: 100%;
   padding: 10px 12px;
   border: 1px solid var(--field-border);
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: var(--bg-elev);
   color: var(--text);
   font-size: 13.5px;
@@ -7432,7 +7440,7 @@ button.sender-row:hover:not(:disabled) {
   margin: 10px 0 0 26px;
   padding: 10px 12px;
   border: 1px solid transparent;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: var(--notice);
   font-size: 13px;
 }
@@ -7518,7 +7526,7 @@ button.sender-row:hover:not(:disabled) {
   margin: 10px 0 0 26px;
   padding: 4px 10px;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: var(--bg-elev);
   list-style: none;
 }
@@ -7558,7 +7566,7 @@ button.sender-row:hover:not(:disabled) {
   flex: none;
   height: 22px;
   padding: 0 9px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--pill);
   color: var(--accent-hover);
   font-size: 12px;
@@ -7630,7 +7638,7 @@ button.sender-row:hover:not(:disabled) {
   margin: 0;
   padding: 8px 10px;
   overflow: auto;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--notice);
   color: var(--text-2);
   font-size: 11.5px;
@@ -7656,7 +7664,7 @@ button.sender-row:hover:not(:disabled) {
 .panel {
   padding: 4px 18px 18px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
 }
 
 /* Settings › Shortcuts: the keys in use, then everything a key does with its key in a field. */
@@ -7666,7 +7674,7 @@ button.sender-row:hover:not(:disabled) {
   gap: 12px;
   padding: 10px 10px 10px 14px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
 }
 
 .key-set > .icon {
@@ -7713,7 +7721,7 @@ button.sender-row:hover:not(:disabled) {
   margin: 0;
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   list-style: none;
 }
 
@@ -7764,7 +7772,7 @@ button.sender-row:hover:not(:disabled) {
   gap: 6px;
   min-height: 30px;
   padding: 0 6px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   color: var(--text);
   font-size: 13px;
 }
@@ -7826,7 +7834,7 @@ button.sender-row:hover:not(:disabled) {
   place-items: center;
   width: 28px;
   height: 28px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   color: var(--muted);
   opacity: 0;
   transition: opacity 0.12s;
@@ -7916,7 +7924,7 @@ button.sender-row:hover:not(:disabled) {
   margin: 0;
   padding: 12px 14px 14px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
 }
 
 .account-form legend {
@@ -7970,7 +7978,7 @@ button.sender-row:hover:not(:disabled) {
 .list-empty-btn {
   height: 28px;
   padding: 0 10px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   color: var(--danger);
   font-size: 13px;
   font-weight: 600;
@@ -7987,7 +7995,7 @@ button.sender-row:hover:not(:disabled) {
   width: 22px;
   height: 22px;
   margin-left: auto;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--muted);
 }
 
@@ -8052,7 +8060,7 @@ button.sender-row:hover:not(:disabled) {
   width: min(460px, 100%);
   padding: 26px 34px 28px;
   border: 1px solid var(--border);
-  border-radius: 18px;
+  border-radius: var(--radius-xl);
   background: var(--bg-elev);
   box-shadow: var(--shadow-lg);
 }
@@ -8082,7 +8090,7 @@ button.sender-row:hover:not(:disabled) {
   gap: 4px;
   height: 32px;
   padding: 0 9px 0 4px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   color: var(--text-2);
 }
 
@@ -8099,7 +8107,7 @@ button.sender-row:hover:not(:disabled) {
 .signup-dots > span {
   width: 6px;
   height: 6px;
-  border-radius: 3px;
+  border-radius: var(--radius-xs);
   background: var(--border-strong);
   opacity: 0.4;
   transition: width 0.2s;
@@ -8157,13 +8165,13 @@ button.sender-row:hover:not(:disabled) {
 .input.big {
   height: 44px;
   padding: 0 13px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   font-size: 15px;
 }
 
 .btn.big {
   height: 44px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   font-size: 15px;
   font-weight: 600;
 }
@@ -8174,7 +8182,7 @@ button.sender-row:hover:not(:disabled) {
   align-items: center;
   gap: 8px;
   padding: 9px 12px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--notice);
   color: var(--text-2);
   font-size: 13px;
@@ -8239,7 +8247,7 @@ button.sender-row:hover:not(:disabled) {
   gap: 10px;
   padding: 8px 10px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
 }
 
 .signup-chip.warn {
@@ -8280,7 +8288,7 @@ button.sender-row:hover:not(:disabled) {
   display: flex;
   gap: 10px;
   padding: 11px 12px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--notice);
   color: var(--text-2);
   font-size: 13px;
@@ -8310,14 +8318,14 @@ button.sender-row:hover:not(:disabled) {
   right: 3px;
   width: 26px;
   height: 26px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 
 .secret-field .input.big + .icon-btn {
   right: 5px;
   width: 34px;
   height: 34px;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
 }
 
 .signup-steps {
@@ -8326,7 +8334,7 @@ button.sender-row:hover:not(:disabled) {
   gap: 9px;
   margin: 0;
   padding: 12px 14px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--notice);
   color: var(--text-2);
   font-size: 13px;
@@ -8369,7 +8377,7 @@ button.sender-row:hover:not(:disabled) {
   margin: 0;
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   list-style: none;
 }
 
@@ -8426,7 +8434,7 @@ button.sender-row:hover:not(:disabled) {
   margin: 0;
   padding: 12px 14px 14px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
 }
 
 .signup-server.marked {
@@ -8479,7 +8487,7 @@ button.sender-row:hover:not(:disabled) {
 .signup-server .input,
 .signup-body > .signup-field > .input:not(.big) {
   height: 40px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   font-size: 14.5px;
 }
 
@@ -8504,7 +8512,7 @@ button.sender-row:hover:not(:disabled) {
 .signup-check.bad {
   gap: 10px;
   padding: 9px 10px 9px 12px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--danger-soft);
   color: var(--danger);
   line-height: 1.4;
@@ -8570,7 +8578,7 @@ button.sender-row:hover:not(:disabled) {
   width: 100%;
   padding: 11px 14px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--bg-elev);
   color: var(--text);
   text-align: left;
@@ -8614,7 +8622,7 @@ button.sender-row:hover:not(:disabled) {
   display: block;
   margin-top: 6px;
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--notice);
   color: var(--text-2);
   font-size: 12px;
@@ -8654,7 +8662,7 @@ button.sender-row:hover:not(:disabled) {
   width: min(460px, 100%);
   max-height: calc(100vh - 48px);
   overflow-y: auto;
-  border-radius: 18px;
+  border-radius: var(--radius-xl);
   outline: none;
 }
 
@@ -8707,7 +8715,7 @@ button.sender-row:hover:not(:disabled) {
   width: 100%;
   padding: 22px 18px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--notice);
   text-align: center;
 }
@@ -8843,7 +8851,7 @@ button.sender-row:hover:not(:disabled) {
 .template-hint {
   margin: 0 0 16px;
   padding: 10px 14px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--notice);
   font-size: 13px;
 }
@@ -8858,7 +8866,7 @@ button.sender-row:hover:not(:disabled) {
 
 .template-hint code {
   padding: 1px 5px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   background: var(--chip);
   font-size: 12px;
 }
@@ -8908,7 +8916,7 @@ button.sender-row:hover:not(:disabled) {
   flex-direction: column;
   padding: 2px 12px 8px;
   border: 1px solid var(--field-border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--bg);
   font-weight: 400;
 }
@@ -9024,7 +9032,7 @@ button.sender-row:hover:not(:disabled) {
   gap: 12px;
   padding: 12px 16px 14px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
 }
 
 .account-title {
@@ -9089,7 +9097,7 @@ button.sender-row:hover:not(:disabled) {
   gap: 8px 10px;
   margin-top: 10px;
   padding: 10px 12px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--pill);
   font-size: 13.5px;
 }
@@ -9165,7 +9173,7 @@ button.sender-row:hover:not(:disabled) {
   max-height: min(460px, calc(100vh - 16px));
   padding: 5px;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: var(--bg-elev);
   box-shadow: var(--shadow-lg);
   animation: fade 0.08s ease-out;
@@ -9189,7 +9197,7 @@ button.sender-row:hover:not(:disabled) {
   width: 100%;
   height: 30px;
   padding: 0 10px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--text);
   font-size: 13.5px;
   text-align: left;
@@ -9292,7 +9300,7 @@ button.sender-row:hover:not(:disabled) {
   min-width: 20px;
   padding: 0 5px;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: var(--chip);
   color: var(--text-2);
   font-family: inherit;
@@ -9305,7 +9313,7 @@ button.sender-row:hover:not(:disabled) {
   max-width: none;
   max-height: min(560px, 72vh);
   padding: 12px 8px 8px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
 }
 
 .palette-title {
@@ -9369,7 +9377,7 @@ button.sender-row:hover:not(:disabled) {
   gap: 8px;
   max-width: min(340px, calc(100vw - 16px));
   padding: 5px 8px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: var(--tip-bg);
   color: var(--tip-text);
   box-shadow: var(--shadow-sm);
@@ -9390,7 +9398,7 @@ button.sender-row:hover:not(:disabled) {
   min-width: 18px;
   padding: 0 5px;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: var(--tip-key);
   color: var(--tip-text);
   font-family: inherit;
@@ -9632,7 +9640,7 @@ button.sender-row:hover:not(:disabled) {
   place-items: center;
   width: 24px;
   height: 24px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--rail-dim);
   opacity: 0;
   transform: translateY(-50%);
