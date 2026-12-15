@@ -27,6 +27,8 @@ export interface Prefs {
   photos: "everywhere" | "cards" | "nowhere";
   /** Lines of the message's start under each row, beside the reader. */
   previewLines: 0 | 1 | 2;
+  /** How unread mail stands out in the list: on a green band, or by its dot and bold text alone. */
+  unreadLook: "band" | "plain";
   /** Each account in its own colour, around pictures and in the sidebar. */
   colourCoding: boolean;
   accountColours: Record<string, string>;
@@ -116,6 +118,7 @@ export const DEFAULT_PREFS: Prefs = {
   avatars: "everywhere",
   photos: "everywhere",
   previewLines: 1,
+  unreadLook: "band",
   colourCoding: false,
   accountColours: {},
   accountTitles: {},
