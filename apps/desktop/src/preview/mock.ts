@@ -2299,6 +2299,8 @@ function handle(cmd: string, args: Args): unknown {
       if (contactsSource) contactsSource.last_sync_at = Date.now();
       changed();
       return null;
+    case "contact_save":
+      return "C:\\Users\\sam\\Downloads\\contact.vcf";
     case "contacts_lookup": {
       const address = String(args.address).trim().toLowerCase();
       const book = contactsSource ? "Contacts" : contactsImported[0]?.name;

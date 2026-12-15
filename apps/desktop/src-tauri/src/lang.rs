@@ -213,6 +213,7 @@ const FR: &[(&str, &str)] = &[
     ("Save all attachments in", "Enregistrer toutes les pièces jointes dans"),
     ("Attach files", "Joindre des fichiers"),
     ("Import contacts", "Importer des contacts"),
+    ("Save contact", "Enregistrer le contact"),
     ("Contacts (vCard)", "Contacts (vCard)"),
 ];
 
@@ -318,6 +319,7 @@ const ZH: &[(&str, &str)] = &[
     ("Save all attachments in", "将所有附件保存到"),
     ("Attach files", "添加附件"),
     ("Import contacts", "导入联系人"),
+    ("Save contact", "保存联系人"),
     ("Contacts (vCard)", "联系人（vCard）"),
 ];
 

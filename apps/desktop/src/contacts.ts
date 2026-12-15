@@ -163,6 +163,14 @@ export const removeImportedContacts = (accountId: string, url: string) =>
 export const lookupContacts = (address: string) =>
   invoke<{ contacts: Contact[] }>("contacts_lookup", { address }).then((result) => result.contacts);
 
+/**
+ * Save a sender as a `.vcf` file in the system's dialog, for the contacts
+ * app to take in (Regards never writes to the server). The path, or null
+ * when the dialog was cancelled.
+ */
+export const saveContactCard = (name: string | null, address: string) =>
+  invoke<string | null>("contact_save", { name: name ?? "", address });
+
 // --- Photos, for avatars ------------------------------------------------------
 
 /** Addresses asked at once, at most (the daemon's limit). */
