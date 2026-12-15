@@ -18,7 +18,7 @@ function head(detail: MessageDetail): [string, string][] {
 
 /** The message as Markdown: its head in bold labels, then its text, as it came (quoted lines stay quoted). */
 export function asMarkdown(detail: MessageDetail): string {
-  const lines = head(detail).map(([label, value]) => `**${label}:** ${value.replace(/([*_`[\]])/g, "\\$1")}`);
+  const lines = head(detail).map(([label, value]) => `**${label}:** ${value.replace(/([\\*_`[\]])/g, "\\$1")}`);
   return `${lines.join("  \n")}\n\n${detail.text.trim()}\n`;
 }
 
