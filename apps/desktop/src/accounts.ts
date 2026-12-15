@@ -446,6 +446,8 @@ export interface MessageSummary {
   thread_size?: number;
   /** Its Smart Inbox section, once sorted (inbox mail). */
   section?: Section | null;
+  /** Its sender is blocked in its account (address or domain): the list dims it. */
+  blocked?: boolean;
 }
 
 export interface MessageListResult {

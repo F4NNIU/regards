@@ -495,6 +495,8 @@ export const ZH: Record<string, Entry> = {
   "Snooze…": "稍后提醒…",
   "Snoozed": "稍后提醒",
   "snoozed until {when}": "稍后提醒：{when}",
+  "blocked sender": "已屏蔽的发件人",
+  "Blocked sender": "已屏蔽的发件人",
   "Someday": "以后再说",
   "Sorted automatically": "自动分类",
   "Split view": "分栏视图",

@@ -216,6 +216,10 @@ const imagesFrom = (accountId: string, address: string | null | undefined) => {
   return allowed.has(lower) || allowed.has(`@${lower.split("@")[1]}`);
 };
 const choiceKey = (accountId: string, address: string) => `${accountId} ${address.toLowerCase()}`;
+// `?blocked=@prizes.example`: a sender (or domain) the first account blocked already.
+if (params.get("blocked") && accounts[0]) {
+  choices.set(choiceKey(accounts[0].account.id, params.get("blocked") ?? ""), { policy: null, priority: false, blocked: true });
+}
 // People the sample accounts have written to, besides what is in Sent.
 const KNOWN = new Set([
   "marco@example.com",
@@ -764,6 +768,7 @@ function summary(message: FixtureMessage, listedAt = message.received_at): Messa
     has_attachments: message.attachments.length > 0,
     thread_size: messages.filter((m) => m.thread === message.thread).length,
     section: mailboxOf(message.mailboxId)?.role === "inbox" ? explanationOf(message).section : null,
+    blocked: explanationOf(message).sender?.blocked ?? false,
   };
 }
 
