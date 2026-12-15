@@ -1235,6 +1235,12 @@ button.link:hover {
   font-size: 19px;
 }
 
+/* Someone not in the person's contacts, once they have some: grey, so a stranger reads as one. */
+.avatar.plain {
+  background: var(--chip);
+  color: var(--text-2);
+}
+
 /* A thin ring in the person's colour, with a gap. */
 /* The ring: the person's colour, or their account's when accounts are colour-coded. */
 .avatar.ring {
@@ -2779,6 +2785,14 @@ button.list-title:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* A stranger's address after their name, quieter. */
+.row .from-address {
+  margin-left: 6px;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 400;
 }
 
 .row .from {
@@ -4581,9 +4595,12 @@ body.dragging-recipient .address-chip-name {
 }
 
 .address-chip-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   overflow: hidden;
   max-width: 260px;
-  padding: 0 2px 0 10px;
+  padding: 0 2px 0 3px;
   border: 0;
   background: none;
   color: inherit;
@@ -4670,6 +4687,28 @@ body.dragging-recipient .address-chip-name {
   background: none;
   color: var(--text);
   font-weight: 700;
+}
+
+/* "From your contacts", "Recent": the two groups of suggestions. */
+.address-suggestion-group {
+  padding: 6px 8px 2px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: default;
+}
+
+.address-suggestions li.address-suggestion-group:hover {
+  background: none;
+}
+
+.address-suggestion-book {
+  flex: none;
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 11.5px;
 }
 
 .address-suggestion-forget {

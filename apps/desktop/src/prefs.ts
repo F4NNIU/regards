@@ -23,6 +23,8 @@ export interface Prefs {
   density: "comfortable" | "compact";
   /** Where people's pictures show. */
   avatars: "everywhere" | "reader" | "list" | "nowhere";
+  /** Where the photos from the person's contacts replace the initials (ADR-0022). */
+  photos: "everywhere" | "cards" | "nowhere";
   /** Lines of the message's start under each row, beside the reader. */
   previewLines: 0 | 1 | 2;
   /** How unread mail stands out in the list: on a green band, or by its dot and bold text alone. */
@@ -114,6 +116,7 @@ export const DEFAULT_PREFS: Prefs = {
   remoteImages: false,
   density: "comfortable",
   avatars: "everywhere",
+  photos: "everywhere",
   previewLines: 1,
   unreadLook: "band",
   colourCoding: false,

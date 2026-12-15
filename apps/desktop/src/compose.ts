@@ -146,8 +146,15 @@ export function describeCheck(check: SendCheck): string {
  * the account writes to, lately, before those who only wrote to it. No-reply
  * and blocked addresses are left out. `accountId`: only that account's people.
  */
+/** Someone suggested: from the person's contacts (`contact`, with the book and organization), or from mail. */
+export interface Suggested extends Person {
+  contact?: boolean;
+  book?: string;
+  organization?: string;
+}
+
 export const suggestPeople = (query: string, accountId: string | null = null) =>
-  invoke<{ people: Person[] }>("people_suggest", { query, accountId }).then((result) => result.people);
+  invoke<{ people: Suggested[] }>("people_suggest", { query, accountId }).then((result) => result.people);
 
 /**
  * Stop suggesting someone (a mistyped address, say) until there is new mail

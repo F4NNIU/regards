@@ -3,9 +3,8 @@
 //! only the people of accounts open to them.
 
 use crate::State;
-use regards_core::headers::Person;
 use regards_ipc::protocol::{
-    PeopleForgetParams, PeopleForgetResult, PeopleSuggestParams, PeopleSuggestResult, RpcError, codes,
+    PeopleForgetParams, PeopleForgetResult, PeopleSuggestParams, PeopleSuggestResult, RpcError, SuggestedPerson, codes,
 };
 use serde_json::{Value, json};
 
@@ -52,9 +51,12 @@ pub(crate) async fn suggest(
     Ok(json!(PeopleSuggestResult {
         people: found
             .into_iter()
-            .map(|person| Person {
+            .map(|person| SuggestedPerson {
                 name: person.name,
                 address: Some(person.address),
+                contact: person.contact,
+                book: person.book,
+                organization: person.organization,
             })
             .collect(),
     }))

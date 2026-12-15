@@ -161,6 +161,7 @@ export const TOUR: Group[] = [
       { id: "compose-table", label: "A table, fonts and sizes", note: "Font, size, indent and Table in the formatting bar; in a table, rows and columns to add or delete.", steps: ["wait:700", "key:c", "wait:600", "click:.compose-body", "wait:200", "click:[aria-label='Insert a table']"] },
       { id: "reply", label: "Reply", note: "The r key, in a conversation.", steps: [...openRow("Garden plot"), "wait:600", "key:r"] },
       { id: "suggest", label: "People suggested as you type", note: "Those you write to first; arrows and Enter put one in.", steps: ["wait:700", "key:c", "wait:600", "type:ma", "wait:500"] },
+      { id: "compose-suggest", label: "Suggestions as you type a recipient", note: "From your contacts first, with the book and the organization; then Recent, the people mail brought, each with an × to forget.", params: { contacts: "on" }, steps: ["wait:700", "key:c", "wait:500", "type:n", "wait:900"] },
       { id: "template", label: "Insert a template", note: "Ctrl+Shift+T in the composer.", steps: ["wait:700", "key:c", "wait:500", "click:[aria-label='Insert a template']"] },
       {
         id: "send-later",

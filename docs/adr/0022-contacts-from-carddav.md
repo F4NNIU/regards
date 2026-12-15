@@ -125,11 +125,11 @@ People keep their contacts on a server and sync them to their phone with CardDAV
 | `contacts.status` | app | Each account's server: books, counts, last sync, last error |
 | `contacts.lookup` | Read | The contacts that have an address |
 | `contacts.search` | Read | Contacts by name, organization or address |
-| `contacts.photos` | app | Photos for addresses, as bytes, for avatars |
+| `contacts.photos` | app | Photos for addresses, as bytes, for avatars; with `known`, the addresses among them that are in the contacts at all, so the list can grey the strangers |
 | `contacts.import` | app | Import a `.vcf` file the person chose as one of the account's books (§10) |
 | `contacts.remove_import` | app | Remove an imported book and its contacts |
 
-- `people.suggest` takes contacts into account by itself, with no new parameter.
+- `people.suggest` takes contacts into account by itself, with no new parameter. Each suggestion says whether it is a contact, and from which book and organization, so the composer can group them.
 - The CLI and MCP gain a `contacts` tool (search and lookup) at the Read level.
 
 ### 9. Order of work

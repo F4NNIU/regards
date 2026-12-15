@@ -342,6 +342,14 @@ async fn a_server_is_found_synced_read_and_forgotten() {
         (Some("Lena Okafor"), Some("lena@example.test")),
         "a contact is suggested before any mail with them"
     );
+    assert!(suggested.people[0].contact, "and said to be one");
+    assert_eq!(
+        (
+            suggested.people[0].book.as_deref(),
+            suggested.people[0].organization.as_deref()
+        ),
+        (Some("Contacts"), Some("Garden Club"))
+    );
 
     let photos: ContactsPhotosResult = desktop
         .call(
@@ -354,6 +362,11 @@ async fn a_server_is_found_synced_read_and_forgotten() {
         .unwrap();
     assert_eq!(photos.photos.len(), 1);
     assert_eq!(photos.photos[0].media_type, "image/png");
+    assert_eq!(
+        photos.known,
+        vec!["lena@example.test".to_owned()],
+        "known, the stranger not"
+    );
 
     // Lena removed and Sam added on the server: only the change is fetched.
     version.store(2, Ordering::SeqCst);

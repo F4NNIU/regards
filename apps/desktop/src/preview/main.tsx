@@ -7,6 +7,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "../App";
 import { composerWindowDraft } from "../compose";
+import { refreshPhotos } from "../contacts";
 import { ComposerWindow } from "../ComposerWindow";
 import { ThreadWindow } from "../ThreadWindow";
 import { threadWindowMessage } from "../thread-window";
@@ -45,6 +46,8 @@ if (!root) throw new Error("missing #root element");
 const draftId = composerWindowDraft();
 // A conversation in a window of its own (thread-<message id>): the reader alone.
 const threadId = threadWindowMessage();
+// As the app does at start: photos, and who is a contact, once an account has contacts.
+void refreshPhotos();
 createRoot(root).render(<StrictMode>{draftId !== null ? <ComposerWindow draftId={draftId} /> : threadId !== null ? <ThreadWindow messageId={threadId} /> : <App />}</StrictMode>);
 
 // The Tour panel, in its own root beside the app.
