@@ -85,17 +85,21 @@ struct FromSelection {
 
 /// Who a reply or forward of a message in `account`'s mail goes out from.
 ///
-/// Within the account, the address it was written to picks the identity
-/// (`written_to`: `To`, `Cc` and the delivery headers), and mail the person
-/// wrote themselves picks the identity that wrote it, so a follow-up from
-/// `Sent`, addressed to others only, stays the identity it went from.
-///
 /// Across accounts, only a pair the person declared ([`routes`]) switches
-/// the draft by itself, and only the person's app asks for one
-/// (`by_person`): whoever sent the mail wrote those headers, so an address
-/// of an account they did not declare is offered to the composer instead,
-/// and the draft stays in the account that holds the mail. Agents never go
-/// across, and are not offered anything (ADR-0012).
+/// the draft by itself, and it outranks every header: mail forwarded into
+/// the account arrives at the mailbox's own address (the delivery header),
+/// and the declaration, not that header, says who the mail was for. Only
+/// the person's app asks for one (`by_person`): whoever sent the mail
+/// wrote those headers, so an address of an account they did not declare
+/// is offered to the composer instead, and the draft stays in the account
+/// that holds the mail. Agents never go across, and are not offered
+/// anything (ADR-0012).
+///
+/// What is left within the account, the address it was written to picks
+/// the identity (`written_to`: `To`, `Cc` and the delivery headers), and
+/// mail the person wrote themselves picks the identity that wrote it, so
+/// a follow-up from `Sent`, addressed to others only, stays the identity
+/// it went from.
 fn from_selection(
     conn: &rusqlite::Connection,
     account: &accounts::Account,
@@ -108,18 +112,20 @@ fn from_selection(
         identity,
         offer: None,
     };
-    // The address it was written to, among the account's.
-    if let Some(found) = identities::for_addresses(conn, &account.id, addresses)? {
-        return Ok(here(found));
-    }
-    // A pair the person declared. The headers cannot declare one, and an
-    // agent may not.
+    // A pair the person declared outranks every header: mail forwarded
+    // into the account arrives at the mailbox's own address (the delivery
+    // header), and the person's declaration, not that header, says who the
+    // mail was for. The headers cannot declare one, and an agent may not.
     if by_person && let Some(found) = routes::for_addresses(conn, &account.id, addresses)? {
         return Ok(FromSelection {
             account_id: found.identity.account_id.clone(),
             identity: found.identity,
             offer: None,
         });
+    }
+    // The address it was written to, among the account's.
+    if let Some(found) = identities::for_addresses(conn, &account.id, addresses)? {
+        return Ok(here(found));
     }
     // Mail the person wrote themselves.
     if let Some(address) = written_by
@@ -1762,6 +1768,31 @@ mod tests {
         let found = pick(&store, &inbox, &["me@qq.test"], Some("ada@example.test"), true).await;
         assert_eq!(found.account_id, forwarded);
         assert_eq!(found.identity.email, "me@qq.test");
+    }
+
+    #[tokio::test]
+    async fn a_declared_route_beats_the_address_the_mail_arrived_at() {
+        let (_temp, store, inbox, forwarded) = forwarded_accounts().await;
+        declare_route(&store, &inbox, &forwarded, "me@qq.test").await;
+
+        // A mail forwarded in: it arrived at the mailbox's own address (the
+        // delivery header), but the declared pair, not that header, says who
+        // it was for.
+        let found = pick(&store, &inbox, &["ada@example.test", "me@qq.test"], None, true).await;
+        assert_eq!(found.account_id, forwarded);
+        assert_eq!(found.identity.email, "me@qq.test");
+        assert_eq!(found.offer, None, "declared: nothing to offer");
+
+        // Written only to the mailbox's own address: no route at those
+        // addresses, so the mailbox's identity answers, as ever.
+        let found = pick(&store, &inbox, &["ada@example.test"], None, true).await;
+        assert_eq!(found.account_id, inbox);
+        assert_eq!(found.identity.email, "ada@example.test");
+
+        // An agent stays where the mail is, whatever is declared.
+        let found = pick(&store, &inbox, &["ada@example.test", "me@qq.test"], None, false).await;
+        assert_eq!(found.account_id, inbox);
+        assert_eq!(found.identity.email, "ada@example.test");
     }
 
     #[test]
