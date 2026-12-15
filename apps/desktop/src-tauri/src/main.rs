@@ -665,6 +665,46 @@ async fn contacts_import(
         .map_err(describe)
 }
 
+/// Hand a sender to the contacts app as a `.vcf` file. Regards never writes
+/// to the contacts server (ADR-0022), so the card is saved for the person to
+/// add where they keep their contacts. The path saved to, or None if they
+/// cancelled.
+#[tauri::command]
+async fn contact_save(app: AppHandle, name: String, address: String) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let address = address.trim();
+    let shown = if name.trim().is_empty() { address } else { name.trim() };
+    // A vCard's text values escape backslashes, semicolons, commas and line breaks.
+    let escaped = |text: &str| {
+        text.replace('\\', "\\\\")
+            .replace(';', "\\;")
+            .replace(',', "\\,")
+            .replace(['\r', '\n'], " ")
+    };
+    let card = format!(
+        "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:{}\r\nN:;{};;;\r\nEMAIL;TYPE=INTERNET:{}\r\nEND:VCARD\r\n",
+        escaped(shown),
+        escaped(shown),
+        address
+    );
+    let mut dialog = app
+        .dialog()
+        .file()
+        .set_title(lang::tr("Save contact"))
+        .set_file_name(regards_core::attachment::file_name(Some(&format!("{shown}.vcf")), ""))
+        .add_filter(lang::tr("Contacts (vCard)"), &["vcf"]);
+    if let Ok(downloads) = app.path().download_dir() {
+        dialog = dialog.set_directory(downloads);
+    }
+    let picked = tauri::async_runtime::spawn_blocking(move || dialog.blocking_save_file())
+        .await
+        .map_err(|error| error.to_string())?;
+    let Some(path) = picked else { return Ok(None) };
+    let path = path.into_path().map_err(|error| error.to_string())?;
+    std::fs::write(&path, card).map_err(|error| format!("could not save the contact: {error}"))?;
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+
 /// Remove a book imported from a file, with its contacts.
 #[tauri::command]
 async fn contacts_remove_import(bridge: State<'_, Bridge>, account_id: String, url: String) -> Result<Value, String> {
@@ -2432,6 +2472,7 @@ fn main() {
             contacts_status,
             contacts_import,
             contacts_remove_import,
+            contact_save,
             contacts_lookup,
             contacts_photos,
             compose_window::composer_window,

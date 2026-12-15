@@ -43,7 +43,7 @@ export function Avatar({
   colour = null,
 }: {
   person: Person | null;
-  size?: "xs" | "sm" | "md" | "lg";
+  size?: "xs" | "sm" | "md" | "lg" | "xl";
   ring?: boolean;
   /** An account's colour (colour coding): drawn as the ring. */
   colour?: string | null;
