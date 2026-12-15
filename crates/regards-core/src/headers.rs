@@ -116,21 +116,47 @@ fn delivered_to(message: &mail_parser::Message<'_>) -> Vec<String> {
     found
 }
 
+/// Where a mail was written to, each address once, in the order written,
+/// told apart: what its sender wrote, and what only the servers added.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WrittenTo {
+    /// The addresses of `To`, then `Cc`.
+    pub sender: Vec<String>,
+    /// The delivery headers' ([`Headers::delivered_to`]) that the sender did
+    /// not write: where a forwarder or the receiving server says it went.
+    pub delivered: Vec<String>,
+}
+
+impl WrittenTo {
+    /// All of them: the sender's, then the delivery headers'.
+    pub fn all(&self) -> impl Iterator<Item = &str> {
+        self.sender.iter().chain(&self.delivered).map(String::as_str)
+    }
+
+    /// `address`, trimmed, if it is one and not among these yet.
+    fn new_address(&self, address: &str) -> Option<String> {
+        let address = address.trim();
+        (address.contains('@') && !self.all().any(|other| other.eq_ignore_ascii_case(address)))
+            .then(|| address.to_owned())
+    }
+}
+
 impl Headers {
-    /// Where the mail was written to: the addresses of `To` and `Cc`, then
-    /// the delivery headers' ([`Self::delivered_to`]), each once, in the
-    /// order written.
-    pub fn written_to(&self) -> Vec<String> {
-        let mut found: Vec<String> = Vec::new();
-        let people = self.to.iter().chain(&self.cc).filter_map(|who| who.address.as_deref());
-        let delivered = self.delivered_to.iter().map(String::as_str);
-        for address in people.chain(delivered) {
-            let address = address.trim();
-            if address.contains('@') && !found.iter().any(|other| other.eq_ignore_ascii_case(address)) {
-                found.push(address.to_owned());
+    /// Where the mail was written to ([`WrittenTo`]). An address both
+    /// written and in a delivery header counts as written.
+    pub fn written_to(&self) -> WrittenTo {
+        let mut written = WrittenTo::default();
+        for address in self.to.iter().chain(&self.cc).filter_map(|who| who.address.as_deref()) {
+            if let Some(address) = written.new_address(address) {
+                written.sender.push(address);
             }
         }
-        found
+        for address in &self.delivered_to {
+            if let Some(address) = written.new_address(address) {
+                written.delivered.push(address);
+            }
+        }
+        written
     }
 }
 
@@ -223,13 +249,23 @@ mod tests {
             Cc: me@QQ.test\r\n\
             Delivered-To: me@qq.test\r\n\
             X-Forwarded-To: forwarded@qq.test\r\n\r\n";
-        let headers = parse(raw);
+        let written = parse(raw).written_to();
         assert_eq!(
-            headers.written_to(),
-            ["ada@example.test", "me@qq.test", "forwarded@qq.test"],
-            "in order written, To and Cc before the delivery headers, each once"
+            written.sender,
+            ["ada@example.test", "me@qq.test"],
+            "To, then Cc, each once"
         );
-        assert_eq!(parse(b"Subject: nothing\r\n\r\n").written_to(), Vec::<String>::new());
+        assert_eq!(
+            written.delivered,
+            ["forwarded@qq.test"],
+            "only what the sender did not write"
+        );
+        assert_eq!(
+            written.all().collect::<Vec<_>>(),
+            ["ada@example.test", "me@qq.test", "forwarded@qq.test"],
+            "in order written, To and Cc before the delivery headers"
+        );
+        assert_eq!(parse(b"Subject: nothing\r\n\r\n").written_to(), WrittenTo::default());
     }
 
     #[test]
