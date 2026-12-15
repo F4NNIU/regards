@@ -1242,6 +1242,18 @@ button.link:hover {
   font-size: 15px;
 }
 
+.avatar.xl {
+  width: 56px;
+  height: 56px;
+  font-size: 19px;
+}
+
+/* Someone not in the person's contacts, once they have some: grey, so a stranger reads as one. */
+.avatar.plain {
+  background: var(--chip);
+  color: var(--text-2);
+}
+
 /* A thin ring in the person's colour, with a gap. */
 /* The ring: the person's colour, or their account's when accounts are colour-coded. */
 .avatar.ring {
@@ -2786,6 +2798,14 @@ button.list-title:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* A stranger's address after their name, quieter. */
+.row .from-address {
+  margin-left: 6px;
+  color: var(--muted);
+  font-size: var(--text-md);
+  font-weight: 400;
 }
 
 .row .from {
@@ -4588,9 +4608,12 @@ body.dragging-recipient .address-chip-name {
 }
 
 .address-chip-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   overflow: hidden;
   max-width: 260px;
-  padding: 0 2px 0 10px;
+  padding: 0 2px 0 3px;
   border: 0;
   background: none;
   color: inherit;
@@ -4677,6 +4700,28 @@ body.dragging-recipient .address-chip-name {
   background: none;
   color: var(--text);
   font-weight: 700;
+}
+
+/* "From your contacts", "Recent": the two groups of suggestions. */
+.address-suggestion-group {
+  padding: 6px 8px 2px;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: default;
+}
+
+.address-suggestions li.address-suggestion-group:hover {
+  background: none;
+}
+
+.address-suggestion-book {
+  flex: none;
+  margin-left: auto;
+  color: var(--muted);
+  font-size: var(--text-sm);
 }
 
 .address-suggestion-forget {
@@ -5466,9 +5511,9 @@ body.dragging-recipient .address-chip-name {
 
 .sender-head {
   display: flex;
-  gap: 12px;
-  padding: 0 10px 12px;
-  border-bottom: 1px solid var(--border);
+  align-items: center;
+  gap: 14px;
+  padding: 2px 10px 8px;
 }
 
 .sender-who {
@@ -5508,14 +5553,89 @@ body.dragging-recipient .address-chip-name {
   white-space: nowrap;
 }
 
+/* Where they stand: in the contacts (and which book), a priority, blocked. */
+.sender-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 10px 10px;
+}
+
+.sender-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 11px;
+  background: var(--chip);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.sender-pill.ok {
+  background: var(--pill);
+  color: var(--accent);
+}
+
+.sender-pill.warm {
+  background: var(--warm-soft);
+  color: var(--warm-text);
+}
+
+.sender-pill.danger {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
 .sender-contact {
   display: grid;
   gap: 4px;
   margin: 0;
   padding: 10px 12px;
-  border-bottom: 1px solid var(--border);
+  border-top: 1px solid var(--border);
   font-size: var(--text-md);
   list-style: none;
+}
+
+/* Their last few subjects, from this computer's index. */
+.sender-recent {
+  padding: 4px 0 8px;
+  border-top: 1px solid var(--border);
+}
+
+.sender-recent ul {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+  padding: 0 10px;
+  list-style: none;
+}
+
+.sender-recent li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  padding: 3px 0;
+  font-size: var(--text-md);
+}
+
+.sender-recent li .muted {
+  flex: none;
+  font-size: var(--text-sm);
+}
+
+.sender-recent-subject {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sender-recent-all {
+  margin: 2px 2px 0;
 }
 
 .sender-contact li {
@@ -5541,11 +5661,144 @@ body.dragging-recipient .address-chip-name {
   font-size: var(--text-sm);
 }
 
-/* Settings › Accounts › Details › Contacts: the address books, each used or not. */
+/* Settings › Accounts › Details › Contacts: the server and each imported file as a card. */
+.account-contacts {
+  display: grid;
+  gap: 10px;
+}
+
+.account-contacts > .settings-subhead {
+  margin-bottom: 0;
+}
+
+.contacts-card {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-elev);
+}
+
+.contacts-card-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.contacts-card-icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--pill);
+  color: var(--accent);
+}
+
+.contacts-card-text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+  font-size: var(--text-base);
+}
+
+.contacts-card-text > strong {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.contacts-card-text .small {
+  overflow-wrap: anywhere;
+}
+
+/* How the server is: a dot before the words. */
+.contacts-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.contacts-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+  opacity: 0.6;
+}
+
+.contacts-dot.ok {
+  background: var(--ok);
+  opacity: 1;
+}
+
+.contacts-dot.warm {
+  background: var(--warm-icon);
+  opacity: 1;
+}
+
+/* Something to do about the server: the warning card (see --warm-soft). */
+.contacts-warn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--warm-line);
+  border-radius: 8px;
+  background: var(--warm-soft);
+  font-size: var(--text-md);
+}
+
+.contacts-warn > .icon {
+  flex: none;
+  color: var(--warm-icon);
+}
+
+.contacts-warn > div {
+  display: grid;
+  flex: 1;
+  gap: 1px;
+  min-width: 0;
+}
+
+.contacts-warn strong {
+  font-weight: 600;
+}
+
+.contacts-warn span {
+  color: var(--text-2);
+}
+
+/* The server found: a line of green before the books. */
+.contacts-found {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--pill);
+  color: var(--text);
+  font-size: var(--text-md);
+  font-weight: 500;
+}
+
+.contacts-found > .icon {
+  color: var(--accent);
+}
+
+.contacts-found > span {
+  flex: 1;
+}
+
+/* The address books, each used or not. */
 .contacts-books {
   display: grid;
-  gap: 2px;
-  margin: 4px 0 8px;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
@@ -5555,12 +5808,34 @@ body.dragging-recipient .address-chip-name {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 6px 0;
-  border-bottom: 1px solid var(--border);
+  padding: 7px 0;
+  border-top: 1px solid var(--border);
 }
 
-.contacts-books li:last-child {
-  border-bottom: 0;
+.contacts-flow .contacts-books li:first-child {
+  border-top: 0;
+}
+
+.contacts-check,
+.account-form label.contacts-check {
+  display: flex;
+  margin: 0;
+  color: var(--text);
+  font-size: var(--text-md);
+  font-weight: 400;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.contacts-check input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
 }
 
 .contacts-book {
@@ -5577,17 +5852,29 @@ body.dragging-recipient .address-chip-name {
   white-space: nowrap;
 }
 
-/* The files imported, under the server: set apart from it by a rule. */
-.contacts-files {
-  display: grid;
-  gap: 6px;
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
+.contacts-made {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
 }
 
-.contacts-files .contacts-books {
+.contacts-foot {
   margin: 0;
+}
+
+.contacts-signin {
+  justify-self: start;
+  margin: -6px 0 0 -8px;
+}
+
+.contacts-flow .contacts-warn {
+  margin-bottom: 2px;
+}
+
+/* What an import did, bottom left like the app's other notices. */
+.contacts-dock {
+  position: fixed;
 }
 
 .sender-section {
@@ -5602,12 +5889,92 @@ body.dragging-recipient .address-chip-name {
   font-size: var(--text-sm);
 }
 
-/* Write and search: the two things done most, side by side under the name. */
+/* Write, and save the card: side by side, before the rules. */
 .sender-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
-  padding: 2px 0 8px;
+  padding: 8px 10px 10px;
+  border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
+}
+
+.sender-actions .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* The mail rules folded: a line each, the choice in a few quieter words. */
+.sender-fold {
+  border-bottom: 1px solid var(--border);
+}
+
+.sender-fold > summary {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-height: 40px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.sender-fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.sender-fold > summary:hover {
+  background: var(--hover);
+}
+
+.sender-fold > summary > .icon {
+  flex: none;
+  color: var(--muted);
+}
+
+.sender-fold > summary > span {
+  display: grid;
+  flex: 1;
+  gap: 1px;
+  min-width: 0;
+  font-size: var(--text-base);
+}
+
+.sender-fold > summary strong {
+  font-weight: 500;
+}
+
+.sender-fold > summary .muted {
+  overflow: hidden;
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sender-fold .fold-chevron {
+  transition: transform 0.12s;
+}
+
+.sender-fold[open] .fold-chevron {
+  transform: rotate(90deg);
+}
+
+.sender-fold > .sender-rows {
+  padding: 0 0 6px;
+}
+
+.sender-fold.danger > summary strong {
+  color: var(--danger);
+}
+
+.sender-fold.danger > summary > .icon {
+  color: var(--danger);
+}
+
+.sender-fold:last-child {
+  border-bottom: 0;
 }
 
 .sender-action {
@@ -5655,8 +6022,8 @@ body.dragging-recipient .address-chip-name {
 }
 
 .sender-card .sender-notes {
-  margin-top: 6px;
-  border-top: 1px solid var(--border);
+  margin-top: 0;
+  border-top: 0;
 }
 
 .sender-rows {

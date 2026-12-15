@@ -1286,9 +1286,14 @@ pub(crate) async fn photos(state: &State, params: ContactsPhotosParams) -> Resul
         ));
     }
     let addresses = params.addresses;
-    let found = state
+    let (found, known) = state
         .store
-        .read(move |conn| store::photos(conn, &addresses, None))
+        .read(move |conn| {
+            Ok((
+                store::photos(conn, &addresses, None)?,
+                store::known(conn, &addresses, None)?,
+            ))
+        })
         .await
         .map_err(store_error)?;
     let photos: HashMap<String, ContactPhoto> = found
@@ -1304,6 +1309,7 @@ pub(crate) async fn photos(state: &State, params: ContactsPhotosParams) -> Resul
         .collect();
     Ok(json!(ContactsPhotosResult {
         photos: photos.into_values().collect(),
+        known,
     }))
 }
 

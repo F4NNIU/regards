@@ -17,6 +17,7 @@ mod background;
 mod badge;
 mod command_line;
 mod compose_window;
+mod dev;
 mod drops;
 mod lang;
 mod links;
@@ -48,14 +49,14 @@ use regards_ipc::protocol::{
     MuteParams, NoteAddParams, NoteAddResult, NoteListParams, NoteListResult, NoteRef, NoteRemoved,
     NoteSetEnabledParams, NoteSettings, NoteUpdateParams, NoteView, NotesForgotten, OauthFlowRef, OauthProvidersResult,
     OauthStartParams, OauthStartResult, OutboxListResult, OutboxRef, OutboxRescheduleParams, OutboxUndoResult,
-    PinParams, Principal, PriorityParams, RemindParams, SavedSearchListResult, SavedSearchOrderParams, SavedSearchRef,
-    SavedSearchSaveParams, SavedSearchView, Screening, ScreeningParams, SearchParams, SearchResult, Section,
-    SenderBlockParams, SenderBlockedResult, SenderImagesParams, SenderImagesResult, SenderQuietParams, SenderSetParams,
-    SenderSetResult, ServerCheckParams, ServerCheckResult, ServerSearchResult, ServerSettings, SetFlagsParams,
-    SetFlagsResult, SetLabelsParams, SetLabelsResult, SignatureListResult, SignatureRef, SignatureSaveParams,
-    SignatureView, SmartOverviewResult, SnoozeParams, SyncResult, TemplateListResult, TemplateRef, TemplateSaveParams,
-    TemplateView, ThreadView, UndoParams, UndoResult, UnsubscribeParams, UnsubscribeResult, View, ViewParams, codes,
-    methods,
+    PinParams, Principal, PriorityParams, RemindParams, RouteAddParams, RouteListResult, RouteRef,
+    SavedSearchListResult, SavedSearchOrderParams, SavedSearchRef, SavedSearchSaveParams, SavedSearchView, Screening,
+    ScreeningParams, SearchParams, SearchResult, Section, SenderBlockParams, SenderBlockedResult, SenderImagesParams,
+    SenderImagesResult, SenderQuietParams, SenderSetParams, SenderSetResult, ServerCheckParams, ServerCheckResult,
+    ServerSearchResult, ServerSettings, SetFlagsParams, SetFlagsResult, SetLabelsParams, SetLabelsResult,
+    SignatureListResult, SignatureRef, SignatureSaveParams, SignatureView, SmartOverviewResult, SnoozeParams,
+    SyncResult, TemplateListResult, TemplateRef, TemplateSaveParams, TemplateView, ThreadView, UndoParams, UndoResult,
+    UnsubscribeParams, UnsubscribeResult, View, ViewParams, codes, methods,
 };
 use regards_ipc::{Client, ClientError, UiToken};
 use serde::{Deserialize, Serialize};
@@ -662,6 +663,46 @@ async fn contacts_import(
         .await
         .map(Some)
         .map_err(describe)
+}
+
+/// Hand a sender to the contacts app as a `.vcf` file. Regards never writes
+/// to the contacts server (ADR-0022), so the card is saved for the person to
+/// add where they keep their contacts. The path saved to, or None if they
+/// cancelled.
+#[tauri::command]
+async fn contact_save(app: AppHandle, name: String, address: String) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let address = address.trim();
+    let shown = if name.trim().is_empty() { address } else { name.trim() };
+    // A vCard's text values escape backslashes, semicolons, commas and line breaks.
+    let escaped = |text: &str| {
+        text.replace('\\', "\\\\")
+            .replace(';', "\\;")
+            .replace(',', "\\,")
+            .replace(['\r', '\n'], " ")
+    };
+    let card = format!(
+        "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:{}\r\nN:;{};;;\r\nEMAIL;TYPE=INTERNET:{}\r\nEND:VCARD\r\n",
+        escaped(shown),
+        escaped(shown),
+        address
+    );
+    let mut dialog = app
+        .dialog()
+        .file()
+        .set_title(lang::tr("Save contact"))
+        .set_file_name(regards_core::attachment::file_name(Some(&format!("{shown}.vcf")), ""))
+        .add_filter(lang::tr("Contacts (vCard)"), &["vcf"]);
+    if let Ok(downloads) = app.path().download_dir() {
+        dialog = dialog.set_directory(downloads);
+    }
+    let picked = tauri::async_runtime::spawn_blocking(move || dialog.blocking_save_file())
+        .await
+        .map_err(|error| error.to_string())?;
+    let Some(path) = picked else { return Ok(None) };
+    let path = path.into_path().map_err(|error| error.to_string())?;
+    std::fs::write(&path, card).map_err(|error| format!("could not save the contact: {error}"))?;
+    Ok(Some(path.to_string_lossy().into_owned()))
 }
 
 /// Remove a book imported from a file, with its contacts.
@@ -1931,6 +1972,45 @@ async fn identity_save(bridge: State<'_, Bridge>, identity: IdentitySaveParams) 
     client.call(methods::IDENTITY_SAVE, identity).await.map_err(describe)
 }
 
+/// An account's declared routes: mail written to another account's identity
+/// arrives here and goes out from that identity without asking. `ui` only on
+/// the daemon side; an agent never sees or changes them.
+#[tauri::command]
+async fn route_list(bridge: State<'_, Bridge>, account_id: String) -> Result<RouteListResult, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(methods::ROUTE_LIST, AccountRef { account_id })
+        .await
+        .map_err(describe)
+}
+
+/// Declare a route: mail written to the identity lands in the account's
+/// mailbox, and is answered and forwarded from that identity.
+#[tauri::command]
+async fn route_add(bridge: State<'_, Bridge>, account_id: String, identity_id: i64) -> Result<Value, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(
+            methods::ROUTE_ADD,
+            RouteAddParams {
+                account_id,
+                identity_id,
+            },
+        )
+        .await
+        .map_err(describe)
+}
+
+/// Forget a declared route.
+#[tauri::command]
+async fn route_remove(bridge: State<'_, Bridge>, id: i64) -> Result<Value, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(methods::ROUTE_REMOVE, RouteRef { id })
+        .await
+        .map_err(describe)
+}
+
 /// Signatures (ADR-0021): a list for every account.
 #[tauri::command]
 async fn signature_list(bridge: State<'_, Bridge>) -> Result<SignatureListResult, String> {
@@ -2305,6 +2385,9 @@ fn notifications_set(background: State<'_, background::Background>, on: bool) ->
 
 fn main() {
     applog::start(DataDirs::resolve().ok().as_ref());
+    // A development build is its own app, beside the installed one.
+    let mut context = tauri::generate_context!();
+    dev::separate(&mut context);
     let app = tauri::Builder::default()
         // Must come first: a second app instance would replace this one's daemon.
         .plugin(tauri_plugin_dialog::init())
@@ -2349,9 +2432,11 @@ fn main() {
             tauri::async_runtime::spawn(updates::run(app.handle().clone()));
             tauri::async_runtime::spawn(badge::run(app.handle().clone()));
             background::setup(app)?;
-            // Installers register the scheme; a development build does it itself.
-            #[cfg(all(debug_assertions, any(windows, target_os = "linux")))]
-            let _ = app.deep_link().register_all();
+            // Installers register the scheme; a development build does it
+            // itself, unless another program has it, such as the installed app.
+            if cfg!(debug_assertions) && dev::may_take_links("regards") {
+                let _ = app.deep_link().register_all();
+            }
             let handle = app.handle().clone();
             app.deep_link().on_open_url(move |event| {
                 links::open(&handle, event.urls().iter().map(ToString::to_string), false);
@@ -2426,6 +2511,7 @@ fn main() {
             contacts_status,
             contacts_import,
             contacts_remove_import,
+            contact_save,
             contacts_lookup,
             contacts_photos,
             compose_window::composer_window,
@@ -2539,6 +2625,9 @@ fn main() {
             draft_update,
             draft_delete,
             draft_set_from,
+            route_list,
+            route_add,
+            route_remove,
             identity_list,
             draft_elsewhere,
             draft_adopt,
@@ -2572,7 +2661,7 @@ fn main() {
             outbox_send_again,
             outbox_dismiss
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("failed to start the Regards desktop app");
 
     app.run(|app, event| match event {

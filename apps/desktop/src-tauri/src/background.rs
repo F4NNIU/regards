@@ -371,7 +371,7 @@ pub(crate) fn setup(app: &App) -> tauri::Result<()> {
     *background.quit_item.lock().expect("never poisoned") = Some(quit.clone());
 
     let mut tray = TrayIconBuilder::with_id("main")
-        .tooltip("Regards")
+        .tooltip(crate::dev::named("Regards"))
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(move |app, event| match event.id.as_ref() {
