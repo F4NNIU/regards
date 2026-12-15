@@ -20,6 +20,8 @@ pub enum Kind {
     AgentAsks,
     /// An agent's message is on its way, and can be called back until it goes.
     AgentSending,
+    /// An agent asks for access to accounts (ADR-0012 §2): about no account.
+    AgentWantsAccess,
 }
 
 impl Kind {
@@ -32,6 +34,7 @@ impl Kind {
             Self::SendUncertain => "send_uncertain",
             Self::AgentAsks => "agent_asks",
             Self::AgentSending => "agent_sending",
+            Self::AgentWantsAccess => "agent_wants_access",
         }
     }
 
@@ -44,6 +47,7 @@ impl Kind {
             "send_uncertain" => Self::SendUncertain,
             "agent_asks" => Self::AgentAsks,
             "agent_sending" => Self::AgentSending,
+            "agent_wants_access" => Self::AgentWantsAccess,
             other => return Err(StoreError::Corrupt(format!("unknown notice kind {other:?}"))),
         })
     }
@@ -52,7 +56,8 @@ impl Kind {
 /// What a notice is about: its stored message or outbox entry, who, and the subject.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewNotice {
-    pub account_id: String,
+    /// `None` for one about no account in particular (an agent asking for access).
+    pub account_id: Option<String>,
     pub kind: Kind,
     pub message_id: Option<i64>,
     pub outbox_id: Option<i64>,
@@ -63,7 +68,7 @@ pub struct NewNotice {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notice {
     pub id: i64,
-    pub account_id: String,
+    pub account_id: Option<String>,
     pub kind: Kind,
     pub message_id: Option<i64>,
     pub outbox_id: Option<i64>,
@@ -169,7 +174,7 @@ mod tests {
             .await
             .unwrap();
         let notice = |kind, subject: &str| NewNotice {
-            account_id: account.clone(),
+            account_id: Some(account.clone()),
             kind,
             message_id: None,
             outbox_id: Some(7),

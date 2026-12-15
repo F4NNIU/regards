@@ -61,6 +61,10 @@ export interface Sender {
   blocked: boolean;
   /** Quiet, by address or domain: their new mail tells of nothing. */
   quiet?: boolean;
+  /** When the first message the account holds from them arrived. */
+  first_at?: number | null;
+  /** How many messages from them the account holds. */
+  received?: number;
 }
 
 export interface Explanation {

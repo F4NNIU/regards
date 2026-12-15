@@ -1,0 +1,21 @@
+<section id="daemon-main">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 2: The daemon</p>
+<h2>Lock, database, listener, then serve</h2>
+<table class="tbl gloss tight" style="table-layout:fixed">
+<tr><th style="width:470px">Function, in call order</th><th>What it does</th></tr>
+<tr><td class="mono">main</td><td><span class="mono">#[tokio::main]</span>; clap parses <span class="mono">regards daemon run</span>; <span class="mono">DataDirs::resolve()</span></td></tr>
+<tr><td class="mono">daemon_run</td><td><span class="mono">logging::init()</span>: stderr, filtered by <span class="mono">REGARDS_LOG</span></td></tr>
+<tr><td class="mono" style="padding-left:36px">Daemon::bind</td><td>Creates the data folder, 0700 on Unix</td></tr>
+<tr><td class="mono" style="padding-left:72px">take_lock</td><td>Locks <span class="mono">daemon.lock</span>; if it is held: <span class="mono">AlreadyRunning</span>, exit code 4</td></tr>
+<tr><td class="mono" style="padding-left:72px">erase::finish</td><td>Removes what an unfinished “remove everything” left</td></tr>
+<tr><td class="mono" style="padding-left:72px">Store::open</td><td>Backs <span class="mono">mail.db</span> up, migrates it, starts the writer thread</td></tr>
+<tr><td class="mono" style="padding-left:72px">Listener::bind</td><td>The pipe or socket of this data folder</td></tr>
+<tr><td class="mono" style="padding-left:36px">UiToken::generate</td><td>With <span class="mono">--ui-handoff</span>: prints <span class="mono">Announcement::Ready</span>, one JSON line</td></tr>
+<tr><td class="mono" style="padding-left:36px">Daemon::serve</td><td>Builds <span class="mono">Arc&lt;State&gt;</span>; <span class="mono">Queue::wake_all</span>, <span class="mono">sync::spawn_all</span>, ten tasks</td></tr>
+<tr><td class="mono" style="padding-left:72px">listener.accept()</td><td>One <span class="mono">session::run</span> per client, until Ctrl+C or <span class="mono">daemon.shutdown</span></td></tr>
+</table>
+<div class="note why" style="margin-top:28px"><p><b class="ink">Why this order (ADR-0005 §1):</b> only the lock holder opens <span class="mono">mail.db</span>, so two daemons never migrate it at once. Ready comes once the listener is bound, so its client can connect. At stop the lock goes last: a replacement starts only once this one stopped listening.</p></div>
+<p class="files"><b>Files</b>crates/regards-cli/src/main.rs, crates/regards-daemon/src/lib.rs</p>
+<aside>The daemon is the regards program run as regards daemon run. main, under tokio, parses the command line with clap, resolves the data folder and calls daemon_run. daemon_run installs logging, then calls Daemon::bind, which does the order-sensitive part. It creates the folder and, on Unix, makes it private; it takes the exclusive lock on daemon.lock, and fails with AlreadyRunning, exit code 4, if another daemon holds it; it finishes an erase that a previous daemon left half done; it opens the store, which backs mail.db up and migrates it; and only then binds the pipe or socket. When a client started the daemon with ui-handoff, daemon_run makes a fresh desktop token and prints one JSON line, the Ready announcement, with the pid, build and token: that line is the readiness signal the launcher waits for. Then serve builds the shared State in an Arc, starts the operation queue runners and a first sync of every account, spawns ten background tasks, clears the opened folder, and loops on accept, one session task per client, until Ctrl+C or a daemon.shutdown request. On the way out it stops push and backfill, aborts the tasks, drops the listener and, last, the lock.</aside>
+</section>

@@ -107,6 +107,11 @@ impl SubmitError {
     pub fn is_certificate(&self) -> bool {
         matches!(self, Self::NotSent { reason, retry: false } if reason.starts_with(CERTIFICATE_REFUSED))
     }
+
+    /// The server offers no encryption Regards can use ([`regards_net::NO_COMMON_ENCRYPTION`]).
+    pub fn is_no_common_encryption(&self) -> bool {
+        matches!(self, Self::NotSent { reason, retry: false } if reason.starts_with(regards_net::NO_COMMON_ENCRYPTION))
+    }
 }
 
 const CERTIFICATE_REFUSED: &str = "the server's security certificate was not accepted";
@@ -114,7 +119,8 @@ const CERTIFICATE_REFUSED: &str = "the server's security certificate was not acc
 impl From<NetError> for SubmitError {
     fn from(error: NetError) -> Self {
         match error {
-            // A certificate problem does not go away by waiting.
+            // Neither goes away by waiting.
+            error if error.is_no_common_encryption() => SubmitError::refused(error.to_string()),
             NetError::Tls(reason) => SubmitError::refused(format!("{CERTIFICATE_REFUSED}: {reason}")),
             other => SubmitError::later(other.to_string()),
         }

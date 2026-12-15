@@ -1,0 +1,22 @@
+<section id="repo-map">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 1: Find your way</p>
+<h2>Rust lives in crates/, the app in apps/desktop</h2>
+<table class="tbl gloss tight" style="table-layout:fixed">
+<tr><td class="mono" style="width:440px">crates/</td><td>Ten Rust crates: <span class="mono">regards-daemon</span>, <span class="mono">regards-cli</span> (the <span class="mono">regards</span> program) and their libraries</td></tr>
+<tr><td class="mono">apps/desktop/src/</td><td>The React app: <span class="mono">App.tsx</span>, the screens, one TypeScript API file per area, vitest tests</td></tr>
+<tr><td class="mono">apps/desktop/src/preview/</td><td><span class="mono">mock.ts</span> and <span class="mono">fixtures.ts</span>: the app in a browser, on sample mail</td></tr>
+<tr><td class="mono">apps/desktop/src-tauri/</td><td>The Tauri shell, crate <span class="mono">regards-desktop</span>: windows, tray, the bridge to the daemon</td></tr>
+<tr><td class="mono">apps/desktop/scripts/</td><td>Node helpers for releases: <span class="mono">check-version.mjs</span>, <span class="mono">sidecar.mjs</span>, licences, icons</td></tr>
+<tr><td class="mono">docs/adr/</td><td>21 architecture decisions, 0001 to 0021, with their index in <span class="mono">README.md</span></td></tr>
+<tr><td class="mono">docs/</td><td><span class="mono">agents.md</span>, <span class="mono">privacy.md</span>, <span class="mono">releasing.md</span>, <span class="mono">code-signing.md</span>, <span class="mono">oauth-setup.md</span>; <span class="mono">course/</span></td></tr>
+<tr><td class="mono">website/</td><td>The public site in English and French: <span class="mono">src/</span>, <span class="mono">assets/</span>, <span class="mono">build.mjs</span>; Vercel publishes it</td></tr>
+<tr><td class="mono">.github/workflows/</td><td><span class="mono">ci.yml</span> on every push and pull request, <span class="mono">release.yml</span> on a <span class="mono">v*</span> tag, <span class="mono">website.yml</span></td></tr>
+<tr><td class="mono">Cargo.toml</td><td>The workspace: 11 members, version 0.5.0, edition 2024, <span class="mono">rust-version</span> 1.95, shared lints</td></tr>
+<tr><td class="mono">deny.toml, about.toml</td><td>cargo-deny’s rules (licences, advisories, bans, sources); the app’s licence list</td></tr>
+<tr><td class="mono">spikes/imap-trial/</td><td>The Phase-0 IMAP library trial: its own workspace, excluded from the build</td></tr>
+</table>
+<div class="note why" style="margin-top:24px"><p><b class="ink">Why one workspace:</b> one <span class="mono">Cargo.lock</span>, one version and one set of lints (<span class="mono">unsafe_code = "deny"</span>) for every crate.</p></div>
+<p class="files"><b>Files</b>README.md, CONTRIBUTING.md, Cargo.toml, docs/adr/README.md</p>
+<aside>Almost everything you will change is in two places. crates holds the ten Rust crates: the daemon, the regards program, and the libraries they use; the next slide shows how they depend on each other. apps/desktop holds the desktop app: src is the React interface, with one TypeScript file per area of the daemon’s API, and the preview folder that runs the interface in a browser on sample mail; src-tauri is the app’s Rust side, the Tauri shell, which is also a member of the same Cargo workspace under the name regards-desktop. The decisions behind the design are the 21 records in docs/adr; read the index first. The other files in docs explain agents, privacy, releases, code signing and OAuth setup. website is the public site, in English and French, and a change to what Regards does updates it in the same pull request. At the root, Cargo.toml defines the workspace, its version, its edition and its lints, and deny.toml lists the licences and sources cargo-deny accepts. spikes holds the Phase-0 IMAP library trial, kept in its own workspace so its alpha dependencies never reach the product build or its licence checks.</aside>
+</section>

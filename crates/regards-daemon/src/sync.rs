@@ -13,7 +13,9 @@ use crate::State;
 use crate::feed::Feed;
 use regards_core::headers;
 use regards_core::mailbox::{Candidate, Role, assign_roles};
-use regards_imap::{Auth, FlagUpdate, Flags, ImapError, ImapServer, MessageSet, Selected, Session, Since};
+use regards_imap::{
+    Auth, FetchedHeaders, FlagUpdate, Flags, ImapError, ImapServer, MessageSet, SearchTerm, Selected, Session, Since,
+};
 use regards_ipc::protocol::SyncState;
 use regards_store::StoreError;
 use regards_store::accounts;
@@ -382,6 +384,13 @@ pub(crate) struct Changes {
     pub(crate) unreadable: usize,
 }
 
+/// How many messages moved here without a new UID one sync looks for: one
+/// UID SEARCH each. More wait for the next sync.
+const MOVED_LOOKUPS: usize = 50;
+
+/// How many of what those searches found, not stored yet, one sync fetches.
+const MOVED_FETCH: usize = 200;
+
 pub(crate) async fn sync_mailbox(
     state: &State,
     session: &mut Session,
@@ -428,16 +437,51 @@ pub(crate) async fn sync_mailbox(
     }
 
     let mut new = Vec::new();
-    let mut new_unreadable = 0usize;
     if let Some(set) = plan.new.clone() {
         let fetched = session.fetch_headers(set).await?;
-        new_unreadable = fetched.skipped;
         changes.unreadable += fetched.skipped;
         new = fetched
             .items
             .into_iter()
             .filter(|m| m.uid >= plan.new_from)
             .collect::<Vec<_>>();
+    }
+
+    // Messages moved here without a new UID (no COPYUID) wait for this sync,
+    // but the server may never count them as new here (#353): look for them
+    // by Message-ID. They were moved, not received: they are no news, end no
+    // snooze and do not go to Junk.
+    let mut moved_here = Vec::new();
+    if !plan.reset {
+        let awaited = state
+            .store
+            .read(move |conn| messages::awaited_in(conn, mailbox_id))
+            .await?;
+        let mut found = BTreeSet::new();
+        for id in awaited.into_iter().take(MOVED_LOOKUPS) {
+            match session.uid_search(&[SearchTerm::MessageId(id)]).await {
+                // Servers find parts of IDs too (Dovecot: a longer one ending
+                // like it). Only an exact Message-ID takes a waiting row's place
+                // (`upsert`); the rest was in this folder anyway.
+                Ok(uids) => found.extend(uids.into_iter().filter(|uid| known_uids.binary_search(uid).is_err())),
+                // No HEADER search here, or an ID it cannot take: it waits on.
+                Err(ImapError::Protocol(_)) => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        for m in &new {
+            found.remove(&m.uid);
+        }
+        if !found.is_empty() {
+            // The newest: where a moved message goes.
+            let mut uids: Vec<u32> = found.into_iter().rev().take(MOVED_FETCH).collect();
+            uids.sort_unstable();
+            let fetched = session
+                .fetch_headers(MessageSet::Uids(crate::backfill::uid_set(&uids)))
+                .await?;
+            changes.unreadable += fetched.skipped;
+            moved_here = fetched.items;
+        }
     }
 
     if let Some(check) = &plan.flags {
@@ -451,23 +495,6 @@ pub(crate) async fn sync_mailbox(
 
     if plan.check_deletions {
         let present: BTreeSet<u32> = session.uid_search_all().await?.into_iter().collect();
-        // Self-heal any newer UIDs on the server that were missed by an earlier
-        // sync (for example, skipped unreadable responses before a parser fix).
-        if let Some(&known_max) = known_uids.last() {
-            let fetched_uids: BTreeSet<u32> = new.iter().map(|m| m.uid).collect();
-            let missed: Vec<u32> = present
-                .range((known_max + 1)..)
-                .copied()
-                .filter(|uid| !fetched_uids.contains(uid))
-                .collect();
-            if !missed.is_empty() {
-                let set = MessageSet::Uids(crate::backfill::uid_set(&missed));
-                let recovered = session.fetch_headers(set).await?;
-                new_unreadable += recovered.skipped;
-                changes.unreadable += recovered.skipped;
-                new.extend(recovered.items);
-            }
-        }
         let known: BTreeSet<u32> = if plan.reset {
             BTreeSet::new()
         } else {
@@ -486,15 +513,15 @@ pub(crate) async fn sync_mailbox(
         .filter_map(|m| m.modseq)
         .chain(flag_updates.iter().filter_map(|u| u.modseq))
         .max();
-    let highest_uid = new.iter().map(|m| m.uid).chain(known_uids.last().copied()).max();
-    let uid_next = if new_unreadable > 0 {
-        highest_uid.map(|uid| uid + 1).or(stored.uid_next)
-    } else {
-        selected.uid_next.or(highest_uid.map(|uid| uid + 1))
-    };
+    let highest_uid = new
+        .iter()
+        .chain(&moved_here)
+        .map(|m| m.uid)
+        .chain(known_uids.last().copied())
+        .max();
     let point = SyncPoint {
         uid_validity: selected.uid_validity,
-        uid_next,
+        uid_next: selected.uid_next.or(highest_uid.map(|uid| uid + 1)),
         // Dovecot can omit HIGHESTMODSEQ on a new mailbox (spike 07 §6).
         highest_modseq: selected.highest_modseq.or(seen_modseq).or(if plan.reset {
             None
@@ -504,17 +531,15 @@ pub(crate) async fn sync_mailbox(
         synced_at: now_ms(),
     };
 
-    let records: Vec<NewMessage> = new
-        .into_iter()
-        .map(|m| NewMessage {
-            uid: m.uid,
-            modseq: m.modseq,
-            flags: message_flags(m.flags),
-            received_at: m.internal_date,
-            size: m.size,
-            headers: headers::parse(&m.header),
-        })
-        .collect();
+    let record = |m: FetchedHeaders| NewMessage {
+        uid: m.uid,
+        modseq: m.modseq,
+        flags: message_flags(m.flags),
+        received_at: m.internal_date,
+        size: m.size,
+        headers: headers::parse(&m.header),
+    };
+    let records: Vec<NewMessage> = new.into_iter().map(record).collect();
     let flag_changes: Vec<FlagChange> = flag_updates
         .into_iter()
         .map(|u| FlagChange {
@@ -539,6 +564,9 @@ pub(crate) async fn sync_mailbox(
             Some((id, r.headers.from.as_ref().and_then(|p| p.address.clone())))
         })
         .collect();
+    // Stored with the rest, each in place of the row that waited for it (`upsert`).
+    let mut records = records;
+    records.extend(moved_here.into_iter().map(record));
     let committed = state
         .store
         .write(move |tx| {

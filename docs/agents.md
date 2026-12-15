@@ -9,13 +9,17 @@ In Regards, open **Settings › Agents** and set each account:
 | Level | Agents may |
 | --- | --- |
 | Off (default) | Nothing: they do not see the account |
-| Read | List, search and read mail, your voice and notes about people. Reading never marks it read |
+| Read | List, search and read mail, your contacts, your voice and notes about people. Reading never marks it read |
 | Triage | Read, and organise (archive, move, label, flag, pin, snooze, sort senders), write drafts, keep notes about people and suggest a voice |
 | Send | Triage, and ask to send |
 
 Labels are for Gmail accounts, where a label is one of your own folders. On other accounts, agents file mail by moving it to a folder.
 
 Only you can change these, in the app. Agents cannot change them.
+
+An agent that finds no account open, or not the one it needs, can ask you (`regards request-access`). You get a notification, and the request waits at the top of Settings › Agents: which agent asks, for what level, why in its own words, and the account it named. Choose the accounts to open and the level, then **Allow**, or **Decline**. Allowing raises those accounts to that level; an account already above it keeps its own. An undecided request expires after a day. After you decline, the same request is not put to you again for a day. At most three requests wait at once.
+
+The agent is told where you open accounts, never whether you have any: its answer is the same whether or not the account it named exists. It never needs a second copy of Regards: open the account in the app you already use.
 
 To stop every agent at once, turn agents off in Settings › Agents. While they are off, agents get nothing, whatever each account allows: they are told "agents are turned off in Regards". The agents connected at that moment are disconnected. Each account keeps its level for when you turn agents on again. You can also disconnect the agents connected now without turning them off, and they may connect again.
 

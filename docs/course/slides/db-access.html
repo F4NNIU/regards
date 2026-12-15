@@ -1,0 +1,33 @@
+<section id="db-access">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 2: The daemon</p>
+<h2>One writer thread, four readers, never the runtime</h2>
+<!-- caller 0,0,300,224 ; write 380,0,420,96  read 380,128,420,96 ; writer 880,0,440,96  readers 880,128,440,96 ; db 1400,0,264,224 -->
+<div class="host" style="height:224px">
+<div class="node n-core" style="left:0px; top:0px; width:300px; height:224px"><p><b>Handlers and tasks</b></p><p class="sub">async, on tokio</p></div>
+<div class="node n-core" style="left:380px; top:0px; width:420px; height:96px"><p class="mono"><b>Store::write(f)</b></p><p class="sub">a <span class="mono">WriteJob</span> on an mpsc channel</p></div>
+<div class="node n-core" style="left:380px; top:128px; width:420px; height:96px"><p class="mono"><b>Store::read(f)</b></p><p class="sub">a permit, then <span class="mono">spawn_blocking</span></p></div>
+<div class="node n-core" style="left:880px; top:0px; width:440px; height:96px"><p class="mono"><b>regards-store-writer</b></p><p class="sub">one thread, one connection</p></div>
+<div class="node n-core" style="left:880px; top:128px; width:440px; height:96px"><p class="mono"><b>READERS = 4</b></p><p class="sub">read-only connections</p></div>
+<div class="node n-store" style="left:1400px; top:0px; width:264px; height:224px"><p class="mono"><b>mail.db</b></p><p class="sub">WAL, foreign keys on, busy timeout 5 s</p></div>
+<x-connector class="ln-g" x1="300" y1="48" x2="380" y2="48"></x-connector>
+<x-connector class="ln-g" x1="300" y1="176" x2="380" y2="176"></x-connector>
+<x-connector class="ln-g" x1="800" y1="48" x2="880" y2="48"></x-connector>
+<x-connector class="ln-g" x1="800" y1="176" x2="880" y2="176"></x-connector>
+<x-connector class="ln" x1="1320" y1="48" x2="1400" y2="48"></x-connector>
+<x-connector class="ln" x1="1320" y1="176" x2="1400" y2="176"></x-connector>
+</div>
+<div class="split" style="grid-template-columns:1120px 1fr; gap:36px; margin-top:32px">
+<pre class="code"><span class="cm">// regards-store: the writer thread, for each job</span>
+let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+let value = f(&amp;tx)?;
+tx.commit()?;
+<span class="cm">// regards-daemon, draft_sync.rs: a caller</span>
+<span class="cm">// Read first: an idle pass writes nothing, so it wakes no client.</span>
+if state.store.read(draft_sync::unsettled).await? {
+    let gone = state.store.write(draft_sync::settle).await?.value;</pre>
+<div class="note why" style="align-self:start"><p class="tag">Why one writer (ADR-0008)</p><p>Transactions run one at a time, in order, so writes never contend. Each commit adds 1 to <span class="mono">revision</span>, the change feed’s cursor (ADR-0007).</p></div>
+</div>
+<p class="files"><b>Files</b>crates/regards-store/src/lib.rs, crates/regards-daemon/src/draft_sync.rs, docs/adr/0008-storage-and-search.md</p>
+<aside>Daemon code never holds a SQLite connection itself. It passes a closure to the Store. Store::write wraps it in a WriteJob and sends it over a channel to a plain thread named regards-store-writer, which owns the only write connection and runs the jobs one at a time, each in an immediate transaction: if the closure returns an error, nothing is written; if it succeeds, the store adds one to the revision row and commits, and the caller gets Committed, the value and the new revision. That revision is what wakes the change feed. write_quiet is the same without a new revision, for the search index, which no client shows. Store::read takes one of four permits, then runs the closure on a pooled read-only connection inside spawn_blocking, so a slow query never stalls the tokio runtime. Panics in a closure are caught and become StoreError::Panicked. The database is in WAL mode, so readers and the writer do not block each other, with foreign keys on and a busy timeout of five seconds. A common pattern, shown here from draft sync, is to read first and write only when there is something to change, because every write tells every client to refetch.</aside>
+</section>

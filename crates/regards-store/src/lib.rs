@@ -13,11 +13,13 @@
 //!
 //! The daemon is the only process that opens the database (ADR-0005).
 
+pub mod access_requests;
 pub mod accounts;
 pub mod agent_sends;
 pub mod arrivals;
 pub mod audit;
 pub mod blobs;
+pub mod contacts;
 pub mod draft_sync;
 pub mod drafts;
 pub mod holds;
@@ -33,6 +35,7 @@ pub mod notices;
 pub mod operations;
 pub mod outbox;
 pub mod people;
+pub mod routes;
 pub mod saved_searches;
 pub mod search;
 pub mod settings;
@@ -260,6 +263,7 @@ impl Store {
 fn open_search(writer: &Connection, path: &Path) -> bool {
     let open = || -> Result<(), StoreError> {
         search::attach(writer, path)?;
+        search::register_functions(writer)?;
         if let Err(error) = search::prepare(writer) {
             let _ = writer.execute_batch("DETACH DATABASE search");
             return Err(error);

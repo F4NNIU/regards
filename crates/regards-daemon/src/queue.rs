@@ -170,6 +170,7 @@ async fn process_due(state: &Arc<State>, account_id: &str) -> Result<(), SyncErr
 async fn send(state: &Arc<State>, session: &mut Session, account_id: &str, due: &[Operation]) -> Result<(), SyncError> {
     let mut selected: Option<(i64, u32)> = None;
     let mut mailboxes_cache: HashMap<i64, Option<Mailbox>> = HashMap::new();
+    let mut to_sync: Vec<Mailbox> = Vec::new();
     for (index, operation) in due.iter().enumerate() {
         let mailbox = match mailboxes_cache.get(&operation.mailbox_id) {
             Some(mailbox) => mailbox.clone(),
@@ -255,7 +256,10 @@ async fn send(state: &Arc<State>, session: &mut Session, account_id: &str, due: 
             }
             Ok(Sent::Moved(moved)) => {
                 let target = target.expect("moves have a target");
-                complete_move(state, operation, &target, moved).await?;
+                if complete_move(state, operation, &target, moved).await? && !to_sync.iter().any(|m| m.id == target.id)
+                {
+                    to_sync.push(target);
+                }
             }
             Ok(Sent::Void) => {
                 tracing::warn!(account = %account_id, "dropping an action for a mailbox that was rebuilt on the server");
@@ -278,6 +282,13 @@ async fn send(state: &Arc<State>, session: &mut Session, account_id: &str, due: 
             }
         }
     }
+    // Moved without new UIDs: each target's sync finds them by Message-ID now
+    // rather than at its next turn, which on some servers never comes (#353).
+    for target in to_sync {
+        if let Err(error) = sync::sync_mailbox(state, session, &target).await {
+            tracing::warn!(account = %account_id, %error, "could not sync a folder messages were moved to");
+        }
+    }
     Ok(())
 }
 
@@ -298,17 +309,20 @@ async fn finish(state: &State, id: i64) -> Result<(), SyncError> {
 }
 
 /// The server moved the messages: put the local rows where they now are.
+/// Whether it did not say their new UIDs, so that some may wait for the
+/// target's sync.
 async fn complete_move(
     state: &State,
     operation: &Operation,
     target: &Mailbox,
     moved: Option<Moved>,
-) -> Result<(), SyncError> {
+) -> Result<bool, SyncError> {
     // New UIDs are only meaningful under the target UIDVALIDITY we know (or
     // will learn on its first sync).
     let pairs = moved
         .filter(|moved| target.uid_validity.is_none_or(|v| v == i64::from(moved.uid_validity)))
         .map(|moved| moved.uids);
+    let unknown = pairs.is_none();
     let (id, source, target, uids) = (operation.id, operation.mailbox_id, target.id, operation.uids.clone());
     state
         .store
@@ -317,7 +331,7 @@ async fn complete_move(
             operations::remove(tx, id)
         })
         .await?;
-    Ok(())
+    Ok(unknown)
 }
 
 /// Drop an operation that can never apply, and resync its mailbox so the

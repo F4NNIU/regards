@@ -26,6 +26,7 @@ Regards is a local-first, open-source email client for **Windows, macOS and Linu
 - **Regards 1.0 is fully local:** no Regards servers and no telemetry. Sending while the computer is off arrives in 1.1 ([ADR-0019](docs/adr/0019-send-while-off-in-1-1.md)).
 
 All architecture decisions are in [`docs/adr/`](docs/adr/README.md). Research is in [`docs/research/`](docs/research/README.md).
+A course in slides for contributors walks through the code itself, part by part: [`docs/course/`](docs/course/README.md).
 
 ## Build from source
 
@@ -47,6 +48,8 @@ Tests against a real IMAP server are opt-in. They run in CI against Dovecot in D
 REGARDS_TEST_IMAP=localhost:31993 REGARDS_TEST_IMAP_CA=/path/to/ca.pem \
   cargo test -p regards-imap -p regards-daemon -- --ignored live_
 ```
+
+The contacts test runs the same way against a real CardDAV server, Radicale in CI (see the `Radicale` step in [`ci.yml`](.github/workflows/ci.yml)): add `REGARDS_TEST_CARDDAV=https://localhost:35232/` and `REGARDS_TEST_CARDDAV_CA=/path/to/ca.pem`, and `REGARDS_TEST_CARDDAV_USER` and `REGARDS_TEST_CARDDAV_PASSWORD` if the user is not `ada` with the password `pass`.
 
 Desktop app (development mode with hot reload):
 
@@ -92,12 +95,14 @@ Release builds ignore `REGARDS_DEV_EXTRA_CA`.
 
 **The desktop app owns the daemon it uses.** Only a daemon the app started itself can give it desktop access ([ADR-0006](docs/adr/0006-local-ipc-and-security.md)). When the app finds a daemon started some other way, for example by `regards daemon run`, it replaces it with its own. Closing the window leaves Regards in the tray (background mode, on by default), so mail keeps arriving and scheduled mail goes out; Quit stops the app and its daemon.
 
-During development, point Regards at a throwaway data directory so it never touches real data:
+**A development build keeps its own data.** A debug build (`npm run tauri dev`, `cargo run`) uses `Regards-dev` beside the installed app's data directory: `%LOCALAPPDATA%\Regards-dev` on Windows, `~/Library/Application Support/Regards-dev` on macOS, `$XDG_DATA_HOME/Regards-dev` on Linux. So it never opens or migrates the installed app's mail. For a clean start, point it at a throwaway data directory instead:
 
 ```sh
 REGARDS_DATA_DIR=/tmp/regards-dev regards daemon run      # macOS / Linux
 $env:REGARDS_DATA_DIR="$env:TEMP\regards-dev"; regards daemon run   # Windows PowerShell
 ```
+
+**It runs beside the installed app.** A debug build of the desktop app is a second app, `app.regards.desktop.dev`, with its own WebView data, and it says "Regards (dev)" in its title and in the tray. It makes `regards://` links its own only while no other program has them, so the installed app keeps its links.
 
 Set `REGARDS_LOG=debug` for verbose daemon logs.
 

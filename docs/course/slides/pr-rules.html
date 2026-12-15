@@ -1,0 +1,20 @@
+<section id="pr-rules">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 8: Ship and contribute</p>
+<h2>Six written rules bind every pull request</h2>
+<table class="tbl gloss" style="table-layout:fixed">
+<tr><th style="width:250px">CONTRIBUTING</th><th>The rule, as written</th><th style="width:400px">What checks it</th></tr>
+<tr><td>§1 Clean room</td><td>“Never copy” code, assets, UI text or identifier names</td><td>Review (ADR-0001)</td></tr>
+<tr><td>§2 Sign-off</td><td>“Every commit needs a <span class="mono">Signed-off-by:</span> line”: <span class="mono">git commit -s</span></td><td>Review; no workflow</td></tr>
+<tr><td>§3 Code</td><td>fmt, Clippy <span class="mono">-D warnings</span>; “new behaviour comes with tests”</td><td>ci.yml, three systems</td></tr>
+<tr><td>§4 Decisions</td><td>“Significant design changes need an Architecture Decision Record”</td><td>Review</td></tr>
+<tr><td>§5 Privacy</td><td>“Never log message bodies, addresses or secrets.”</td><td>Review</td></tr>
+<tr><td>§6 Website</td><td>Changed “in the same pull request, in English and in French”</td><td>website.yml: pages match</td></tr>
+</table>
+<div class="cols2" style="gap:32px; margin-top:24px">
+<div class="note inreg"><p class="tag">Also written down</p><p>Translations: <span class="mono">ZH</span> must have exactly <span class="mono">FR</span>’s keys (i18n.test.ts). An ADR’s work goes in “Small PRs, in order” (ADR-0020, ADR-0021).</p></div>
+<div class="note why"><p class="tag">Why sign-off</p><p>ADR-0004 chose the Developer Certificate of Origin, “no CLA”: each commit certifies the author may contribute it. “Inbound = outbound licence.”</p></div>
+</div>
+<p class="files"><b>Files</b>CONTRIBUTING.md, docs/adr/0001-clean-room-policy.md, website/README.md, apps/desktop/src/i18n.test.ts</p>
+<aside>These are the rules the repository writes down for a pull request, and what checks each. CONTRIBUTING.md has six sections. First, the clean room, from ADR-0001: never copy code, decompiled logic, assets, UI text, translation files or identifier names from other products, and work from specifications, RFCs and provider documentation; a pull request that breaks this is closed. Second, every commit carries a Signed-off-by line, made with git commit -s, certifying the Developer Certificate of Origin; contributions are licensed Apache-2.0 OR MIT. No workflow checks this, so it is on the author and the reviewer. Third, the code standards: cargo fmt at 120 columns, Clippy with warnings denied, the workspace tests, new behaviour with tests, cargo deny check, unsafe denied except per module with a SAFETY comment, and CI green on Windows, macOS and Linux. Fourth, significant design changes need an ADR. Fifth, privacy: no data collected, no third-party analytics, and never log message bodies, addresses or secrets. Sixth, the website: a change to what it describes updates it in the same pull request, in English and French; its build, run by website.yml, fails when the two pages do not have the same elements in the same order. Separately, an egress test checks every web address written in the code against an allow-list, in line with the privacy statement. Beyond CONTRIBUTING, a test keeps the Chinese table's keys equal to the French one's, and ADR-0020 and ADR-0021 set out their work as small pull requests in order.</aside>
+</section>

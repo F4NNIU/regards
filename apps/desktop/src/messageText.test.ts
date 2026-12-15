@@ -28,6 +28,11 @@ describe("a message as Markdown", () => {
     expect(text).not.toContain("**Cc:**");
   });
 
+  it("escapes a backslash too, so the value reads as it was written", () => {
+    const text = asMarkdown({ ...detail, message: { ...detail.message, subject: "C:\\*.txt" } });
+    expect(text).toContain("**Subject:** C:\\\\\\*.txt");
+  });
+
   it("ends with the text as it came, quotes kept", () => {
     expect(asMarkdown(detail).endsWith("Saturdays work.\n\n> Earlier\n")).toBe(true);
   });

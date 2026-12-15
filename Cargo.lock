@@ -797,9 +797,9 @@ dependencies = [
 
 [[package]]
 name = "cookie"
-version = "0.18.2"
+version = "0.18.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1a373e3602691c3cdea496d2f0ee5935151e6168fe87739483c463db1b2f2f87"
+checksum = "d55f2d6c30eeec7d5c6f98bd4395d4abb1895629eab97ee6522d340623615f8a"
 dependencies = [
  "time",
  "version_check",
@@ -980,7 +980,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 3.0.9",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -1501,9 +1501,9 @@ checksum = "aa9a19cbb55df58761df49b23516a86d432839add4af60fc256da840f66ed35b"
 
 [[package]]
 name = "form_urlencoded"
-version = "1.2.2"
+version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb4cb245038516f5f85277875cdaa4f7d2c9a0fa0468de06ed190163b1581fcf"
+checksum = "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
 dependencies = [
  "percent-encoding",
 ]
@@ -2830,6 +2830,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "md-5"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "69b6441f590336821bb897fb28fc622898ccceb1d6cea3fde5ea86b090c4de98"
+dependencies = [
+ "cfg-if",
+ "digest 0.11.3",
+]
+
+[[package]]
 name = "memchr"
 version = "2.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3940,7 +3950,7 @@ dependencies = [
 
 [[package]]
 name = "regards-cli"
-version = "0.4.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -3959,7 +3969,7 @@ dependencies = [
 
 [[package]]
 name = "regards-core"
-version = "0.4.0"
+version = "0.6.0"
 dependencies = [
  "ammonia",
  "dirs 7.0.0",
@@ -3978,7 +3988,7 @@ dependencies = [
 
 [[package]]
 name = "regards-daemon"
-version = "0.4.0"
+version = "0.6.0"
 dependencies = [
  "bytes",
  "futures-util",
@@ -4005,7 +4015,7 @@ dependencies = [
 
 [[package]]
 name = "regards-desktop"
-version = "0.4.0"
+version = "0.6.0"
 dependencies = [
  "getrandom 0.4.3",
  "open",
@@ -4031,7 +4041,7 @@ dependencies = [
 
 [[package]]
 name = "regards-imap"
-version = "0.4.0"
+version = "0.6.0"
 dependencies = [
  "chrono",
  "imap-codec",
@@ -4050,7 +4060,7 @@ dependencies = [
 
 [[package]]
 name = "regards-ipc"
-version = "0.4.0"
+version = "0.6.0"
 dependencies = [
  "bytes",
  "futures-util",
@@ -4069,23 +4079,27 @@ dependencies = [
 
 [[package]]
 name = "regards-ispdb"
-version = "0.4.0"
+version = "0.6.0"
 
 [[package]]
 name = "regards-net"
-version = "0.4.0"
+version = "0.6.0"
 dependencies = [
  "futures-util",
+ "getrandom 0.4.3",
+ "md-5",
  "rcgen",
  "rustls-platform-verifier",
+ "sha2 0.11.1",
  "thiserror 2.0.21",
  "tokio",
  "tokio-rustls",
+ "zeroize",
 ]
 
 [[package]]
 name = "regards-smtp"
-version = "0.4.0"
+version = "0.6.0"
 dependencies = [
  "rcgen",
  "regards-core",
@@ -4097,7 +4111,7 @@ dependencies = [
 
 [[package]]
 name = "regards-store"
-version = "0.4.0"
+version = "0.6.0"
 dependencies = [
  "regards-core",
  "rusqlite",
@@ -4114,7 +4128,7 @@ dependencies = [
 
 [[package]]
 name = "regards-vault"
-version = "0.4.0"
+version = "0.6.0"
 dependencies = [
  "apple-native-keyring-store",
  "keyring-core",
@@ -4547,9 +4561,9 @@ dependencies = [
 
 [[package]]
 name = "serde"
-version = "1.0.229"
+version = "1.0.228"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
+checksum = "9a8e94ea7f378bd32cbbd37198a4a91436180c5bb472411e48b5ec2e2124ae9e"
 dependencies = [
  "serde_core",
  "serde_derive",
@@ -4569,22 +4583,22 @@ dependencies = [
 
 [[package]]
 name = "serde_core"
-version = "1.0.229"
+version = "1.0.228"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48"
+checksum = "41d385c7d4ca58e59fc732af25c3983b67ac852c1a25000afe1175de458b67ad"
 dependencies = [
  "serde_derive",
 ]
 
 [[package]]
 name = "serde_derive"
-version = "1.0.229"
+version = "1.0.228"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
+checksum = "d540f220d3187173da220f885ab66608367b6574e925011a9353e4badda91d79"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.9",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -5980,9 +5994,9 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
 name = "url"
-version = "2.5.8"
+version = "2.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ff67a8a4397373c3ef660812acab3268222035010ab8680ec4215f38ba3d0eed"
+checksum = "f00cd2407bb42c0ef17be88d4cf020f5cceffd121665bac9b8b9493a369b3b1a"
 dependencies = [
  "form_urlencoded",
  "idna",

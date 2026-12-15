@@ -152,12 +152,14 @@ pub(crate) async fn set_auto_copy(state: &State, params: AutoCopyParams) -> Resu
         ..copy
     });
     if let Some(copy) = &copy {
+        // One address: what the composer splits (`,` and `;`) may not slip
+        // in as part of one, or the copy could never be matched again.
         let valid = copy.address.contains('@')
             && copy.address.len() <= 320
             && !copy
                 .address
                 .chars()
-                .any(|c| c.is_whitespace() || matches!(c, '<' | '>' | ','));
+                .any(|c| c.is_whitespace() || matches!(c, '<' | '>' | ',' | ';'));
         if !valid {
             return Err(invalid("enter one email address to copy"));
         }
@@ -291,6 +293,9 @@ pub(crate) async fn remove(state: &State, params: AccountRemoveParams) -> Result
         Ok(vault) => {
             if let Err(error) = vault.delete(&key).await {
                 tracing::warn!(account = %id, %error, "account removed, but its password could not be deleted");
+            }
+            if let Err(error) = vault.delete(&crate::contacts::key_of_account(&id)).await {
+                tracing::warn!(account = %id, %error, "account removed, but its contacts password could not be deleted");
             }
         }
         Err(error) => tracing::warn!(account = %id, ?error, "account removed, but the credential store is unavailable"),
@@ -541,6 +546,9 @@ fn send_check_failed(error: SubmitError, tried: &[String]) -> RpcError {
 pub(crate) fn imap_failure(error: &ImapError) -> AccountCheckFailure {
     match error {
         ImapError::Connect(_) => AccountCheckFailure::Connect,
+        ImapError::Tls(message) if message.starts_with(regards_net::NO_COMMON_ENCRYPTION) => {
+            AccountCheckFailure::NoCommonEncryption
+        }
         ImapError::Tls(_) => AccountCheckFailure::Tls,
         ImapError::Timeout(_) => AccountCheckFailure::Timeout,
         ImapError::NotImap(_) => AccountCheckFailure::NotImap,
@@ -554,6 +562,7 @@ pub(crate) fn imap_failure(error: &ImapError) -> AccountCheckFailure {
 pub(crate) fn smtp_failure(error: &SubmitError) -> AccountCheckFailure {
     match error {
         SubmitError::SignIn(_) => AccountCheckFailure::AuthFailed,
+        error if error.is_no_common_encryption() => AccountCheckFailure::NoCommonEncryption,
         error if error.is_certificate() => AccountCheckFailure::Tls,
         // Offline, a timeout, or a refusal for now.
         SubmitError::NotSent { retry: true, .. } => AccountCheckFailure::Connect,

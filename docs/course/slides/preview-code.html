@@ -1,0 +1,35 @@
+<section id="preview-code">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 7: Agents and the app</p>
+<h2>The preview runs the real app on a mocked daemon</h2>
+<div class="split" style="grid-template-columns:910px 1fr; gap:40px">
+<div class="col" style="gap:22px">
+<pre class="code"><span class="ck">const</span> changed = () =&gt; <span class="ck">void</span> emit(<span class="cs">"changes"</span>, {});
+…
+<span class="ck">function</span> handle(cmd: string, args: Args): unknown {
+  <span class="ck">switch</span> (cmd) { … }
+  <span class="ck">throw new</span> Error(<span class="cs">`The preview does not know "${cmd}".`</span>);
+}
+mockIPC(
+  (cmd, args) =&gt; { … },
+  { shouldMockEvents: <span class="ck">true</span> },
+);</pre>
+<div class="note why"><p class="tag">Why a preview</p><p>UI work needs no daemon, account or mail server. ADR-0006 planned a <span class="mono">--dev-tcp</span> flag for it; the preview made the flag unnecessary, and no build opens a TCP port.</p></div>
+</div>
+<div class="col" style="gap:22px">
+<table class="tbl gloss tight" style="table-layout:fixed">
+<tr><th style="width:220px">In the URL</th><th>What it shows</th></tr>
+<tr><td class="mono">accounts=0</td><td>The first run (<span class="mono">=2</span>: two)</td></tr>
+<tr><td class="mono">theme=dark</td><td>Dark, or <span class="mono">light</span></td></tr>
+<tr><td class="mono">layout=single</td><td>No list beside the message</td></tr>
+<tr><td class="mono">gmail=1</td><td>A Gmail account, with labels</td></tr>
+<tr><td class="mono">outbox=1</td><td>A scheduled, a held message</td></tr>
+<tr><td class="mono">do=…</td><td>Clicks, keys, typing, played</td></tr>
+<tr><td class="mono">tour=…</td><td>A stop: 151, in 10 groups</td></tr>
+</table>
+<p class="small"><b class="ink">Screenshots:</b> <span class="mono">capture.mjs</span> drives headless Chrome over tour stops, one PNG each.</p>
+</div>
+</div>
+<p class="files"><b>Files</b>apps/desktop/src/preview/main.tsx, apps/desktop/src/preview/mock.ts, apps/desktop/src/preview/stops.ts</p>
+<aside>The preview is the whole app in a plain browser, on made-up mail, with no daemon. Run npm run dev in apps/desktop and open localhost:1420/preview.html. preview.html loads preview/main.tsx, which imports mock.ts first and then renders the same App, composer and thread windows as the real build, plus a Tour panel. mock.ts calls mockIPC from @tauri-apps/api/mocks, so every invoke the page makes lands in one function, handle, with a switch on the command name over sample accounts and messages from fixtures.ts. A command it does not know throws "The preview does not know …", which is how you notice that a new Tauri command needs a case here too; the Send again commit, for example, added nine lines to mock.ts. Changes emit the same changes event the shell sends, so screens refresh as they do in the app. URL options set the scene: no account or two, dark theme, a Gmail account, an outbox, and do= plays clicks, keys and typing after loading. The Tour lists 151 stops in 10 groups, from TOUR in stops.ts; each reloads the page with its options. For pictures, docs/course/tools/capture.mjs drives headless Chrome over those stops, a 1440 by 900 window, one PNG per stop. ADR-0006 once planned a development TCP flag for this; it was never built.</aside>
+</section>

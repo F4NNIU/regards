@@ -17,6 +17,14 @@ export interface BackgroundSettings {
 }
 
 export const backgroundSettings = () => invoke<BackgroundSettings>("background_settings");
+
+/**
+ * On Windows, the main window is let go once it has waited in the tray for a
+ * few minutes, to give its memory back, and made again on the inbox. Not
+ * while this says a message is being written in it: it is still open when
+ * the window comes back. Other windows are never let go, and ignored.
+ */
+export const keepWindow = (keep: boolean) => invoke<void>("window_keep", { keep }).catch(() => undefined);
 export const setStartAtLogin = (on: boolean) => invoke<void>("set_start_at_login", { on });
 export const setCloseToTray = (on: boolean) => invoke<void>("set_close_to_tray", { on });
 

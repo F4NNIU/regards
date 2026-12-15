@@ -15,8 +15,14 @@ use std::collections::BTreeMap;
 use std::future::Future;
 use std::time::Duration;
 
-/// How long one command may take before the connection is considered stuck.
+/// How long the server may stay silent before the connection is considered
+/// stuck: waiting for its greeting or a sign-in, and between two responses
+/// to a command. A long answer that keeps coming is not cut off by it, such
+/// as the headers of a large folder's first sync on a slow server (#387).
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// How long one command may take in all, however steadily its answer comes.
+const COMMAND_LIMIT: Duration = Duration::from_secs(30 * 60);
 
 /// Everything the server sent for one command.
 pub(crate) struct Reply {
@@ -41,6 +47,9 @@ pub(crate) struct Conn {
     /// other command, for example mail that came in during a sync. IDLE only
     /// reports what changes after it starts, so the next IDLE ends at once.
     changed: bool,
+    /// How long the server may stay silent within a command's answer
+    /// ([`COMMAND_TIMEOUT`]; shorter in tests).
+    quiet: Duration,
 }
 
 impl Conn {
@@ -79,6 +88,7 @@ impl Conn {
                 log,
                 exists: None,
                 changed: false,
+                quiet: COMMAND_TIMEOUT,
             },
             greeting,
         ))
@@ -164,8 +174,10 @@ impl Conn {
             self.exists = None;
             self.changed = false;
         }
-        self.client.inner_mut().enqueue_command(Command { tag: tag.clone(), body });
-        let reply = tokio::time::timeout(COMMAND_TIMEOUT, self.finish(&tag, skip_malformed, selecting))
+        self.client
+            .inner_mut()
+            .enqueue_command(Command { tag: tag.clone(), body });
+        let reply = tokio::time::timeout(COMMAND_LIMIT, self.finish(&tag, skip_malformed, selecting, name))
             .await
             .map_err(|_| ImapError::Timeout(name))
             .and_then(|done| done);
@@ -176,13 +188,25 @@ impl Conn {
     }
 
     /// `selecting`: the command is SELECT or EXAMINE, whose reply describes
-    /// the mailbox rather than changes to it.
-    async fn finish(&mut self, tag: &Tag<'static>, skip_malformed: bool, selecting: bool) -> Result<Reply, ImapError> {
+    /// the mailbox rather than changes to it. `what` names it in a timeout.
+    async fn finish(
+        &mut self,
+        tag: &Tag<'static>,
+        skip_malformed: bool,
+        selecting: bool,
+        what: &'static str,
+    ) -> Result<Reply, ImapError> {
         let (mut data, mut untagged, mut skipped) = (Vec::new(), Vec::new(), 0);
         // What came, counted by kind: never its content.
         let mut kinds: BTreeMap<&'static str, usize> = BTreeMap::new();
+        let quiet = self.quiet;
         loop {
-            let event = match self.stream.next(&mut self.client).await {
+            // Each response starts the wait again: an answer still coming is
+            // slow, not stuck. Dropping an unfinished `next()` is safe (see `idle`).
+            let next = tokio::time::timeout(quiet, self.stream.next(&mut self.client))
+                .await
+                .map_err(|_| ImapError::Timeout(what))?;
+            let event = match next {
                 Ok(event) => event,
                 Err(StreamError::State(_)) if skip_malformed => {
                     skipped += 1;
@@ -341,7 +365,7 @@ impl Conn {
         self.changed = false;
         self.log.client("DONE");
         self.client.inner_mut().set_idle_done();
-        let reply = tokio::time::timeout(COMMAND_TIMEOUT, self.finish(&tag, false, false))
+        let reply = tokio::time::timeout(COMMAND_LIMIT, self.finish(&tag, false, false, "ending IDLE"))
             .await
             .map_err(|_| ImapError::Timeout("ending IDLE"))??;
         if reply.done.kind != StatusKind::Ok {
@@ -405,5 +429,74 @@ fn stream_error(error: StreamError<imap_next::client::Error>) -> ImapError {
         StreamError::Tls(error) => ImapError::Tls(error.to_string()),
         // Never include the discarded bytes: they may contain mail.
         StreamError::State(error) => ImapError::Protocol(format!("malformed server response: {error}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    use tokio::net::{TcpListener, TcpStream};
+
+    /// A plain server that greets, then answers the first command with
+    /// `lines` untagged responses, one every `gap`, and its tagged OK.
+    async fn slow_server(lines: u32, gap: Duration) -> u16 {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.unwrap();
+            let (read, mut write) = tcp.into_split();
+            let mut read = BufReader::new(read);
+            let _ = write.write_all(b"* OK ready\r\n").await;
+            let mut command = String::new();
+            if read.read_line(&mut command).await.is_err() {
+                return;
+            }
+            let tag = command.split(' ').next().unwrap_or_default().to_owned();
+            for n in 1..=lines {
+                tokio::time::sleep(gap).await;
+                let line = format!("* {n} FETCH (UID {n} FLAGS (\\Seen))\r\n");
+                if write.write_all(line.as_bytes()).await.is_err() {
+                    return;
+                }
+            }
+            let _ = write
+                .write_all(format!("{tag} OK Fetch completed\r\n").as_bytes())
+                .await;
+            // Stay connected until the client is done.
+            let _ = read.read_line(&mut command).await;
+        });
+        port
+    }
+
+    async fn connect(port: u16, quiet: Duration) -> Conn {
+        let tcp = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let (mut conn, _) = Conn::open(Stream::insecure(tcp), "127.0.0.1").await.unwrap();
+        conn.quiet = quiet;
+        conn
+    }
+
+    #[tokio::test]
+    async fn an_answer_that_keeps_coming_is_not_cut_off() {
+        // Eight responses 200 ms apart: longer in all than the second of
+        // silence allowed, but never that long without a word (#387).
+        let port = slow_server(8, Duration::from_millis(200)).await;
+        let mut conn = connect(port, Duration::from_secs(1)).await;
+        let reply = conn.run(CommandBody::Noop).await.unwrap();
+        assert_eq!(reply.data.len(), 8);
+        assert_eq!(reply.done.kind, StatusKind::Ok);
+    }
+
+    #[tokio::test]
+    async fn a_server_that_goes_silent_is_given_up_on() {
+        let port = slow_server(1, Duration::from_secs(5)).await;
+        let mut conn = connect(port, Duration::from_millis(300)).await;
+        let started = std::time::Instant::now();
+        let error = conn.run(CommandBody::Noop).await.err().expect("no answer in time");
+        assert!(matches!(error, ImapError::Timeout("NOOP")), "{error:?}");
+        assert!(
+            started.elapsed() < Duration::from_secs(4),
+            "it did not wait for the answer"
+        );
     }
 }

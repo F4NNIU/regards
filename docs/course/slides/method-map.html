@@ -1,0 +1,24 @@
+<section id="method-map">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 3: The protocol</p>
+<h2>145 methods in one module, routed in one match</h2>
+<table class="tbl gloss tight" style="table-layout:fixed">
+<tr><th style="width:290px">Area</th><th>Namespaces</th><th style="width:140px; text-align:right">Methods</th><th style="width:220px; text-align:right">Open to agents</th></tr>
+<tr><td><b class="ink">The connection</b></td><td class="mono" style="font-size:24px">hello, daemon.*, changes.*</td><td style="text-align:right">6</td><td style="text-align:right">3</td></tr>
+<tr><td><b class="ink">Accounts, folders</b></td><td class="mono" style="font-size:24px">account.*, mailbox.*</td><td style="text-align:right">21</td><td style="text-align:right">2</td></tr>
+<tr><td><b class="ink">Messages</b></td><td class="mono" style="font-size:24px">message.*, thread.*, attachment.*, invitation.*, undo.*</td><td style="text-align:right">32</td><td style="text-align:right">22</td></tr>
+<tr><td><b class="ink">Search</b></td><td class="mono" style="font-size:24px">search.*, saved_search.*</td><td style="text-align:right">6</td><td style="text-align:right">2</td></tr>
+<tr><td><b class="ink">Smart Inbox</b></td><td class="mono" style="font-size:24px">smart.*, sender.*, people.*</td><td style="text-align:right">11</td><td style="text-align:right">4</td></tr>
+<tr><td><b class="ink">Writing, sending</b></td><td class="mono" style="font-size:24px">draft.*, outbox.*, identity.*, signature.*, template.*</td><td style="text-align:right">35</td><td style="text-align:right">11</td></tr>
+<tr><td><b class="ink">Agents, notes</b></td><td class="mono" style="font-size:24px">agents.*, agent.*, hold.*, note.*, memory.*, voice.*, server.*</td><td style="text-align:right">18</td><td style="text-align:right">7</td></tr>
+<tr><td><b class="ink">Settings, notices</b></td><td class="mono" style="font-size:24px">assistant.*, reading.*, prefetch.*, support.*, notice.*, mail.*</td><td style="text-align:right">16</td><td style="text-align:right">0</td></tr>
+<tr><td style="border-bottom:0"><b class="ink">All</b></td><td style="border-bottom:0"></td><td style="text-align:right; border-bottom:0"><b class="ink">145</b></td><td style="text-align:right; border-bottom:0"><b class="ink">51</b></td></tr>
+</table>
+<div class="cols3" style="margin-top:22px; gap:24px">
+<div class="card c-core" style="padding:18px 24px"><p class="mono ink"><b>protocol::methods</b></p><p>One documented <span class="mono">pub const</span> per name: params → result, who may call.</p></div>
+<div class="card c-core" style="padding:18px 24px"><p class="mono ink"><b>Session::dispatch</b></p><p>One arm each: 94 call <span class="mono">require_ui()</span>, 47 check agent access.</p></div>
+<div class="card c-core" style="padding:18px 24px"><p class="mono ink"><b>limits::READING</b></p><p>The 25 that change nothing; the rest use an agent’s change budget.</p></div>
+</div>
+<p class="files"><b>Files</b>crates/regards-ipc/src/protocol.rs, crates/regards-daemon/src/session.rs</p>
+<aside>Every method the daemon serves is a constant in one module, regards_ipc::protocol::methods: 145 of them, from hello to changes.subscribe. The name is namespace dot verb, and the doc comment above each constant says what goes in, what comes back and who may call it; that is the first place to read. The table groups the namespaces by area. Writing and sending is the largest, then messages. The last column counts what an agent may call at all: 51 in total, each checked against the account’s access level; the other 94 are for the app alone. Routing is one match in Session::dispatch, in the daemon’s session.rs: hello is handled before it, and each other method has exactly one arm, which decodes the params, checks the caller and calls a handler in a module named for its area, such as actions.rs or compose.rs. A name with no arm gets METHOD_NOT_FOUND. Separately, limits.rs lists the 25 read-only methods, so an agent’s reads and changes are rated apart.</aside>
+</section>

@@ -1,0 +1,28 @@
+<section id="vault-code">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 4: Storage</p>
+<h2>Passwords live in the OS credential store only</h2>
+<div class="split" style="grid-template-columns:1fr 940px; gap:32px; font-variant-ligatures:none">
+<table class="tbl gloss tight" style="table-layout:fixed; align-self:flex-start">
+<tr><th style="width:170px">System</th><th>Vault::native opens</th></tr>
+<tr><td>Windows</td><td>Credential Manager</td></tr>
+<tr><td>macOS</td><td>the login Keychain</td></tr>
+<tr><td>Linux</td><td>the Secret Service</td></tr>
+<tr><td>Tests</td><td><span class="mono" style="font-size:24px">Vault::in_memory</span>, a mock</td></tr>
+</table>
+<pre class="code" style="align-self:flex-start"><span class="cm">// accounts::add, after the servers accepted the login</span>
+<span class="ck">let</span> key = SecretKey::new(&amp;id, SecretKind::MailPassword);
+<span class="ck">let</span> vault = vault(state).await?;
+vault.set(&amp;key, &amp;new.password).await.map_err(vault_error)?;
+<span class="cm">// the accounts row keeps only key.as_str()</span></pre>
+</div>
+<table class="tbl gloss tight" style="margin-top:24px; table-layout:fixed; font-variant-ligatures:none">
+<tr><th style="width:520px">Key, under the service <span class="mono">"Regards"</span></th><th style="width:600px">Written by</th><th>Read by</th></tr>
+<tr><td class="mono" style="font-size:24px">&lt;account id&gt;/mail-password</td><td class="mono" style="font-size:24px">accounts::add, set_login</td><td class="mono" style="font-size:24px">sync::login, sender::deliver</td></tr>
+<tr><td class="mono" style="font-size:24px">&lt;account id&gt;/oauth-refresh</td><td><span class="mono" style="font-size:24px">oauth::finish</span>, and each renewal</td><td class="mono" style="font-size:24px">oauth::access_token</td></tr>
+<tr><td class="mono" style="font-size:24px">assistant/api-key</td><td class="mono" style="font-size:24px">assistant::set_settings</td><td class="mono" style="font-size:24px">assistant.rs</td></tr>
+</table>
+<div class="note why" style="margin-top:24px"><p class="tag">Why not in mail.db</p><p>Secrets never go into the database or logs, only the key that names one (ADR-0008). A store call can block on a prompt, so each one runs in <span class="mono">spawn_blocking</span>.</p></div>
+<p class="files"><b>Files</b>crates/regards-vault/src/lib.rs, crates/regards-daemon/src/accounts.rs</p>
+<aside>The regards-vault crate is small on purpose. Vault::native picks the platform’s credential store through keyring-core: Credential Manager on Windows, the login Keychain on macOS, and the Secret Service, that is GNOME Keyring or KWallet, on Linux. Every entry sits under the service name Regards, and its user name is a SecretKey: the account id and the kind, mail-password or oauth-refresh, or assistant/api-key for the assistant. The database stores only that key, in accounts.secret_key. The daemon opens the vault lazily, the first time it needs it, on a blocking thread; if the system has no credential store, the call fails with CREDENTIAL_STORE, code -32011. A password lives in a Secret, wiped from memory when dropped and printed as Secret(&lt;redacted&gt;). OAuth access tokens stay in memory only. When an account is added, the password is stored first; if the row then fails to commit, it is deleted again. Remove everything deletes every key before anything else, because nothing else goes if a password would stay behind. Tests use Vault::in_memory, so they never touch the real store.</aside>
+</section>

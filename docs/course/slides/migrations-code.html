@@ -1,0 +1,27 @@
+<section id="migrations-code">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 4: Storage</p>
+<h2>48 migrations, compiled in, only ever appended</h2>
+<pre class="code"><span class="ck">const</span> MIGRATIONS: &amp;[M&lt;'static&gt;] = &amp;[
+    M::up(include_str!(<span class="cs">"../migrations/0001_accounts.sql"</span>)),
+    <span class="cm">// …</span>
+    M::up(include_str!(<span class="cs">"../migrations/0048_awaits_target.sql"</span>)),
+];</pre>
+<div class="cols2" style="margin-top:20px; gap:28px; font-variant-ligatures:none">
+<div class="card c-store" style="padding:20px 26px; gap:8px">
+<p class="kicker"><span class="mono">Store::open</span> calls <span class="mono">migrate::to_latest</span></p>
+<p>Newer <span class="mono">user_version</span>: <span class="mono">StoreError::TooNew</span>, untouched.</p>
+<p>Data already there: <span class="mono">VACUUM INTO backups/mail-v&lt;N&gt;-&lt;ms&gt;.db</span>, newest <span class="mono">BACKUPS_KEPT</span> = 3.</p>
+<p>Then each pending file, in order, by <span class="mono">rusqlite_migration</span>.</p>
+</div>
+<div class="card c-core" style="padding:20px 26px; gap:8px">
+<p class="kicker">Adding one, as PR #377 did</p>
+<p><b class="ink">1</b> A new <span class="mono">0048_awaits_target.sql</span>; its first comment says why.</p>
+<p><b class="ink">2</b> One <span class="mono">M::up</span> line at the end of <span class="mono">MIGRATIONS</span>.</p>
+<p><b class="ink">3</b> Moves data? Test it from <span class="mono">MIGRATIONS[..47]</span> with old rows.</p>
+</div>
+</div>
+<div class="note why" style="margin-top:20px"><p class="tag">Why append only</p><p>A data folder may have met any released version, so a merged file is never edited (ADR-0008).</p></div>
+<p class="files"><b>Files</b>crates/regards-store/src/migrate.rs, crates/regards-store/migrations/</p>
+<aside>Every schema change is a numbered SQL file in crates/regards-store/migrations, 48 of them, each starting with a comment that says which migration it is and why. migrate.rs embeds them with include_str into one MIGRATIONS array, so the binary carries its whole schema history. Store::open calls migrate::to_latest on the writer connection before anything else runs. rusqlite_migration keeps the version in SQLite’s user_version: if the file is newer than this build, it is refused, untouched, with StoreError::TooNew; if it already holds data, a full copy goes to backups first with VACUUM INTO, keeping the newest three; then the missing files run in order. To add one, follow PR #377, which added migration 48 for messages.awaits_target: a new file, one line at the end of the array, and the store code that uses the column. Never edit a merged file. SQLite cannot change a CHECK constraint in place, so such a change rebuilds the table, as migrations 6, 8 and 37 do for operations. A migration that moves data deserves a test like undo_ids_are_kept_and_never_given_again: build the database at the earlier slice of MIGRATIONS, insert rows in the old shape, migrate, check. Run them with cargo test -p regards-store migrate.</aside>
+</section>
