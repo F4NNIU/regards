@@ -8,11 +8,14 @@
   --pill: #ebf5f1;
   --pill-strong: #d8ece4;
   --warm: #d7812a;
-  /* Warm as text: 4.5:1 on white and on --warm-soft. */
-  --warm-text: #9a5a12;
-  --warm-soft: #fcefe1;
-  --warm-line: rgb(215 129 42 / 0.22);
-  --warm-hover: rgb(215 129 42 / 0.08);
+  /* The warning card: a straw tint, a hairline of amber, and a darker amber
+     for its icon. Text on it stays --text; --warm-text is for the few words
+     that must be amber (6.5:1 on white and on --warm-soft). */
+  --warm-text: #7a5200;
+  --warm-icon: #9a6700;
+  --warm-soft: #fff8e1;
+  --warm-line: rgb(212 167 44 / 0.4);
+  --warm-hover: rgb(212 167 44 / 0.1);
   --blue: #3b7dd8;
   --blue-soft: #e6eefa;
   --violet: #8b5cc8;
@@ -93,10 +96,11 @@
     --pill: #1d2b26;
     --pill-strong: #24372f;
     --warm: #eb9a48;
-    --warm-text: #eb9a48;
-    --warm-soft: #3a2a1a;
-    --warm-line: rgb(235 154 72 / 0.25);
-    --warm-hover: rgb(235 154 72 / 0.1);
+    --warm-text: #d29922;
+    --warm-icon: #d29922;
+    --warm-soft: #2a2007;
+    --warm-line: rgb(187 128 9 / 0.4);
+    --warm-hover: rgb(187 128 9 / 0.12);
     --blue: #7eaaf0;
     --blue-soft: #1c2738;
     --violet: #b694e0;
@@ -144,10 +148,11 @@
   --pill: #1d2b26;
   --pill-strong: #24372f;
   --warm: #eb9a48;
-  --warm-text: #eb9a48;
-  --warm-soft: #3a2a1a;
-  --warm-line: rgb(235 154 72 / 0.25);
-  --warm-hover: rgb(235 154 72 / 0.1);
+  --warm-text: #d29922;
+  --warm-icon: #d29922;
+  --warm-soft: #2a2007;
+  --warm-line: rgb(187 128 9 / 0.4);
+  --warm-hover: rgb(187 128 9 / 0.12);
   --blue: #7eaaf0;
   --blue-soft: #1c2738;
   --violet: #b694e0;
@@ -690,7 +695,7 @@ button:disabled {
 
 .assistant-missing > .icon {
   margin-top: 1px;
-  color: var(--warm-text);
+  color: var(--warm-icon);
 }
 
 .assistant-missing > div {
@@ -5953,7 +5958,7 @@ button.sender-row:hover:not(:disabled) {
 }
 
 .agents-waiting > .icon:first-child {
-  color: var(--warm);
+  color: var(--warm-icon);
 }
 
 .agents-group {
