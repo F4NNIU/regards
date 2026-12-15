@@ -5528,11 +5528,144 @@ body.dragging-recipient .address-chip-name {
   font-size: 11.5px;
 }
 
-/* Settings › Accounts › Details › Contacts: the address books, each used or not. */
+/* Settings › Accounts › Details › Contacts: the server and each imported file as a card. */
+.account-contacts {
+  display: grid;
+  gap: 10px;
+}
+
+.account-contacts > .settings-subhead {
+  margin-bottom: 0;
+}
+
+.contacts-card {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-elev);
+}
+
+.contacts-card-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.contacts-card-icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--pill);
+  color: var(--accent);
+}
+
+.contacts-card-text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+  font-size: 13.5px;
+}
+
+.contacts-card-text > strong {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.contacts-card-text .small {
+  overflow-wrap: anywhere;
+}
+
+/* How the server is: a dot before the words. */
+.contacts-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.contacts-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+  opacity: 0.6;
+}
+
+.contacts-dot.ok {
+  background: var(--ok);
+  opacity: 1;
+}
+
+.contacts-dot.warm {
+  background: var(--warm-icon);
+  opacity: 1;
+}
+
+/* Something to do about the server: the warning card (see --warm-soft). */
+.contacts-warn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--warm-line);
+  border-radius: 8px;
+  background: var(--warm-soft);
+  font-size: 13px;
+}
+
+.contacts-warn > .icon {
+  flex: none;
+  color: var(--warm-icon);
+}
+
+.contacts-warn > div {
+  display: grid;
+  flex: 1;
+  gap: 1px;
+  min-width: 0;
+}
+
+.contacts-warn strong {
+  font-weight: 600;
+}
+
+.contacts-warn span {
+  color: var(--text-2);
+}
+
+/* The server found: a line of green before the books. */
+.contacts-found {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--pill);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.contacts-found > .icon {
+  color: var(--accent);
+}
+
+.contacts-found > span {
+  flex: 1;
+}
+
+/* The address books, each used or not. */
 .contacts-books {
   display: grid;
-  gap: 2px;
-  margin: 4px 0 8px;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
@@ -5542,12 +5675,34 @@ body.dragging-recipient .address-chip-name {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 6px 0;
-  border-bottom: 1px solid var(--border);
+  padding: 7px 0;
+  border-top: 1px solid var(--border);
 }
 
-.contacts-books li:last-child {
-  border-bottom: 0;
+.contacts-flow .contacts-books li:first-child {
+  border-top: 0;
+}
+
+.contacts-check,
+.account-form label.contacts-check {
+  display: flex;
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 400;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.contacts-check input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
 }
 
 .contacts-book {
@@ -5564,17 +5719,29 @@ body.dragging-recipient .address-chip-name {
   white-space: nowrap;
 }
 
-/* The files imported, under the server: set apart from it by a rule. */
-.contacts-files {
-  display: grid;
-  gap: 6px;
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
+.contacts-made {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
 }
 
-.contacts-files .contacts-books {
+.contacts-foot {
   margin: 0;
+}
+
+.contacts-signin {
+  justify-self: start;
+  margin: -6px 0 0 -8px;
+}
+
+.contacts-flow .contacts-warn {
+  margin-bottom: 2px;
+}
+
+/* What an import did, bottom left like the app's other notices. */
+.contacts-dock {
+  position: fixed;
 }
 
 .sender-section {

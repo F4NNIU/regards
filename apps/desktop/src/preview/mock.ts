@@ -844,7 +844,8 @@ const draftById = (id: number) => {
   return draft;
 };
 
-// Contacts (ADR-0022): one server, connected with ?contacts=on.
+// Contacts (ADR-0022): one server, connected with ?contacts=on (or "needs":
+// it refused the password; "both": a server and a file).
 const DEMO_BOOKS = [
   { url: "https://dav.example.org/ab/me/contacts/", name: "Contacts", suggested: true },
   { url: "https://dav.example.org/ab/me/z-server-generated--system/", name: "Users", suggested: false },
@@ -860,7 +861,7 @@ let contactsSource: {
   needs_password: boolean;
   syncing: boolean;
 } | null =
-  params.get("contacts") === "on" && accounts.length > 0
+  ["on", "needs", "both"].includes(params.get("contacts") ?? "") && accounts.length > 0
     ? {
         account_id: accounts[0].account.id,
         url: "https://dav.example.org/",
@@ -870,16 +871,16 @@ let contactsSource: {
           { url: DEMO_BOOKS[0].url, name: "Contacts", used: true, count: 3 },
           { url: DEMO_BOOKS[1].url, name: "Users", used: false, count: 0 },
         ],
-        last_sync_at: Date.now() - 4 * 60_000,
-        needs_password: false,
+        last_sync_at: Date.now() - (params.get("contacts") === "needs" ? 26 * 3_600_000 : 4 * 60_000),
+        needs_password: params.get("contacts") === "needs",
         syncing: false,
       }
     : null;
 
-// A .vcf file imported, with ?contacts=file; one more each time one is imported.
+// A .vcf file imported, with ?contacts=file or "both"; one more each time one is imported.
 let contactsImported: { account_id: string; url: string; name: string; count: number; imported_at: number }[] =
-  params.get("contacts") === "file" && accounts.length > 0
-    ? [{ account_id: accounts[0].account.id, url: "file:contacts.vcf", name: "contacts.vcf", count: 214, imported_at: Date.now() - 3 * 86_400_000 }]
+  ["file", "both"].includes(params.get("contacts") ?? "") && accounts.length > 0
+    ? [{ account_id: accounts[0].account.id, url: "file:Outlook.vcf", name: "Outlook.vcf", count: 38, imported_at: Date.now() - 3 * 86_400_000 }]
     : [];
 
 let detailedLogs = false;
@@ -2261,6 +2262,7 @@ function handle(cmd: string, args: Args): unknown {
     }
     case "contacts_discover":
       if (args.password === "wrong") throw new Error("the contacts server refused the user name or password");
+      if (String(args.url ?? "").includes("nowhere")) throw new Error("no contacts server was found for this account: enter its address");
       return { url: String(args.url ?? "") || "https://dav.example.org/", books: DEMO_BOOKS };
     case "contacts_connect": {
       if (args.password === "wrong") throw new Error("the contacts server refused the user name or password");
