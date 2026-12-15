@@ -509,6 +509,8 @@ export const FR: Record<string, Entry> = {
   "Snooze…": "Reporter…",
   "Snoozed": "Reportés",
   "snoozed until {when}": "reporté jusqu’à {when}",
+  "blocked sender": "expéditeur bloqué",
+  "Blocked sender": "Expéditeur bloqué",
   "Someday": "Un jour",
   "Sorted automatically": "Trié automatiquement",
   "Split view": "Vue partagée",

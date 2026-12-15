@@ -214,6 +214,7 @@ function rowState(item: ListItem, snoozedUntil: number | null): string {
     item.reminded ? t("no reply yet") : item.remind_at !== null ? t("reminder set") : null,
     item.thread_size !== undefined && item.thread_size > 1 ? tn(item.thread_size, "1 message", "{count} messages") : null,
     snoozedUntil !== null ? t("snoozed until {when}", { when: laterDate(snoozedUntil) }) : null,
+    item.blocked ? t("blocked sender") : null,
   ].filter(Boolean);
   return marks.length > 0 ? `${marks.join(", ")}: ` : "";
 }
@@ -526,6 +527,7 @@ export function MessageList({
           isPicked ? "picked" : "",
           item.done ? "done-row" : "",
           screen ? "screening" : "",
+          item.blocked ? "blocked" : "",
         ].join(" ")}
         onMouseEnter={() => {
           hovered.current = item.id;
@@ -560,7 +562,7 @@ export function MessageList({
         >
           <span className="sr-only">{rowState(item, snoozedUntil)}</span>
           <span className="dot" aria-hidden="true" />
-          <RowAvatar person={correspondent(item, own)} colour={accountColour(prefs, item.accountId)} />
+          <RowAvatar person={correspondent(item, own)} colour={accountColour(prefs, item.accountId)} blocked={item.blocked} />
           <RowFrom person={correspondent(item, own)} text={who(item, own)} />
           <span className={labels.length > 0 && labelsInSubject ? "subject with-labels" : "subject"}>
             {item.pinned && <Icon name="pinFilled" size={13} className="pinned" />}
@@ -1310,11 +1312,18 @@ function Skeleton({ mode }: { mode: "single" | "split" }) {
  * The row's picture: a contact's photo or coloured initials; a grey monogram
  * for someone not in the person's contacts, once they have some.
  */
-function RowAvatar({ person, colour }: { person: Person | null; colour: string | null }) {
+function RowAvatar({ person, colour, blocked }: { person: Person | null; colour: string | null; blocked?: boolean }) {
   const known = useKnownContact(person?.address);
   return (
     <span className="row-avatar">
-      <Avatar person={person} size="sm" colour={colour} plain={known === false} />
+      {blocked ? (
+        // A blocked sender: a struck circle in place of their face, and the row dimmed.
+        <span className="avatar sm plain avatar-blocked" title={t("Blocked sender")} aria-hidden="true">
+          <Icon name="junk" size={14} />
+        </span>
+      ) : (
+        <Avatar person={person} size="sm" colour={colour} plain={known === false} />
+      )}
     </span>
   );
 }

@@ -18,7 +18,7 @@ use regards_ipc::protocol::{
 use regards_store::mailboxes::Mailbox;
 use regards_store::marks::{self, Mark, Marks};
 use regards_store::messages::{self, Cursor, Message};
-use regards_store::{StoreError, mailboxes};
+use regards_store::{StoreError, mailboxes, smart};
 use serde_json::{Value, json};
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
@@ -58,7 +58,7 @@ pub(crate) async fn list(state: &State, params: MessageListParams) -> Result<Val
             // One extra row tells whether another page exists.
             let rows = match parked {
                 Some((account, now)) => {
-                    let screening = regards_store::smart::screening(conn)?;
+                    let screening = smart::screening(conn)?;
                     let (only, except) = shown_sections(section, screening);
                     let sections = messages::Sections {
                         only: &only,
@@ -128,6 +128,8 @@ struct PageInfo {
     /// In a folder's list, where a conversation is one row: how each looks
     /// from all its messages there, by (folder, thread).
     conversations: HashMap<(i64, i64), messages::ConversationState>,
+    /// The rows whose sender the account blocked.
+    blocked: HashSet<i64>,
 }
 
 fn page_info(conn: &rusqlite::Connection, account_id: &str, rows: &[Message]) -> Result<PageInfo, StoreError> {
@@ -141,7 +143,25 @@ fn page_info(conn: &rusqlite::Connection, account_id: &str, rows: &[Message]) ->
         muted: marks::muted_threads(conn, account_id, &threads)?,
         prioritized: marks::priority_threads(conn, account_id, &threads)?,
         conversations: HashMap::new(),
+        blocked: blocked_rows(conn, account_id, rows)?,
     })
+}
+
+/// Of an account's rows, those from a sender it blocked (by address or domain).
+fn blocked_rows(conn: &rusqlite::Connection, account_id: &str, rows: &[Message]) -> Result<HashSet<i64>, StoreError> {
+    let sender = |m: &Message| {
+        m.from
+            .as_ref()
+            .and_then(|person| person.address.as_deref())
+            .map(|a| a.trim().to_lowercase())
+    };
+    let senders: Vec<String> = rows.iter().filter_map(sender).collect();
+    let blocked = smart::blocked_among(conn, account_id, &senders)?;
+    Ok(rows
+        .iter()
+        .filter(|m| sender(m).is_some_and(|address| blocked.contains(&address)))
+        .map(|m| m.id)
+        .collect())
 }
 
 /// How the conversation of each row of a folder's page looks there, for
@@ -269,6 +289,7 @@ fn page_info_any(conn: &rusqlite::Connection, rows: &[Message]) -> Result<PageIn
         info.marks.extend(more.marks);
         info.threads.extend(more.threads);
         info.muted.extend(more.muted);
+        info.blocked.extend(more.blocked);
     }
     Ok(info)
 }
@@ -698,7 +719,7 @@ pub(crate) async fn blocked_senders(state: &State, params: AccountRef) -> Result
     let account_id = params.account_id;
     let senders = state
         .store
-        .read(move |conn| regards_store::smart::blocked(conn, &account_id))
+        .read(move |conn| smart::blocked(conn, &account_id))
         .await
         .map_err(store_error)?;
     Ok(json!(SenderBlockedResult { senders }))
@@ -959,6 +980,7 @@ fn summary(m: Message, info: &PageInfo) -> MessageSummary {
         flagged: m.flags.flagged,
         answered: m.flags.answered,
         size: m.size,
+        blocked: info.blocked.contains(&m.id),
     }
 }
 

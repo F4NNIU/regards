@@ -2698,6 +2698,15 @@ button.list-title:hover {
   opacity: 0.55;
 }
 
+/* A blocked sender's row (their mail goes to Junk): dimmed, a struck circle for a face. */
+.row.blocked .row-main {
+  opacity: 0.6;
+}
+
+.avatar.avatar-blocked {
+  color: var(--danger);
+}
+
 .rows.tall .row:not(.open):not(.picked):hover,
 .rows.tall .row.cursor:not(.open):not(.picked),
 .rows.tall .row:not(.open):not(.picked):has(> .row-main:focus-visible) {

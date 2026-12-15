@@ -1464,6 +1464,10 @@ pub struct MessageSummary {
     /// back to it (a snooze that ended, a reminder), listed by when it did.
     #[serde(default)]
     pub listed_at: i64,
+    /// Its sender is blocked, by address or domain, in its account: the
+    /// list dims it (its mail goes to Junk).
+    #[serde(default)]
+    pub blocked: bool,
 }
 
 fn one() -> u32 {

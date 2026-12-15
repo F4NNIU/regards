@@ -3148,7 +3148,19 @@ async fn live_new_senders_can_be_held_accepted_or_blocked() {
         .unwrap();
     sync(&mut desktop, &account.id).await;
     assert!(!subjects(messages(&mut desktop, inbox).await).contains(&"You won again".to_owned()));
-    assert!(subjects(messages(&mut desktop, junk).await).contains(&"You won again".to_owned()));
+    let in_junk = messages(&mut desktop, junk).await.messages;
+    assert!(in_junk.iter().any(|m| m.subject == "You won again"));
+    assert!(
+        in_junk
+            .iter()
+            .filter(|m| m.subject.starts_with("You won"))
+            .all(|m| m.blocked),
+        "the list dims a blocked sender's rows"
+    );
+    assert!(
+        messages(&mut desktop, inbox).await.messages.iter().all(|m| !m.blocked),
+        "the others are not dimmed"
+    );
 
     // Undo: the first comes back, and the domain is no longer blocked.
     let _: UndoResult = desktop
@@ -3160,14 +3172,17 @@ async fn live_new_senders_can_be_held_accepted_or_blocked() {
         )
         .await
         .unwrap();
-    let id = messages(&mut desktop, junk)
+    let again = messages(&mut desktop, junk)
         .await
         .messages
         .into_iter()
         .find(|m| m.subject == "You won again")
-        .unwrap()
-        .id;
-    let why: ExplainResult = desktop.call(methods::MESSAGE_EXPLAIN, MessageRef { id }).await.unwrap();
+        .unwrap();
+    assert!(!again.blocked, "no longer dimmed once unblocked");
+    let why: ExplainResult = desktop
+        .call(methods::MESSAGE_EXPLAIN, MessageRef { id: again.id })
+        .await
+        .unwrap();
     assert!(!why.sender.unwrap().blocked);
 
     seed.logout().await;
