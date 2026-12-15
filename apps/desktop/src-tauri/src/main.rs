@@ -17,6 +17,7 @@ mod background;
 mod badge;
 mod command_line;
 mod compose_window;
+mod dev;
 mod drops;
 mod lang;
 mod links;
@@ -2305,6 +2306,9 @@ fn notifications_set(background: State<'_, background::Background>, on: bool) ->
 
 fn main() {
     applog::start(DataDirs::resolve().ok().as_ref());
+    // A development build is its own app, beside the installed one.
+    let mut context = tauri::generate_context!();
+    dev::separate(&mut context);
     let app = tauri::Builder::default()
         // Must come first: a second app instance would replace this one's daemon.
         .plugin(tauri_plugin_dialog::init())
@@ -2349,9 +2353,11 @@ fn main() {
             tauri::async_runtime::spawn(updates::run(app.handle().clone()));
             tauri::async_runtime::spawn(badge::run(app.handle().clone()));
             background::setup(app)?;
-            // Installers register the scheme; a development build does it itself.
-            #[cfg(all(debug_assertions, any(windows, target_os = "linux")))]
-            let _ = app.deep_link().register_all();
+            // Installers register the scheme; a development build does it
+            // itself, unless another program has it, such as the installed app.
+            if cfg!(debug_assertions) && dev::may_take_links("regards") {
+                let _ = app.deep_link().register_all();
+            }
             let handle = app.handle().clone();
             app.deep_link().on_open_url(move |event| {
                 links::open(&handle, event.urls().iter().map(ToString::to_string), false);
@@ -2572,7 +2578,7 @@ fn main() {
             outbox_send_again,
             outbox_dismiss
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("failed to start the Regards desktop app");
 
     app.run(|app, event| match event {
