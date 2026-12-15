@@ -2828,7 +2828,25 @@ pub struct PeopleForgetResult {
 /// lately; no-reply and blocked addresses left out).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PeopleSuggestResult {
-    pub people: Vec<Person>,
+    pub people: Vec<SuggestedPerson>,
+}
+
+/// Someone suggested: a name and an address, like a [`Person`], and where
+/// they come from. From the person's contacts (ADR-0022): `contact` is
+/// true, with the book's name and their organization when the card has
+/// them. Else from the mail the account had with them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct SuggestedPerson {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    #[serde(default)]
+    pub contact: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub book: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub organization: Option<String>,
 }
 
 /// Parameters of [`methods::CONTACTS_DISCOVER`]: an account, and the login
@@ -3066,6 +3084,10 @@ pub struct ContactPhoto {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContactsPhotosResult {
     pub photos: Vec<ContactPhoto>,
+    /// Those of the addresses asked that are a contact's, lower case, with
+    /// or without a photo: the app tells someone known from someone not.
+    #[serde(default)]
+    pub known: Vec<String>,
 }
 
 /// Why a contacts server could not be used: `data.reason` of

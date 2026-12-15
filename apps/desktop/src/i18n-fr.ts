@@ -1802,6 +1802,11 @@ export const FR: Record<string, Entry> = {
   "the message is larger than the server accepts ({size} KB, at most {limit} KB)": "le message est plus gros que ce que le serveur accepte ({size} Ko, au plus {limit} Ko)",
   "the connection was lost while the server was accepting the message ({problem}); it may or may not have been sent": "la connexion a été perdue pendant que le serveur recevait le message ({problem}) ; il a pu être envoyé ou non",
   "the connection was lost: {problem}": "la connexion a été perdue : {problem}",
+  // Photos from the contacts (Appearance), and strangers in the list.
+  "Photos from your contacts": "Photos de vos contacts",
+  "On the people in your address books, instead of their initials.": "Sur les personnes de vos carnets d’adresses, à la place de leurs initiales.",
+  "In the list and on cards": "Dans la liste et sur les fiches",
+  "On cards only": "Sur les fiches seulement",
   // Contacts (ADR-0022).
   // The sender's card.
   "In your contacts · {book}": "Dans vos contacts · {book}",

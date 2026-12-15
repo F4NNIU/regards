@@ -12,6 +12,7 @@ import {
 import type { Person } from "./accounts";
 import { type Action, actionTitle, choose } from "./actions";
 import { Avatar } from "./Avatar";
+import { useKnownContact } from "./contacts";
 import { dateSection, laterDate, listDate, peopleShort, personName } from "./format";
 import { Icon, type IconName } from "./icons";
 import type { ListItem, MessageFeed } from "./mail";
@@ -559,10 +560,8 @@ export function MessageList({
         >
           <span className="sr-only">{rowState(item, snoozedUntil)}</span>
           <span className="dot" aria-hidden="true" />
-          <span className="row-avatar">
-            <Avatar person={correspondent(item, own)} size="sm" colour={accountColour(prefs, item.accountId)} />
-          </span>
-          <span className="from">{who(item, own)}</span>
+          <RowAvatar person={correspondent(item, own)} colour={accountColour(prefs, item.accountId)} />
+          <RowFrom person={correspondent(item, own)} text={who(item, own)} />
           <span className={labels.length > 0 && labelsInSubject ? "subject with-labels" : "subject"}>
             {item.pinned && <Icon name="pinFilled" size={13} className="pinned" />}
             {item.muted && (
@@ -1304,6 +1303,32 @@ function Skeleton({ mode }: { mode: "single" | "split" }) {
         ))}
       </ul>
     </div>
+  );
+}
+
+/**
+ * The row's picture: a contact's photo or coloured initials; a grey monogram
+ * for someone not in the person's contacts, once they have some.
+ */
+function RowAvatar({ person, colour }: { person: Person | null; colour: string | null }) {
+  const known = useKnownContact(person?.address);
+  return (
+    <span className="row-avatar">
+      <Avatar person={person} size="sm" colour={colour} plain={known === false} />
+    </span>
+  );
+}
+
+/** The row's name; for someone not in the contacts, their address after it, so a stranger reads as one. */
+function RowFrom({ person, text }: { person: Person | null; text: string }) {
+  const known = useKnownContact(person?.address);
+  const address = person?.address ?? "";
+  const stranger = known === false && Boolean(person?.name) && text !== address;
+  return (
+    <span className="from">
+      {text}
+      {stranger && <span className="from-address">{address}</span>}
+    </span>
   );
 }
 

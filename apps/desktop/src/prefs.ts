@@ -23,6 +23,8 @@ export interface Prefs {
   density: "comfortable" | "compact";
   /** Where people's pictures show. */
   avatars: "everywhere" | "reader" | "list" | "nowhere";
+  /** Where the photos from the person's contacts replace the initials (ADR-0022). */
+  photos: "everywhere" | "cards" | "nowhere";
   /** Lines of the message's start under each row, beside the reader. */
   previewLines: 0 | 1 | 2;
   /** Each account in its own colour, around pictures and in the sidebar. */
@@ -112,6 +114,7 @@ export const DEFAULT_PREFS: Prefs = {
   remoteImages: false,
   density: "comfortable",
   avatars: "everywhere",
+  photos: "everywhere",
   previewLines: 1,
   colourCoding: false,
   accountColours: {},

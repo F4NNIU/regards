@@ -1,4 +1,5 @@
 import {
+  Fragment,
   type ClipboardEvent,
   type KeyboardEvent,
   type MutableRefObject,
@@ -11,7 +12,7 @@ import {
 } from "react";
 import type { Person } from "./accounts";
 import { Avatar } from "./Avatar";
-import { forgetPerson, formatRecipients, invalidAddresses, parseRecipients, suggestPeople } from "./compose";
+import { type Suggested, forgetPerson, formatRecipients, invalidAddresses, parseRecipients, suggestPeople } from "./compose";
 import { Icon } from "./icons";
 import { usePrefs } from "./prefs";
 import { fieldText, isAddress, marked, pastedList, splitTyped, typingStart, withAdded } from "./recipients";
@@ -79,7 +80,7 @@ export function AddressInput({
 }) {
   const [typed, setTyped] = useState("");
   const [open, setOpen] = useState(false);
-  const [suggestions, setSuggestions] = useState<Person[]>([]);
+  const [suggestions, setSuggestions] = useState<Suggested[]>([]);
   const [active, setActive] = useState(0);
   const listId = useId();
   const entry = useRef<HTMLInputElement | null>(null);
@@ -102,9 +103,11 @@ export function AddressInput({
   const query = suggesting ? draft.trim() : "";
   const taken = [...people, ...parseRecipients(besides)].map((person) => person.address?.toLowerCase() ?? "");
   const takenKey = taken.join(",");
-  const fresh = (found: Person[]) => {
+  // Those from the contacts first, then the rest, each in the daemon's order.
+  const fresh = (found: Suggested[]) => {
     const seen = new Set(takenKey.split(","));
-    return found.filter((person) => !seen.has(person.address?.toLowerCase() ?? ""));
+    const kept = found.filter((person) => !seen.has(person.address?.toLowerCase() ?? ""));
+    return [...kept.filter((person) => person.contact), ...kept.filter((person) => !person.contact)];
   };
 
   useEffect(() => {
@@ -355,6 +358,7 @@ export function AddressInput({
               onKeyDown={chipKeys(at)}
               onDoubleClick={() => edit(at)}
             >
+              <Avatar person={person} size="xs" />
               {named}
             </button>
             <button
@@ -398,36 +402,55 @@ export function AddressInput({
       {shown && (
         <ul className="address-suggestions" id={listId} role="listbox" aria-label={t("People for {field}", { field: label })}>
           {suggestions.map((person, at) => (
-            <li
-              key={person.address}
-              id={`${listId}-${at}`}
-              role="option"
-              aria-selected={at === chosen}
-              className={at === chosen ? "active" : undefined}
-              // Keep the field focused: a click picks without a blur closing the list first.
-              onMouseDown={(event) => event.preventDefault()}
-              onMouseEnter={() => setActive(at)}
-              onClick={() => pick(person)}
-            >
-              <Avatar person={person} size="xs" />
-              <span className="address-suggestion-text">
-                {person.name && <strong>{highlight(person.name)}</strong>}
-                <span>{highlight(person.address ?? "")}</span>
-              </span>
-              <button
-                type="button"
-                tabIndex={-1}
-                className="address-suggestion-forget"
-                title={t("Don't suggest (Shift+Delete)")}
-                aria-label={`Don't suggest ${person.name || person.address}`}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  forget(person);
-                }}
+            <Fragment key={person.address}>
+              {/* A heading before the first of each group, when both are there. */}
+              {at === 0 && person.contact && (
+                <li className="address-suggestion-group" role="presentation">
+                  {t("From your contacts")}
+                </li>
+              )}
+              {!person.contact && (at === 0 ? suggestions.some((one) => one.contact) : suggestions[at - 1].contact) && (
+                <li className="address-suggestion-group" role="presentation">
+                  {t("Recent")}
+                </li>
+              )}
+              <li
+                id={`${listId}-${at}`}
+                role="option"
+                aria-selected={at === chosen}
+                className={at === chosen ? "active" : undefined}
+                // Keep the field focused: a click picks without a blur closing the list first.
+                onMouseDown={(event) => event.preventDefault()}
+                onMouseEnter={() => setActive(at)}
+                onClick={() => pick(person)}
               >
-                <Icon name="close" size={12} />
-              </button>
-            </li>
+                <Avatar person={person} size="xs" />
+                <span className="address-suggestion-text">
+                  {person.name && <strong>{highlight(person.name)}</strong>}
+                  <span>
+                    {highlight(person.address ?? "")}
+                    {person.organization && ` · ${person.organization}`}
+                  </span>
+                </span>
+                {person.contact ? (
+                  person.book && <span className="address-suggestion-book">{person.book}</span>
+                ) : (
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    className="address-suggestion-forget"
+                    title={t("Don't suggest (Shift+Delete)")}
+                    aria-label={`Don't suggest ${person.name || person.address}`}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      forget(person);
+                    }}
+                  >
+                    <Icon name="close" size={12} />
+                  </button>
+                )}
+              </li>
+            </Fragment>
           ))}
         </ul>
       )}
