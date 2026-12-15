@@ -24,12 +24,13 @@
   --bg: #ffffff;
   --bg-elev: #ffffff;
   --hover: #f3f5f4;
-  --chip: #eff1f0;
+  --chip: #eceeed;
   /* Buttons have no border: a light tint of the surface, so they show on white and on grey alike. */
   --button: rgb(16 26 21 / 0.065);
   --button-hover: rgb(16 26 21 / 0.1);
   --button-active: rgb(16 26 21 / 0.14);
-  --notice: #f4f6f5;
+  /* A notice's ground, the reader's and a row under the pointer are the one light grey. */
+  --notice: var(--hover);
   --text: #1a1d1c;
   --text-2: #4a514e;
   --muted: #5f6763;
@@ -53,10 +54,10 @@
   --rail-accent: #5fd0aa;
 
   /* The reader's very light grey, a row under the pointer. */
-  --reader-bg: #f4f6f5;
+  --reader-bg: var(--hover);
   /* Unread mail's row: the palest green, under hover and the open row's blue. */
-  --row-unread: #eef6f2;
-  --row-hover: #f3f4f4;
+  --row-unread: var(--pill);
+  --row-hover: var(--hover);
   /* The open message's row, blue; deeper under the pointer, and when picked. */
   --row-open: #e0ecfb;
   --row-open-hover: #c6dcf7;
@@ -114,7 +115,6 @@
     --button: rgb(255 255 255 / 0.08);
     --button-hover: rgb(255 255 255 / 0.12);
     --button-active: rgb(255 255 255 / 0.16);
-    --notice: #232726;
     --text: #e8ebe9;
     --text-2: #bcc3bf;
     --muted: #8a928e;
@@ -125,8 +125,6 @@
     --rail-2: #1b1e20;
     --rail-3: #24282b;
     --reader-bg: #141615;
-    --row-unread: #1b2520;
-    --row-hover: #212423;
     --row-open: #1c2a3b;
     --row-open-hover: #26405f;
     --flag: #f2a73a;
@@ -167,7 +165,6 @@
   --button: rgb(255 255 255 / 0.08);
   --button-hover: rgb(255 255 255 / 0.12);
   --button-active: rgb(255 255 255 / 0.16);
-  --notice: #232726;
   --text: #e8ebe9;
   --text-2: #bcc3bf;
   --muted: #8a928e;
@@ -178,8 +175,6 @@
   --rail-2: #1b1e20;
   --rail-3: #24282b;
   --reader-bg: #141615;
-  --row-unread: #1b2520;
-  --row-hover: #212423;
   --row-open: #1c2a3b;
   --row-open-hover: #26405f;
   --flag: #f2a73a;
@@ -10074,7 +10069,7 @@ button.sender-row:hover:not(:disabled) {
 
 /* A lighter green than the active row's: 3:1 against the sidebar. */
 .side-switch-item.on {
-  box-shadow: inset 0 0 0 2px #40b891;
+  box-shadow: inset 0 0 0 2px var(--rail-accent);
   color: #fff;
 }
 
@@ -10085,7 +10080,7 @@ button.sender-row:hover:not(:disabled) {
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  background: #40b891;
+  background: var(--rail-accent);
   box-shadow: 0 0 0 2px var(--rail-2);
 }
 
