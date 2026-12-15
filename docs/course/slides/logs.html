@@ -1,0 +1,22 @@
+<section id="logs">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 1: Find your way</p>
+<h2>Three logs, and none may hold a password</h2>
+<table class="tbl gloss tight" style="table-layout:fixed">
+<tr><th style="width:400px">File</th><th style="width:760px">Written by</th><th>Kept</th></tr>
+<tr><td class="mono ink">logs/daemon.log</td><td>The daemon’s stderr, when a client started it</td><td>Past 10 MiB at start: <span class="mono">.log.1</span></td></tr>
+<tr><td class="mono ink">logs/app.log</td><td>The desktop shell: what failed, and panics</td><td>Past 1 MiB: <span class="mono">.log.1</span></td></tr>
+<tr><td class="mono ink">logs/connections.log</td><td><span class="mono">regards_net::connlog</span>, only when turned on</td><td>Past 2 MiB: <span class="mono">.log.1</span></td></tr>
+</table>
+<pre class="code" style="margin-top:26px"><span class="cm">/// Targets that log protocol data, and the most they may log.</span>
+const CAPPED: &amp;[(&amp;str, LevelFilter)] = &amp;[(<span class="cs">"imap_next"</span>, LevelFilter::INFO)];
+<span class="cm">…</span>
+    <span class="cm">// Both filters must pass, so REGARDS_LOG cannot lift the cap.</span>
+        .with_filter(requested.and(privacy))</pre>
+<div class="cols2" style="gap:40px; margin-top:26px">
+<div class="card" style="padding:22px 28px; gap:4px"><p class="kicker">Levels</p><p><span class="mono">tracing</span> to stderr, filtered by <span class="mono">REGARDS_LOG</span>, <span class="mono">info</span> by default. Settings › Support › detailed logging gives the next daemon <span class="mono">DETAILED</span>: our crates at debug.</p></div>
+<div class="card" style="padding:22px 28px; gap:4px"><p class="kicker">The connection log</p><p>Commands by name only, so <span class="mono">LOGIN [redacted]</span>. Replies pass through <span class="mono">redact()</span>: addresses become <span class="mono">&lt;address&gt;</span>, IPs <span class="mono">&lt;ip&gt;</span>, cut at 200 characters.</p></div>
+</div>
+<p class="files"><b>Files</b>crates/regards-cli/src/logging.rs, crates/regards-ipc/src/launcher.rs, crates/regards-net/src/connlog.rs</p>
+<aside>Regards logs with tracing and tracing-subscriber. logging::init, in the CLI crate, installs one formatter that writes to stderr, filtered by REGARDS_LOG, info by default; set it to debug, or to a target such as regards_daemon=trace. When you run regards daemon run in a terminal, that is where the log goes. When a client starts the daemon in the background, the launcher points its stderr at logs/daemon.log and starts a new file, keeping one old one, once it passes 10 MiB, the constant MAX_LOG_BYTES. The desktop shell keeps its own small log, app.log, for what it could not do and for panics. The third log is the connection log, off by default and turned on in Settings, Support: one line per command and reply with the mail servers, numbered per connection. Privacy is enforced in code, not by care. imap-next logs every raw command at trace level, passwords included, so its target is capped at info and the filter cannot lift the cap; a unit test sends a password through and checks it never reaches the output. The connection log records command names only, LOGIN as redacted, and masks addresses and IP addresses in what servers say.</aside>
+</section>

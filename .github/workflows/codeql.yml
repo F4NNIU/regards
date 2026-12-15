@@ -1,0 +1,56 @@
+name: CodeQL
+
+# Code scanning: CodeQL reads the Rust, the TypeScript and the workflows and
+# looks for known kinds of security holes (unchecked input reaching a file
+# path or a command, a workflow that runs code from a pull request with
+# write access, …). What it finds goes to the Security tab, and on a pull
+# request shows as a check. Nothing is built: CodeQL reads the source
+# ("build-mode: none"). Actions are pinned as in ci.yml.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # New CodeQL versions bring new queries: once a week on main as well.
+    - cron: "41 4 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      # To send what it found to the Security tab.
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [rust, javascript-typescript, actions]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Nothing here pushes with git: do not leave the token in its config.
+          persist-credentials: false
+      # The Rust extractor reads the code as rust-analyzer does, build scripts
+      # included, and the Tauri crates' build scripts look for these libraries.
+      - name: Linux system libraries for Tauri (WebKitGTK)
+        if: matrix.language == 'rust'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:${{ matrix.language }}

@@ -35,6 +35,9 @@ pub enum SecretKind {
     MailPassword,
     /// The OAuth refresh token that gets access tokens for IMAP and SMTP.
     OauthRefresh,
+    /// The password of the account's contacts server, when it is not the
+    /// mail password (ADR-0022).
+    ContactsPassword,
 }
 
 impl SecretKind {
@@ -42,6 +45,7 @@ impl SecretKind {
         match self {
             Self::MailPassword => "mail-password",
             Self::OauthRefresh => "oauth-refresh",
+            Self::ContactsPassword => "contacts-password",
         }
     }
 }

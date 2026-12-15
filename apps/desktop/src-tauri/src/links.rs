@@ -184,14 +184,15 @@ pub(crate) fn mailto_args(args: &[String]) -> Vec<String> {
 }
 
 /// Show the window and open what the links name. Those Regards was started
-/// with are kept too, for the UI to take once it is there.
+/// with, or that came while its window was not there, are kept too, for the
+/// UI to take once it is there.
 pub(crate) fn open(app: &AppHandle, urls: impl IntoIterator<Item = String>, at_start: bool) {
     for url in urls {
         let Some(open) = parse(&url) else {
             continue;
         };
-        crate::background::show(app);
-        if at_start {
+        let made = crate::background::show(app);
+        if at_start || made {
             *app.state::<Pending>()
                 .0
                 .lock()

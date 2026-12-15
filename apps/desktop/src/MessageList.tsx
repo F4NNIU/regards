@@ -12,6 +12,7 @@ import {
 import type { Person } from "./accounts";
 import { type Action, actionTitle, choose } from "./actions";
 import { Avatar } from "./Avatar";
+import { useKnownContact } from "./contacts";
 import { dateSection, laterDate, listDate, peopleShort, personName } from "./format";
 import { Icon, type IconName } from "./icons";
 import type { ListItem, MessageFeed } from "./mail";
@@ -22,6 +23,7 @@ import { SEARCH_CHIPS, hasTerm, toggleTerm } from "./search";
 import { useShortcuts, withKey } from "./shortcuts";
 import { DRAG_TYPE, type DragPayload } from "./Sidebar";
 import { t, tn } from "./i18n";
+import { composing } from "./ime";
 import { Select } from "./SettingsControls";
 
 /** "Someday" in the daemon: no time to come back (regards_store::marks::SOMEDAY). */
@@ -29,6 +31,8 @@ const SOMEDAY = 32_503_680_000_000;
 
 /** When the list is this close to its end, the next page is fetched. */
 const PREFETCH_PX = 800;
+/** Gmail labels a row trails its text with; more are counted ("+2"), named on hover. */
+const ROW_LABELS = 2;
 
 /** The top of a list: its name on two lines (with a menu when it has one), and buttons on the right. */
 export function ListHeader({
@@ -474,6 +478,31 @@ export function MessageList({
     const isPicked = picked.has(item.id);
     const actions = actionsFor([item]);
     const snoozedUntil = item.snoozed_until !== null && item.snoozed_until < SOMEDAY ? item.snoozed_until : null;
+    const labels = labelsOf?.(item) ?? [];
+    // The labels trail the text they belong to: the preview beside the
+    // reader, else the subject. They never stand before it.
+    const labelsInSubject = mode !== "split" || prefs.previewLines === 0;
+    const chips =
+      labels.length > 0 ? (
+        <span className="label-chips">
+          {labels.slice(0, ROW_LABELS).map((label) => (
+            <span key={label.id} className="label-chip" title={label.name}>
+              {label.name}
+            </span>
+          ))}
+          {labels.length > ROW_LABELS && (
+            <span
+              className="label-chip more"
+              title={labels
+                .slice(ROW_LABELS)
+                .map((label) => label.name)
+                .join(", ")}
+            >
+              +{labels.length - ROW_LABELS}
+            </span>
+          )}
+        </span>
+      ) : null;
     const button = (action: Action, size: number, className: string) => (
       <button
         key={action.id}
@@ -531,23 +560,24 @@ export function MessageList({
         >
           <span className="sr-only">{rowState(item, snoozedUntil)}</span>
           <span className="dot" aria-hidden="true" />
-          <span className="row-avatar">
-            <Avatar person={correspondent(item, own)} size="sm" colour={accountColour(prefs, item.accountId)} />
-          </span>
-          <span className="from">{who(item, own)}</span>
-          <span className="subject">
+          <RowAvatar person={correspondent(item, own)} colour={accountColour(prefs, item.accountId)} />
+          <RowFrom person={correspondent(item, own)} text={who(item, own)} />
+          <span className={labels.length > 0 && labelsInSubject ? "subject with-labels" : "subject"}>
             {item.pinned && <Icon name="pinFilled" size={13} className="pinned" />}
             {item.muted && (
               <span className="muted-mark" title={t("Muted: new mail here tells of nothing")}>
                 <Icon name="bellOff" size={13} />
               </span>
             )}
-            {labelsOf?.(item).map((label) => (
-              <span key={label.id} className="label-chip">
-                {label.name}
-              </span>
-            ))}
-            {item.subject || t("(no subject)")}
+            {labels.length > 0 && labelsInSubject ? (
+              <>
+                {/* The subject stands first, and the labels give way to it. */}
+                <span className="subject-text">{item.subject || t("(no subject)")}</span>
+                {chips}
+              </>
+            ) : (
+              item.subject || t("(no subject)")
+            )}
           </span>
           <span className="marks">
             {item.thread_size !== undefined && item.thread_size > 1 && (
@@ -575,7 +605,13 @@ export function MessageList({
           ) : (
             <span className="date">{listDate(item.received_at)}</span>
           )}
-          {mode === "split" && item.preview && !screen && <span className="preview">{item.preview}</span>}
+          {mode === "split" && !screen && (item.preview || labels.length > 0) && (
+            // The labels trail the preview: its text yields first, they stay.
+            <span className="preview">
+              {item.preview && <span className="preview-text">{item.preview}</span>}
+              {chips}
+            </span>
+          )}
         </button>
         {screen && screener && (
           // A new sender: let them in (People), or block them (their mail goes to Junk).
@@ -1044,6 +1080,7 @@ function SearchBar({
           spellCheck={false}
           onChange={(event) => onQuery(event.target.value)}
           onKeyDown={(event) => {
+            if (composing(event)) return;
             if (event.key === "Escape") {
               event.preventDefault();
               event.stopPropagation();
@@ -1269,6 +1306,32 @@ function Skeleton({ mode }: { mode: "single" | "split" }) {
   );
 }
 
+/**
+ * The row's picture: a contact's photo or coloured initials; a grey monogram
+ * for someone not in the person's contacts, once they have some.
+ */
+function RowAvatar({ person, colour }: { person: Person | null; colour: string | null }) {
+  const known = useKnownContact(person?.address);
+  return (
+    <span className="row-avatar">
+      <Avatar person={person} size="sm" colour={colour} plain={known === false} />
+    </span>
+  );
+}
+
+/** The row's name; for someone not in the contacts, their address after it, so a stranger reads as one. */
+function RowFrom({ person, text }: { person: Person | null; text: string }) {
+  const known = useKnownContact(person?.address);
+  const address = person?.address ?? "";
+  const stranger = known === false && Boolean(person?.name) && text !== address;
+  return (
+    <span className="from">
+      {text}
+      {stranger && <span className="from-address">{address}</span>}
+    </span>
+  );
+}
+
 /** Mail the person sent: from the Sent folder, or from one of their addresses. */
 function mine(item: ListItem, own: ReadonlySet<string>): boolean {
   const from = item.from?.address?.toLowerCase();
@@ -1283,6 +1346,6 @@ function correspondent(item: ListItem, own: ReadonlySet<string>) {
 /** "Lena Okafor", or for mail one sent, "to Lena Okafor, Bob" (summaries carry the first three). */
 function who(item: ListItem, own: ReadonlySet<string>): string {
   if (!mine(item, own) || item.to.length === 0) return personName(item.from);
-  const named = peopleShort(item.to.slice(0, 2));
-  return `to ${named}${item.to.length > 2 ? " and others" : ""}`;
+  const people = peopleShort(item.to.slice(0, 2));
+  return item.to.length > 2 ? t("to {people} and others", { people }) : t("to {people}", { people });
 }

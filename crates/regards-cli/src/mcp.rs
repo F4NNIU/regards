@@ -220,7 +220,11 @@ fn describe(tool: &Tool) -> Value {
     json!({
         "name": tool.name,
         "title": title(tool.name),
-        "description": format!("{} Needs agent access: {}.", tool.description, tool.access.label()),
+        "description": if tool.access == Access::Off {
+            format!("{} Needs no agent access.", tool.description)
+        } else {
+            format!("{} Needs agent access: {}.", tool.description, tool.access.label())
+        },
         "inputSchema": { "type": "object", "properties": properties, "required": required },
         "annotations": {
             "readOnlyHint": tool.read_only,

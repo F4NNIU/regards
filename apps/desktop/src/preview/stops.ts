@@ -13,7 +13,7 @@ export interface Stop {
   params?: Record<string, string | null>;
   /** Settings kept on this computer, as they would be after choosing them. */
   prefs?: Partial<Prefs>;
-  /** Played after loading: wait:ms, click:css, text:css=words, see:css=words, right:css, key:Mod+Shift+k, type:words, settings:Page, call:drop, call:link=hold:2. */
+  /** Played after loading: wait:ms, click:css, text:css=words, see:css=words, right:css, hover:css, key:Mod+Shift+k, type:words, settings:Page, call:drop, call:link=hold:2. */
   steps?: string[];
 }
 
@@ -51,6 +51,8 @@ export const TOUR: Group[] = [
       { id: "french-compose", label: "Writing, in French", note: "The composer and its toolbar in French.", prefs: { language: "fr" }, steps: ["wait:700", "key:c"] },
       { id: "french-signup", label: "Sign-up, in French", note: "Adding an account in French.", params: { accounts: "0" }, prefs: { language: "fr" }, steps: signUp("ada@ik.me") },
       { id: "french-reader", label: "A message, in French", note: "The reader, its menus and dates in French.", prefs: { language: "fr" }, steps: openRow("Garden plot") },
+      { id: "chinese", label: "In Chinese", note: "Settings › General › Language: 简体中文.", params: { view: "smart" }, prefs: { language: "zh" } },
+      { id: "chinese-settings", label: "Settings, in Chinese", note: "Settings › General, with the language at the top.", prefs: { language: "zh" }, steps: settings("通用") },
       { id: "by-date", label: "Inbox by date", note: "The default: everything together, newest first.", params: { view: "date" } },
       { id: "unified", label: "Two accounts, one inbox", note: "Both accounts' mail together; the sidebar lists each account.", params: { accounts: "2" } },
       { id: "folded-sidebar", label: "Sidebar folded to icons", note: "The / key does the same.", params: { sidebar: "icons" } },
@@ -84,6 +86,7 @@ export const TOUR: Group[] = [
       },
       { id: "compact", label: "Compact, no pictures", note: "Settings › Appearance: compact density, pictures nowhere, no preview line.", prefs: { density: "compact", avatars: "nowhere", previewLines: 0 } },
       { id: "two-lines", label: "Two preview lines", note: "Settings › Appearance › Preview lines.", prefs: { previewLines: 2 } },
+      { id: "unread-plain", label: "Unread without the band", note: "Settings › Appearance › Unread mail: a dot and bold only.", prefs: { unreadLook: "plain" } },
       { id: "colours", label: "A colour for each account", note: "Settings › Appearance › Colour for each account: a ring around pictures.", params: { accounts: "2" }, prefs: { colourCoding: true } },
       { id: "hidden-account", label: "An account left out of the inbox", note: "Settings › Inbox › Email groups: the work account stays in its own inbox.", params: { accounts: "2" }, prefs: { hiddenAccounts: ["work"] } },
       { id: "no-counts", label: "No unread counts", note: "Settings › Notifications › Unread counts in the sidebar, off.", prefs: { sidebarCounts: false } },
@@ -105,7 +108,10 @@ export const TOUR: Group[] = [
       { id: "thread-draft", label: "A reply being written", note: "An unsent reply shows under its conversation; it opens to go on writing.", steps: openRow("Book club") },
       { id: "thread-window", label: "A conversation in its own window", note: "The message's ⋯ › Open in its own window: the reader alone; replying opens the composer in a window too.", params: { thread: "1" } },
       { id: "find", label: "Find in this message", note: "Ctrl+Shift+F, or the message's ⋯ menu. Enter and Shift+Enter step through the matches.", steps: [...openRow("Garden plot"), "wait:700", "key:Mod+Shift+F", "wait:300", "type:the"] },
-      { id: "sender-card", label: "About the sender", note: "Why it is here, and what to do with this sender's mail.", params: { link: NEWSLETTER }, steps: ["wait:900", "click:.mail-avatar"] },
+      { id: "tooltip", label: "A tooltip", note: "The pointer resting on a button: its name and its key, in the app's own look.", params: { link: NEWSLETTER }, steps: ["wait:900", "hover:.reader-bar .segmented button", "wait:700"] },
+      { id: "sender-card", label: "About the sender", note: "The person first: not in your contacts, their recent mail, Write and Save as .vcf. The mail rules fold under one line each.", params: { link: NEWSLETTER }, steps: ["wait:900", "click:.mail-avatar", "wait:600"] },
+      { id: "sender-card-rules", label: "About the sender › The rules", note: "Why it is here, its section, priority, notifications and a group: unfolded from the first line.", params: { link: NEWSLETTER }, steps: ["wait:900", "click:.mail-avatar", "wait:600", "click:.sender-fold summary"] },
+      { id: "sender-card-contact", label: "About the sender › In your contacts", note: "Their photo or initials, role, a green pill with the book, phones and other addresses from your contacts server.", params: { link: "message:1", contacts: "on" }, steps: ["wait:900", "click:.mail-avatar", "wait:600"] },
       { id: "images-always", label: "Images always from this sender", note: "After choosing it once, this sender's images load without asking.", params: { link: NEWSLETTER }, steps: ["wait:900", "text:.images-notice button=Always"] },
       { id: "snooze", label: "Snooze", note: "The s key (b in the Classic set). Its times come from Settings › Scheduling; under them, whether it comes back with an alert.", params: { link: NEWSLETTER }, steps: ["wait:900", "key:s"] },
       { id: "remind", label: "Remind me if nobody replies", note: "Shift+R.", params: { link: NEWSLETTER }, steps: ["wait:900", "key:Shift+R"] },
@@ -155,6 +161,7 @@ export const TOUR: Group[] = [
       { id: "compose-table", label: "A table, fonts and sizes", note: "Font, size, indent and Table in the formatting bar; in a table, rows and columns to add or delete.", steps: ["wait:700", "key:c", "wait:600", "click:.compose-body", "wait:200", "click:[aria-label='Insert a table']"] },
       { id: "reply", label: "Reply", note: "The r key, in a conversation.", steps: [...openRow("Garden plot"), "wait:600", "key:r"] },
       { id: "suggest", label: "People suggested as you type", note: "Those you write to first; arrows and Enter put one in.", steps: ["wait:700", "key:c", "wait:600", "type:ma", "wait:500"] },
+      { id: "compose-suggest", label: "Suggestions as you type a recipient", note: "From your contacts first, with the book and the organization; then Recent, the people mail brought, each with an × to forget.", params: { contacts: "on" }, steps: ["wait:700", "key:c", "wait:500", "type:n", "wait:900"] },
       { id: "template", label: "Insert a template", note: "Ctrl+Shift+T in the composer.", steps: ["wait:700", "key:c", "wait:500", "click:[aria-label='Insert a template']"] },
       {
         id: "send-later",
@@ -207,8 +214,12 @@ export const TOUR: Group[] = [
       { id: "signup-no-imap", label: "Sign-up › No mail apps", note: "Proton Mail, Tuta, HEY: said under the address, before any password.", params: { accounts: "0" }, steps: signUp("ada@proton.me") },
       { id: "accounts", label: "Accounts", note: "Sync, addresses and signatures, details, remove.", params: { accounts: "2" }, steps: settings("Accounts") },
       { id: "inbox-views", label: "An inbox view per account", note: "Settings › Inbox: each account's own inbox can look its own way; the inbox's view chooser sets it too.", params: { accounts: "2" }, steps: settings("Inbox") },
-      { id: "account-details", label: "An account's details", note: "Your name, its label in Regards, colour, and the unified inbox.", params: { accounts: "2" }, steps: settings("Accounts", "text:button=Details") },
-      { id: "identities", label: "Addresses", note: "Send as an alias.", steps: settings("Accounts", "text:button=Addresses") },
+      { id: "account-details", label: "An account's details", note: "Your name, its label in Regards, colour, and the unified inbox.", params: { accounts: "2" }, steps: settings("Accounts", "click:.account-more", "wait:300", "text:.menu-item=Details") },
+      { id: "account-contacts", label: "An account's contacts", note: "Settings › Accounts › Details › Contacts: the CardDAV server as a card, with when it synced and its address books, each used or not.", params: { accounts: "2", contacts: "both" }, steps: settings("Accounts", "click:.account-more", "wait:300", "text:.menu-item=Details", "wait:400", "see:.settings-subhead=Contacts") },
+      { id: "account-contacts-connect", label: "An account's contacts › Connect", note: "One field, the mail address: the server is looked up from it, or typed. Then the books to use, the server's own ones marked.", params: { accounts: "2" }, steps: settings("Accounts", "click:.account-more", "wait:300", "text:.menu-item=Details", "wait:400", "text:button=Connect a server", "wait:300", "text:button=Look up", "wait:900", "see:.contacts-found") },
+      { id: "account-contacts-needs", label: "An account's contacts › Password refused", note: "The server refused the password: a warning card on the server's card, with the way out.", params: { accounts: "2", contacts: "needs" }, steps: settings("Accounts", "click:.account-more", "wait:300", "text:.menu-item=Details", "wait:400", "see:.contacts-warn") },
+      { id: "account-contacts-file", label: "An account's contacts › From a .vcf file", note: "No server: contacts exported from Google, Outlook or a phone, imported as a card; imported again, the same file replaces them.", params: { accounts: "2", contacts: "file" }, steps: settings("Accounts", "click:.account-more", "wait:300", "text:.menu-item=Details", "wait:400", "text:button=Import again", "wait:400", "see:.contacts-card") },
+      { id: "identities", label: "Addresses", note: "Send as an alias.", steps: settings("Accounts", "click:.account-more", "wait:300", "text:.menu-item=Addresses") },
       { id: "add-from-menu", label: "Add an account › From the ⌄ menu", note: "Under Accounts…: the same steps, in a window over the mail.", steps: ["wait:600", "click:.caption-btn[aria-label=Menu]"] },
       { id: "add-from-sidebar", label: "Add an account › From the sidebar", note: "The last row under Accounts; with one account too.", steps: ["wait:600"] },
       { id: "add-window", label: "Add an account › The window", note: "Esc or ✕ closes it; nothing is saved until the last step.", steps: ["wait:600", "click:.side-add", "wait:400", "type:ada@ik.me", "wait:1300"] },

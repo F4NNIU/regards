@@ -2,15 +2,18 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import type { MoveResult, Person } from "./accounts";
 import { usePendingHolds } from "./AgentHolds";
 import { Avatar } from "./Avatar";
+import type { MessageSummary } from "./accounts";
+import { type Contact, type Labelled, lookupContacts, saveContactCard } from "./contacts";
 import { listDate } from "./format";
 import { Icon } from "./icons";
 import { type Note, NOTE_MAX, addNote, listNotes, noteSettings, removeNote, updateNote } from "./notes";
 import type { Anchor } from "./Menu";
-import { searchTerm } from "./search";
+import { searchMessages, searchTerm } from "./search";
 import { useShortcuts } from "./shortcuts";
 import { type Explanation, type Policy, SECTION_LABELS, blockSender, blockableDomain, explain, reasonText, setSender, setSenderQuiet } from "./smart";
 import { useDialogFocus } from "./dialogFocus";
 import { t, tn } from "./i18n";
+import { composing } from "./ime";
 import { Select } from "./SettingsControls";
 
 /** Where a sender's mail goes: sorted by Regards, or always one section. */
@@ -30,6 +33,37 @@ export interface SenderRequest {
 }
 
 const MARGIN = 8;
+/** A label a card gives a phone or an address, in words: `cell` → "mobile". */
+function labelWords(label: string | undefined): string | null {
+  switch (label?.toLowerCase()) {
+    case undefined:
+    case "":
+    case "main":
+    case "pref":
+      return null;
+    case "work":
+      return t("work");
+    case "home":
+      return t("home");
+    case "cell":
+    case "mobile":
+    case "iphone":
+      return t("mobile");
+    case "fax":
+      return t("fax");
+    case "other":
+      return t("other");
+    default:
+      return label ?? null;
+  }
+}
+
+/** A section's name, or how the rules sort, for a fold's summary line. */
+const policyWords = (policy: Policy | "auto" | null | undefined) => sections().find((one) => one.id === (policy ?? "auto"))?.label ?? "";
+
+/** Subjects shown under "Recent with …". */
+const RECENT = 3;
+
 /** Notes shown before "Show all". */
 const NOTES_SHOWN = 3;
 
@@ -78,6 +112,50 @@ export function SenderCard({
     explain(messageId).then(setExplanation, onFailed);
   }, [messageId, onFailed]);
   useEffect(load, [load]);
+
+  // Who they are in the person's contacts (ADR-0022), if they are there.
+  const [contact, setContact] = useState<Contact | null>(null);
+  useEffect(() => {
+    setContact(null);
+    if (!address) return;
+    let current = true;
+    lookupContacts(address).then(
+      (found) => {
+        if (current) setContact(found[0] ?? null);
+      },
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+  }, [address]);
+  const otherAddresses: Labelled[] = contact?.emails.filter((email) => email.value !== address.toLowerCase()) ?? [];
+  const role = contact ? [contact.title, contact.organization].filter(Boolean).join(" · ") : "";
+  const who = contact?.name || person.name || address;
+  const first = who.split(/[\s@]/)[0] || who;
+
+  // Their last few messages, from this computer's index.
+  const [recent, setRecent] = useState<MessageSummary[] | null>(null);
+  useEffect(() => {
+    setRecent(null);
+    if (!address) return;
+    let current = true;
+    searchMessages(searchTerm("from", address), { accountId, limit: RECENT }).then(
+      (result) => {
+        if (current) setRecent(result.messages);
+      },
+      () => {
+        if (current) setRecent([]);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [address, accountId]);
+  const [saved, setSaved] = useState(false);
+  const saveCard = () => {
+    saveContactCard(person.name, address).then((path) => setSaved(path !== null), onFailed);
+  };
 
   useLayoutEffect(() => {
     const box = card.current?.getBoundingClientRect();
@@ -152,9 +230,10 @@ export function SenderCard({
         onMouseDown={(event) => event.stopPropagation()}
       >
         <div className="sender-head">
-          <Avatar person={person} size="lg" />
+          <Avatar person={person} size="xl" />
           <div className="sender-who">
-            <strong>{person.name || address}</strong>
+            <strong>{who}</strong>
+            {role && <span className="sender-role">{role}</span>}
             <span className="sender-address">
               {address}
               <button type="button" className="icon-btn small" title={copied ? t("Copied") : t("Copy the address")} aria-label={t("Copy the address")} onClick={copy}>
@@ -163,81 +242,162 @@ export function SenderCard({
             </span>
           </div>
         </div>
+        {/* Where they stand: in the contacts or not, a priority, blocked. */}
+        <div className="sender-pills">
+          {contact ? (
+            <span className="sender-pill ok">
+              <Icon name="check" size={12} />
+              {contact.book ? t("In your contacts · {book}", { book: contact.book }) : t("In your contacts")}
+            </span>
+          ) : (
+            <span className="sender-pill">{t("Not in your contacts")}</span>
+          )}
+          {sender?.priority && (
+            <span className="sender-pill warm">
+              <Icon name="bolt" size={12} />
+              {t("Priority")}
+            </span>
+          )}
+          {sender?.blocked && <span className="sender-pill danger">{t("Blocked")}</span>}
+        </div>
+        {contact && (contact.phones.length > 0 || otherAddresses.length > 0) && (
+          <ul className="sender-contact" aria-label={t("From your contacts")}>
+            {contact.phones.map((phone) => (
+              <li key={`tel:${phone.value}`}>
+                <Icon name="phone" size={14} />
+                <span className="sender-contact-value">{phone.value}</span>
+                {labelWords(phone.label) && <span className="muted">{labelWords(phone.label)}</span>}
+              </li>
+            ))}
+            {otherAddresses.map((email) => (
+              <li key={`mail:${email.value}`}>
+                <Icon name="mail" size={14} />
+                <span className="sender-contact-value">{email.value}</span>
+                {labelWords(email.label) && <span className="muted">{labelWords(email.label)}</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+        {recent && recent.length > 0 && (
+          <section className="sender-recent" aria-label={t("Recent mail from {who}", { who: first })}>
+            <h4 className="sender-group">{t("Recent with {who}", { who: first })}</h4>
+            <ul>
+              {recent.map((message) => (
+                <li key={message.id}>
+                  <span className="sender-recent-subject">{message.subject || t("(no subject)")}</span>
+                  <span className="muted">{listDate(message.received_at)}</span>
+                </li>
+              ))}
+            </ul>
+            {onSearch && (
+              <button type="button" className="link sender-recent-all" onClick={() => onSearch(address)}>
+                {t("All mail from them")}
+              </button>
+            )}
+          </section>
+        )}
         <div className="sender-actions">
-          <button type="button" className="sender-action" onClick={() => onWrite(person)}>
+          <button type="button" className="btn small primary" onClick={() => onWrite(person)}>
             <Icon name="compose" size={15} />
-            {t("Write to them")}
+            {t("Write")}
           </button>
-          {onSearch && (
-            <button type="button" className="sender-action" title={address} onClick={() => onSearch(address)} disabled={!address}>
+          {!contact && address && (
+            <button type="button" className="btn small" onClick={saveCard} title={t("A .vcf file for your contacts app: Regards never writes to the server.")}>
+              <Icon name={saved ? "check" : "download"} size={15} />
+              {saved ? t("Saved") : t("Save as .vcf…")}
+            </button>
+          )}
+          {onSearch && (!recent || recent.length === 0) && (
+            <button type="button" className="btn small" title={address} onClick={() => onSearch(address)} disabled={!address}>
               <Icon name="search" size={15} />
-              {t("Search mail from them")}
+              {t("All mail from them")}
             </button>
           )}
         </div>
-        <div className="sender-rows">
-          <div className="sender-row why">
-            <Icon name="info" size={16} />
+        {/* The mail rules, folded: one line says what is chosen. */}
+        <details className="sender-fold">
+          <summary>
+            <Icon name="mail" size={16} />
             <span>
-              <strong>{t("Why is this here?")}</strong>
+              <strong>{t("Mail from {who}", { who: first })}</strong>
               <span className="muted">
-                {explanation ? t("In {section}. {reason}", { section: SECTION_LABELS[explanation.section], reason: reasonText(explanation) }) : "…"}
+                {sender
+                  ? [sender.priority ? t("Priority") : null, policyWords(sender.policy), sender.quiet ? t("no notifications") : null].filter(Boolean).join(" · ")
+                  : "…"}
               </span>
             </span>
-          </div>
-          {/* What is chosen for this one sender. */}
-          <h4 className="sender-group">{t("This sender")}</h4>
-          <label className="sender-row">
-            <Icon name="inbox" size={16} />
-            <span>{t("Section")}</span>
-            <Select
-              className="sender-section"
-              label={t("Where their mail goes")}
-              value={sender?.policy ?? "auto"}
+            <Icon name="chevronRight" size={14} className="fold-chevron" />
+          </summary>
+          <div className="sender-rows">
+            <div className="sender-row why">
+              <Icon name="info" size={16} />
+              <span>
+                <strong>{t("Why is this here?")}</strong>
+                <span className="muted">
+                  {explanation ? t("In {section}. {reason}", { section: SECTION_LABELS[explanation.section], reason: reasonText(explanation) }) : "…"}
+                </span>
+              </span>
+            </div>
+            <label className="sender-row">
+              <Icon name="inbox" size={16} />
+              <span>{t("Section")}</span>
+              <Select
+                className="sender-section"
+                label={t("Where their mail goes")}
+                value={sender?.policy ?? "auto"}
+                disabled={!sender}
+                options={sections()}
+                onChange={(value) => choose(value === "auto" ? null : (value as Policy), sender?.priority ?? false)}
+              />
+            </label>
+            <button
+              type="button"
+              className="sender-row"
+              role="switch"
+              aria-checked={sender?.priority ?? false}
+              onClick={() => choose(sender?.policy ?? null, !(sender?.priority ?? false))}
+              disabled={!sender || everyone?.priority === true}
+            >
+              <Icon name="bolt" size={16} />
+              <span>
+                {t("Priority sender")}
+                {everyone?.priority && (
+                  <span className="muted sender-row-detail">{t("Everyone at {domain} is", { domain: company?.slice(1) ?? "" })}</span>
+                )}
+              </span>
+              <span className={sender?.priority ? "toggle on" : "toggle"} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="sender-row"
+              role="switch"
+              aria-checked={sender?.quiet ?? false}
               disabled={!sender}
-              options={sections()}
-              onChange={(value) => choose(value === "auto" ? null : (value as Policy), sender?.priority ?? false)}
-            />
-          </label>
-          <button
-            type="button"
-            className="sender-row"
-            role="switch"
-            aria-checked={sender?.priority ?? false}
-            onClick={() => choose(sender?.policy ?? null, !(sender?.priority ?? false))}
-            disabled={!sender || everyone?.priority === true}
-          >
-            <Icon name="bolt" size={16} />
-            <span>
-              {t("Priority sender")}
-              {everyone?.priority && (
-                <span className="muted sender-row-detail">{t("Everyone at {domain} is", { domain: company?.slice(1) ?? "" })}</span>
-              )}
-            </span>
-            <span className={sender?.priority ? "toggle on" : "toggle"} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="sender-row"
-            role="switch"
-            aria-checked={sender?.quiet ?? false}
-            disabled={!sender}
-            onClick={() => {
-              if (address) setSenderQuiet(accountId, address, !(sender?.quiet ?? false)).then(load, onFailed);
-            }}
-          >
-            <Icon name="bellOff" size={16} />
-            <span>
-              {t("No notifications")}
-              <span className="muted sender-row-detail">{t("Their mail comes in quietly")}</span>
-            </span>
-            <span className={sender?.quiet ? "toggle on" : "toggle"} aria-hidden="true" />
-          </button>
-          {onGroup && address && groupRow(searchTerm("from", address), person.name || address, t("Group their mail"))}
-          {company && (
-            <>
-              {/* What is chosen for everyone at their domain. */}
-              <h4 className="sender-group">{t("Everyone at {domain}", { domain: company.slice(1) })}</h4>
+              onClick={() => {
+                if (address) setSenderQuiet(accountId, address, !(sender?.quiet ?? false)).then(load, onFailed);
+              }}
+            >
+              <Icon name="bellOff" size={16} />
+              <span>
+                {t("No notifications")}
+                <span className="muted sender-row-detail">{t("Their mail comes in quietly")}</span>
+              </span>
+              <span className={sender?.quiet ? "toggle on" : "toggle"} aria-hidden="true" />
+            </button>
+            {onGroup && address && groupRow(searchTerm("from", address), person.name || address, t("Group their mail"))}
+          </div>
+        </details>
+        {company && (
+          <details className="sender-fold">
+            <summary>
+              <Icon name="people" size={16} />
+              <span>
+                <strong>{t("Everyone at {domain}", { domain: company.slice(1) })}</strong>
+                <span className="muted">{explanation ? (domainChoice === "priority" ? t("Priority") : policyWords(domainChoice)) : "…"}</span>
+              </span>
+              <Icon name="chevronRight" size={14} className="fold-chevron" />
+            </summary>
+            <div className="sender-rows">
               <label className="sender-row">
                 <Icon name="people" size={16} />
                 <span>{t("Section")}</span>
@@ -251,9 +411,9 @@ export function SenderCard({
                 />
               </label>
               {onGroup && groupRow(searchTerm("from", company), company.slice(1), t("Group everyone at {domain}", { domain: company.slice(1) }))}
-            </>
-          )}
-        </div>
+            </div>
+          </details>
+        )}
         {address && (
           <SenderNotes
             accountId={accountId}
@@ -263,7 +423,16 @@ export function SenderCard({
             onFailed={onFailed}
           />
         )}
-        <div className="sender-rows">
+        <details className="sender-fold danger">
+          <summary>
+            <Icon name="thumbDown" size={16} />
+            <span>
+              <strong>{sender?.blocked ? t("Blocked") : t("Block")}</strong>
+              <span className="muted">{sender?.blocked ? t("Their mail goes to Junk") : domain ? t("Sender, or everyone at this domain") : t("Their mail goes to Junk")}</span>
+            </span>
+            <Icon name="chevronRight" size={14} className="fold-chevron" />
+          </summary>
+          <div className="sender-rows">
           <button type="button" className="sender-row danger" onClick={block} disabled={!address}>
             <Icon name="thumbDown" size={16} />
             <span>{sender?.blocked ? t("Unblock sender") : t("Block sender")}</span>
@@ -277,7 +446,8 @@ export function SenderCard({
               </span>
             </button>
           )}
-        </div>
+          </div>
+        </details>
       </div>
     </div>
   );
@@ -380,6 +550,7 @@ function SenderNotes({
                     value={editing.text}
                     onChange={(event) => setEditing({ id: note.id, text: event.target.value })}
                     onKeyDown={(event) => {
+                      if (composing(event)) return;
                       if (event.key === "Enter") save();
                       if (event.key === "Escape") {
                         event.stopPropagation();
@@ -455,6 +626,7 @@ function SenderNotes({
           value={adding}
           onChange={(event) => setAdding(event.target.value)}
           onKeyDown={(event) => {
+            if (composing(event)) return;
             if (event.key === "Enter") add();
           }}
         />

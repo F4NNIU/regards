@@ -31,6 +31,9 @@ import { Icon } from "./icons";
 import { OauthWaiting, PROVIDERS, useOauth } from "./OauthSignIn";
 import { useShortcuts } from "./shortcuts";
 import { t } from "./i18n";
+import { composing } from "./ime";
+import { PortInput, SecretInput } from "./Fields";
+import { Choice as Radios } from "./SettingsControls";
 
 /** An address worth looking up: something@domain.tld. */
 const COMPLETE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -503,7 +506,7 @@ export function AddAccount({
   const close =
     onClose && step.kind !== "checking" ? (step.kind === "ready" ? () => onDone(step.account) : onClose) : undefined;
   const escape = (event: KeyboardEvent) => {
-    if (event.key !== "Escape" || event.defaultPrevented || !onClose) return;
+    if (event.key !== "Escape" || event.defaultPrevented || composing(event) || !onClose) return;
     event.preventDefault();
     close?.();
   };
@@ -716,29 +719,10 @@ function useHeld(on: boolean, ms: number): boolean {
 }
 
 function PasswordField({ value, autoFocus, onChange }: { value: string; autoFocus: boolean; onChange: (value: string) => void }) {
-  const [shown, setShown] = useState(false);
   return (
     <label className="signup-field">
       {t("Password")}
-      <span className="signup-secret">
-        <input
-          className="input big"
-          type={shown ? "text" : "password"}
-          value={value}
-          autoFocus={autoFocus}
-          autoComplete="current-password"
-          onChange={(event) => onChange(event.target.value)}
-        />
-        <button
-          type="button"
-          className="icon-btn"
-          aria-label={shown ? t("Hide the password") : t("Show the password")}
-          aria-pressed={shown}
-          onClick={() => setShown(!shown)}
-        >
-          <Icon name={shown ? "eyeOff" : "eye"} size={17} />
-        </button>
-      </span>
+      <SecretInput className="input big" value={value} autoFocus={autoFocus} autoComplete="current-password" onChange={onChange} />
     </label>
   );
 }
@@ -881,12 +865,7 @@ function ServersForm({
           </label>
           <label className="signup-field port">
             {t("Port")}
-            <input
-              className="input"
-              inputMode="numeric"
-              value={input.imapPort}
-              onChange={(event) => field("imapPort", Number(event.target.value) || 0)}
-            />
+            <PortInput value={input.imapPort} onChange={(port) => field("imapPort", port)} />
           </label>
         </div>
         <CheckLine server="imap" settings={settings.imap} found={imap.found} />
@@ -909,28 +888,19 @@ function ServersForm({
           </label>
           <label className="signup-field port">
             {t("Port")}
-            <input
-              className="input"
-              inputMode="numeric"
-              value={input.smtpPort}
-              onChange={(event) => field("smtpPort", Number(event.target.value) || 0)}
-            />
+            <PortInput value={input.smtpPort} onChange={(port) => field("smtpPort", port)} />
           </label>
         </div>
-        <div className="signup-segmented" role="radiogroup" aria-label={t("Encryption for sending")}>
-          {(["starttls", "tls"] as const).map((security) => (
-            <button
-              key={security}
-              type="button"
-              role="radio"
-              aria-checked={input.smtpSecurity === security}
-              onClick={() => onSecurity(security)}
-            >
-              <strong>{security === "tls" ? t("TLS") : t("STARTTLS")}</strong>
-              <span className="muted">{t("· port")} {security === "tls" ? 465 : 587}</span>
-            </button>
-          ))}
-        </div>
+        <Radios<ConnectionSecurity>
+          wide
+          label={t("Encryption for sending")}
+          value={input.smtpSecurity}
+          options={[
+            { id: "starttls", label: t("STARTTLS"), detail: `${t("· port")} 587` },
+            { id: "tls", label: t("TLS"), detail: `${t("· port")} 465` },
+          ]}
+          onChange={onSecurity}
+        />
         <CheckLine
           server="smtp"
           settings={settings.smtp}
@@ -994,7 +964,9 @@ function CheckLine({
   const what =
     found.reason === "tls"
       ? t("No secure connection on port {port}", { port })
-      : found.reason === "not_imap"
+      : found.reason === "no_common_encryption"
+        ? t("The server on port {port} offers only encryption Regards doesn't support", { port })
+        : found.reason === "not_imap"
         ? server === "imap"
           ? t("What answers on port {port} isn't a server for receiving mail", { port })
           : t("What answers on port {port} isn't a server for sending mail", { port })
@@ -1142,6 +1114,20 @@ function Recover({
       choices = (
         <>
           <Choice main icon="settings" title={t("Check the servers")} detail={sending ? t("Try the other encryption setting.") : t("A name or port may be off.")} onClick={() => onServers(check.server)} />
+          <Choice icon="refresh" title={t("Try again")} detail={t("On a public network, a second try may work.")} onClick={onRetry} />
+        </>
+      );
+      break;
+    case "no_common_encryption":
+      // Not the certificate: the server offers only kinds Regards does not use (TLS 1.2 with DHE, or
+      // older). A network in the way can end the handshake the same way, before any key is agreed.
+      title = sending
+        ? t("The sending server uses a kind of encryption Regards doesn't support")
+        : t("{where} uses a kind of encryption Regards doesn't support", { where });
+      lead = t("The server offered only older kinds of encryption, which Regards doesn't use, or something on the network blocked the secure connection. Your provider may have another server name for mail apps.");
+      choices = (
+        <>
+          <Choice main icon="settings" title={t("Check the servers")} detail={t("Another server name or port may work.")} onClick={() => onServers(check.server)} />
           <Choice icon="refresh" title={t("Try again")} detail={t("On a public network, a second try may work.")} onClick={onRetry} />
         </>
       );

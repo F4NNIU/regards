@@ -8,15 +8,19 @@
 //! WebView, which allows scripts but no same-origin access, forms, popups or
 //! navigation.
 //!
-//! URLs look like `regards-mail://localhost/message/123?remote=0` (on Windows
-//! the WebView uses `http://regards-mail.localhost/…`).
+//! URLs look like `regards-mail://localhost/message/123?remote=0`. On Windows
+//! the WebView knows no schemes of ours, so the page is really at
+//! `http://regards-mail.localhost/…`; requests still reach us in the first
+//! form, and [`page_origin`] turns it back for the links we write.
 //!
 //! The frame cannot leave the app, so the daemon points web links back here:
 //! `/open?t=<token>&url=<URL>`, opened in a hidden frame inside the message
 //! (`regards_core::html::LINK_TARGET`), so the message stays in view. We open
 //! the URL in the browser and answer 204. The token is new each launch and
 //! appears only in links rewritten for us, so an image or other resource in a
-//! message cannot open URLs: only a click on one of its links does.
+//! message cannot open URLs: only a click on one of its links does. Once the
+//! page has loaded, its script ([`RELAY`]) gives each link its real address
+//! back, for copying and dragging, and puts ours back only for a click.
 
 use crate::Bridge;
 use regards_ipc::protocol::{MessageHtml, MessageHtmlParams, methods};
@@ -137,7 +141,24 @@ fn open_target(query: &str, token: &str) -> Option<Url> {
 /// This host as the page served for `request` sees it; it differs by platform.
 fn origin(request: &Request<Vec<u8>>) -> Option<String> {
     let uri = request.uri();
-    Some(format!("{}://{}", uri.scheme_str()?, uri.authority()?.as_str()))
+    Some(page_origin(
+        uri.scheme_str()?,
+        uri.authority()?.as_str(),
+        cfg!(any(windows, target_os = "android")),
+    ))
+}
+
+/// Where the WebView has the page whose request names `scheme` and `host`.
+/// With `standard_only` (WebView2, Android) it loads our scheme only as
+/// `http://<scheme>.<host>`, and the request we are handed has that undone:
+/// a link written with `<scheme>://<host>` would go nowhere, the frame's
+/// sandbox stopping it as a link to another program.
+fn page_origin(scheme: &str, host: &str, standard_only: bool) -> String {
+    if standard_only && scheme == SCHEME {
+        format!("http://{scheme}.{host}")
+    } else {
+        format!("{scheme}://{host}")
+    }
 }
 
 /// Compare in constant time.
@@ -176,24 +197,36 @@ new ResizeObserver(tell).observe(document.documentElement);\
 if(document.body){new ResizeObserver(tell).observe(document.body);}\
 addEventListener('load',tell);tell();})();";
 
-/// The second part: what happens in the message that the app should know.
+/// The second part: what happens in the message that the app should know,
+/// and its links.
 /// - **Keys**, once the person has clicked in the message, so shortcuts
 ///   still work there. Not those that stay with the message: copy, select
 ///   all, and the keys that scroll it or move between its links.
-/// - **The link under the pointer**: where it really goes (the URL our
-///   `/open` link wraps, never its token), or `null` off a link.
+/// - **Links show their real address.** The daemon wrote each web link as our
+///   `/open` link; once the page has loaded, each gets back the address it
+///   wraps, so the WebView's "Copy link", a link dragged out and the address
+///   shown on hover give that address, not our link and its token (#343).
+///   Ours stands in again only for the moment of a click, which opens it;
+///   meanwhile it is kept in the script, not the page.
+/// - **The link under the pointer**: where it really goes (never the
+///   token), or `null` off a link.
 const RELAY: &str = "(()=>{const send=m=>parent.postMessage(m,'*');\
 addEventListener('keydown',e=>{\
 if(e.isComposing||/^(Arrow|Page)/.test(e.key)||/^(Home|End|Tab|Enter| )$/.test(e.key))return;\
 if((e.ctrlKey||e.metaKey)&&!e.altKey&&/^[ac]$/i.test(e.key))return;\
 send({regardsMailKey:{key:e.key,code:e.code,ctrlKey:e.ctrlKey,metaKey:e.metaKey,shiftKey:e.shiftKey,\
 altKey:e.altKey,altGraph:e.getModifierState('AltGraph')}});});\
-const goes=a=>{try{const u=new URL(a.href);\
-if(u.pathname==='/open'&&u.searchParams.has('url'))return u.searchParams.get('url');\
-return u.protocol==='mailto:'?a.href:null;}catch(_){return null;}};\
+const ours=new WeakMap();\
+for(const a of document.querySelectorAll('a[href]')){try{const u=new URL(a.href);\
+if(u.protocol===location.protocol&&u.host===location.host&&u.pathname==='/open'&&u.searchParams.has('url')){\
+const pair=[a.getAttribute('href'),u.searchParams.get('url')];ours.set(a,pair);a.setAttribute('href',pair[1]);}\
+}catch(_){}}\
+const under=e=>e.target instanceof Element?e.target.closest('a[href]'):null;\
+addEventListener('click',e=>{const a=under(e);const pair=a&&ours.get(a);if(!pair)return;\
+a.setAttribute('href',pair[0]);setTimeout(()=>a.setAttribute('href',pair[1]));},true);\
+const goes=a=>{const pair=ours.get(a);return pair?pair[1]:a.protocol==='mailto:'?a.href:null;};\
 let shown=null;const show=u=>{if(u!==shown){shown=u;send({regardsMailLink:u});}};\
-addEventListener('mouseover',e=>{const a=e.target instanceof Element?e.target.closest('a[href]'):null;\
-show(a?goes(a):null);});\
+addEventListener('mouseover',e=>{const a=under(e);show(a?goes(a):null);});\
 document.documentElement.addEventListener('mouseleave',()=>show(null));})();";
 
 /// The third part: find in the message, as the reading pane asks (only it:
@@ -355,13 +388,28 @@ mod tests {
 
     #[test]
     fn links_point_back_at_the_host_they_were_served_from() {
+        // Where the WebView loads our scheme as it is.
         assert_eq!(
-            origin(&request("regards-mail://localhost/message/42")).as_deref(),
-            Some("regards-mail://localhost")
+            page_origin("regards-mail", "localhost", false),
+            "regards-mail://localhost"
+        );
+        // Windows: the request says `regards-mail://localhost`, the page is elsewhere.
+        assert_eq!(
+            page_origin("regards-mail", "localhost", true),
+            "http://regards-mail.localhost"
         );
         assert_eq!(
-            origin(&request("http://regards-mail.localhost/message/42")).as_deref(),
-            Some("http://regards-mail.localhost")
+            page_origin("http", "regards-mail.localhost", true),
+            "http://regards-mail.localhost"
+        );
+        let expected = if cfg!(any(windows, target_os = "android")) {
+            "http://regards-mail.localhost"
+        } else {
+            "regards-mail://localhost"
+        };
+        assert_eq!(
+            origin(&request("regards-mail://localhost/message/42")).as_deref(),
+            Some(expected)
         );
     }
 

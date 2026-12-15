@@ -3,9 +3,8 @@ import { applyUndo } from "./accounts";
 import { type ActivityKind, type AgentActivity as Entry, type AgentDecision, activityKind, listAgentActivity } from "./agents";
 import { fullDate } from "./format";
 import { Icon } from "./icons";
-import { radioKeys, radioTab } from "./radios";
 import { t, tn } from "./i18n";
-import { Select } from "./SettingsControls";
+import { Choice, Select } from "./SettingsControls";
 
 /** How often the list looks for new entries while it is shown (recording wakes no client). */
 const POLL_MS = 5000;
@@ -35,6 +34,8 @@ const ACTIONS: Record<string, string> = {
   "smart.overview": "Counted the Smart Inbox",
   "search.query": "Searched",
   "search.server": "Searched on the server",
+  "contacts.search": "Searched the contacts",
+  "contacts.lookup": "Looked up a contact",
   "draft.list": "Listed drafts",
   "draft.get": "Read a draft",
   "draft.create": "Started a message",
@@ -59,6 +60,7 @@ const ACTIONS: Record<string, string> = {
   "agent.activity": "Tried to read this list",
   "server.status": "Checked what the mail server has",
   "hold.get": "Checked on what it asked for",
+  "access.ask": "Asked you for access",
 };
 
 /** Which requests the list shows: all, those of one kind, or the refused ones. */
@@ -104,7 +106,7 @@ function describe(entry: Entry): string {
     ].filter(Boolean) as string[];
     if (parts.length > 0) action = parts.length === 2 ? `${parts[0]} and ${parts[1]}` : parts[0].replace(/^f/, "F").replace(/^u/, "U");
   }
-  if (entry.method.startsWith("search.") && typeof args.query === "string" && args.query) {
+  if ((entry.method.startsWith("search.") || entry.method === "contacts.search") && typeof args.query === "string" && args.query) {
     return `${action} “${args.query}”`;
   }
   const count = Array.isArray(args.ids) ? args.ids.length : 0;
@@ -259,21 +261,7 @@ export function AgentActivity({
     <section className="agent-activity" aria-label={t("Agent activity")}>
       <div className="activity-head">
         <h4>{t("Activity")}</h4>
-        <span className="choice" role="radiogroup" aria-label={t("Which requests")} onKeyDown={(event) => radioKeys(event)}>
-          {FILTERS.map((option, index) => (
-            <button
-              key={option.label}
-              type="button"
-              role="radio"
-              aria-checked={only === option.id}
-              tabIndex={radioTab(only === option.id, index, true)}
-              className={only === option.id ? "chosen" : undefined}
-              onClick={() => setOnly(option.id)}
-            >
-              {option.label}
-            </button>
-          ))}
-        </span>
+        <Choice label={t("Which requests")} value={only} options={FILTERS} onChange={setOnly} />
         {accounts.length > 1 && (
           <Select
             className="agent-level"

@@ -2226,7 +2226,8 @@ async fn live_a_forward_carries_the_original_files() {
         .await
         .unwrap();
     let report = b"From: Ada <ada@example.test>\r\nTo: Bob <bob@example.test>\r\nSubject: Report\r\n\
-        Date: Sun, 18 Oct 2026 11:00:00 +0000\r\nMIME-Version: 1.0\r\n\
+        Date: Sun, 18 Oct 2026 11:00:00 +0000\r\nMessage-ID: <report-1@example.test>\r\n\
+        References: <plan-0@example.test>\r\nMIME-Version: 1.0\r\n\
         Content-Type: multipart/mixed; boundary=\"b\"\r\n\r\n\
         --b\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nPlease find the report attached.\r\n\
         --b\r\nContent-Type: application/pdf; name=\"report.pdf\"\r\n\
@@ -2280,10 +2281,54 @@ async fn live_a_forward_carries_the_original_files() {
     let delivered = tokio::time::timeout(Duration::from_secs(20), sent.next())
         .await
         .expect("the forward reached the SMTP server");
-    let files = regards_core::body::files(&delivered.data.unwrap());
+    let data = delivered.data.unwrap();
+    let files = regards_core::body::files(&data);
     assert_eq!(files.len(), 1);
     assert_eq!(files[0].name, "report.pdf");
     assert_eq!(files[0].data, b"%PDF-1.4\n");
+    // In the original's conversation (#348): its Message-ID in References (not
+    // the rest of its conversation), and no In-Reply-To, as it is no reply.
+    let headers = regards_core::headers::parse(&data);
+    assert_eq!(headers.references, ["report-1@example.test"]);
+    assert!(headers.in_reply_to.is_empty(), "{:?}", headers.in_reply_to);
+
+    // Given another subject, a forward starts a conversation of its own.
+    let renamed: DraftView = desktop
+        .call(methods::DRAFT_FORWARD, MessageRef { id: original })
+        .await
+        .unwrap();
+    let _: DraftView = desktop
+        .call(
+            methods::DRAFT_UPDATE,
+            DraftUpdateParams {
+                id: renamed.id,
+                to: vec![person("carol@example.test")],
+                cc: vec![],
+                bcc: vec![],
+                subject: "The report, for you".into(),
+                body: renamed.body.clone(),
+                html: None,
+            },
+        )
+        .await
+        .unwrap();
+    let _: DraftSendResult = desktop
+        .call(
+            methods::DRAFT_SEND,
+            DraftSendParams {
+                id: renamed.id,
+                undo_seconds: Some(0),
+                send_at: None,
+                remind_at: None,
+            },
+        )
+        .await
+        .unwrap();
+    let delivered = tokio::time::timeout(Duration::from_secs(20), sent.next())
+        .await
+        .expect("the renamed forward reached the SMTP server");
+    let renamed = regards_core::headers::parse(&delivered.data.unwrap());
+    assert!(renamed.references.is_empty(), "{:?}", renamed.references);
 
     seed.logout().await;
     handle.abort();

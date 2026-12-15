@@ -1,4 +1,5 @@
 import { FR } from "./i18n-fr";
+import { ZH } from "./i18n-zh";
 import { getPrefs } from "./prefs";
 
 /**
@@ -7,26 +8,53 @@ import { getPrefs } from "./prefs";
  * `tn(count, "1 message", "{count} messages")` for a count. A language's
  * table gives each its translation; what it lacks stays in English.
  */
-export type Spoken = "en" | "fr";
+export type Spoken = "en" | "fr" | "zh";
 
-/** A translation: one text, or a count's forms (`one` for 0 and 1 in French). */
+/**
+ * A translation: one text, or a count's forms (`one` for 0 and 1 in French).
+ * Chinese has no plural: one text, with its `{count}`.
+ */
 export type Entry = string | { one: string; other: string };
 
-const TABLES: Record<Exclude<Spoken, "en">, Record<string, Entry>> = { fr: FR };
+const TABLES: Record<Exclude<Spoken, "en">, Record<string, Entry>> = { fr: FR, zh: ZH };
 
-const systemSpeaks = (language: Spoken) => navigator.language.toLowerCase().startsWith(language);
+/** Each language as a locale, for dates and numbers and the page's `lang`: Chinese is Simplified Chinese. */
+const LOCALES: Record<Spoken, string> = { en: "en", fr: "fr", zh: "zh-CN" };
 
-/** The language the app speaks: the one chosen, or the system's when it is French. */
-export function spoken(): Spoken {
-  const chosen = getPrefs().language;
-  if (chosen === "en" || chosen === "fr") return chosen;
-  return systemSpeaks("fr") ? "fr" : "en";
+/**
+ * Whether `locale` (a BCP 47 tag, such as navigator.language) writes Simplified
+ * Chinese: zh-CN, zh-SG, zh-Hans-…, or a bare zh. Not zh-TW, zh-HK, zh-MO or
+ * zh-Hant-…, written in traditional characters.
+ */
+export function simplifiedChinese(locale: string): boolean {
+  const [language, ...rest] = locale.toLowerCase().replace(/_/g, "-").split("-");
+  if (language !== "zh") return false;
+  if (rest.includes("hans")) return true;
+  if (rest.includes("hant")) return false;
+  return !rest.some((part) => part === "tw" || part === "hk" || part === "mo");
 }
 
-/** For dates and numbers: the system's own locale when it speaks the app's language (fr-CH, say), or the language. */
+/** Whether the system's locale speaks `language`: French in any country, Chinese only in simplified characters. */
+const systemSpeaks = (language: Spoken) =>
+  language === "zh" ? simplifiedChinese(navigator.language) : navigator.language.toLowerCase().startsWith(language);
+
+/** The language the app speaks: the one chosen, or the system's when it is French or Simplified Chinese. */
+export function spoken(): Spoken {
+  const chosen = getPrefs().language;
+  if (chosen === "en" || chosen === "fr" || chosen === "zh") return chosen;
+  if (systemSpeaks("fr")) return "fr";
+  return systemSpeaks("zh") ? "zh" : "en";
+}
+
+/** For dates and numbers: the system's own locale when it speaks the app's language (fr-CH, say), or the language's (zh-CN). */
 export function appLocale(): string {
   const language = spoken();
-  return systemSpeaks(language) ? navigator.language : language;
+  return systemSpeaks(language) ? navigator.language : LOCALES[language];
+}
+
+/** The page's `lang`, for screen readers, spelling and the fonts of Chinese characters: zh-CN for Chinese. */
+export function spokenTag(): string {
+  return LOCALES[spoken()];
 }
 
 const fill = (text: string, values: Record<string, string | number>) =>

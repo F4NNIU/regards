@@ -1,0 +1,26 @@
+<section id="adr-code">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 8: Ship and contribute</p>
+<h2>Write an ADR before a significant design change</h2>
+<div class="split" style="grid-template-columns:900px 1fr; gap:48px">
+<div class="col" style="gap:12px">
+<p class="small muted">The template in docs/adr/README.md, headings only</p>
+<pre class="code"><span class="ck"># ADR-NNNN: Title</span>
+- **Status:** Proposed | Accepted | Superseded by ADR-NNNN
+- **Date:** YYYY-MM-DD
+- **Deciders:** …
+<span class="ck">## Context</span>
+<span class="ck">## Decision</span>
+<span class="ck">## Alternatives considered</span>
+<span class="ck">## Consequences</span>
+<span class="ck">## References</span></pre>
+</div>
+<div class="col" style="gap:20px">
+<div class="card" style="padding:20px 26px; gap:6px"><p class="kicker">When</p><p>“Significant design changes need an Architecture Decision Record … open it as <span class="mono">Proposed</span>.” (CONTRIBUTING §4)</p></div>
+<div class="card" style="padding:20px 26px; gap:6px"><p class="kicker">Status</p><p><span class="mono">Proposed</span>, <span class="mono">Accepted</span>, <span class="mono">Superseded by ADR-NNNN</span>, <span class="mono">Rejected</span>. “ADRs are immutable once accepted”: a new one supersedes.</p></div>
+</div>
+</div>
+<div class="note inreg" style="margin-top:24px"><p class="tag">One of the 21: ADR-0020, voice and notes</p><p>Proposed in PR #143, accepted after a reviewed prototype in #148, then built in “Small PRs, in order”: store #150, daemon #155, CLI and MCP #152.</p></div>
+<p class="files"><b>Files</b>docs/adr/README.md, CONTRIBUTING.md, docs/adr/0020-voice-and-notes.md</p>
+<aside>Architecture Decision Records live in docs/adr, one numbered file each, listed in the index in docs/adr/README.md. CONTRIBUTING section 4 says when to write one: for a significant design change, copying the template from the index and opening it as Proposed, which means it waits for the project owner's confirmation. The template has a status, a date and who decides, then five sections: the context, the decision stated precisely, the alternatives considered with why each was not chosen, the consequences, and references. Status values are Proposed, Accepted, Superseded by another ADR, and Rejected. ADRs are immutable once accepted: to change a decision you write a new ADR that supersedes the old one and update the old one's status, as ADR-0018 did to ADR-0016. There are 21 today. ADR-0020 shows the path: it was proposed in pull request 143, accepted with its prototype in 148, and then built in small pull requests in the order it set: the store, the protocol and daemon, then the CLI and MCP tools. When what was built differs from the plan, an Implementation note records it without changing the decision; pull request 391 did that for ADR-0006, where the pipe is named from the data folder and the development TCP flag was never built.</aside>
+</section>

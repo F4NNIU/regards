@@ -1,0 +1,29 @@
+<section id="mime-code">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 6: Actions and sending</p>
+<h2>The bytes are built once and frozen in the outbox</h2>
+<!-- 294 wide, 48 apart: 0, 342, 684, 1026, 1368 (296) -->
+<div class="host" style="height:100px">
+<div class="node n-store" style="left:0px; top:0px; width:294px; height:100px"><p><b>The draft</b></p><p class="sub mono">drafts</p></div>
+<div class="node n-core" style="left:342px; top:0px; width:294px; height:100px"><p class="mono"><b>outgoing()</b></p><p class="sub">in <span class="mono">queue_send</span></p></div>
+<div class="node n-core" style="left:684px; top:0px; width:294px; height:100px"><p class="mono"><b>Outgoing::build</b></p><p class="sub">mail-builder 1.0.0</p></div>
+<div class="node n-store" style="left:1026px; top:0px; width:294px; height:100px"><p class="mono"><b>outbox.mime</b></p><p class="sub">and its SHA-256</p></div>
+<div class="node n-net" style="left:1368px; top:0px; width:296px; height:100px"><p><b>SMTP, then APPEND</b></p><p class="sub">the same bytes</p></div>
+<x-connector class="ln" x1="294" y1="50" x2="342" y2="50"></x-connector>
+<x-connector class="ln" x1="636" y1="50" x2="684" y2="50"></x-connector>
+<x-connector class="ln" x1="978" y1="50" x2="1026" y2="50"></x-connector>
+<x-connector class="ln" x1="1320" y1="50" x2="1368" y2="50"></x-connector>
+</div>
+<table class="tbl" style="table-layout:fixed; margin-top:20px">
+<tr><th style="width:360px">Part</th><th style="width:800px">What Regards writes</th><th>Code</th></tr>
+<tr><td>Message-ID</td><td>128 random bits in hex, then <span class="mono">@alice.example</span></td><td class="mono">new_message_id</td></tr>
+<tr><td>Date</td><td>In UTC, for when it goes</td><td class="mono">outgoing</td></tr>
+<tr><td>Bcc</td><td>In the SMTP envelope only, never a header</td><td class="mono">Outgoing::finish</td></tr>
+<tr><td>In-Reply-To, References</td><td>From the draft; at most 20 references</td><td class="mono">reply_references</td></tr>
+<tr><td>Body</td><td>Text and HTML; images related, files mixed</td><td class="mono">Outgoing::build</td></tr>
+<tr><td>Copy in Sent</td><td>Marked read; Gmail and Microsoft file their own</td><td class="mono">copy_to_sent</td></tr>
+</table>
+<div class="note why" style="margin-top:18px"><p class="tag">Why freeze the bytes</p><p>Rebuilt at send time, a message could drift from what was shown. Built once and hashed, a retry and the Sent copy are the same message (ADR-0010).</p></div>
+<p class="files"><b>Files</b>crates/regards-core/src/compose.rs, crates/regards-daemon/src/compose.rs, crates/regards-daemon/src/sender.rs</p>
+<aside>Alice presses Send on "Lunch on Friday?". draft.send runs compose::send, then queue_send: in one write it checks the draft has not changed, makes a new Message-ID on her domain with new_message_id, 16 random bytes in hex, never the machine's name, and turns the draft into an Outgoing with outgoing(), dated for when it goes, so a scheduled message does not arrive looking old. Outgoing::build refuses a message with no recipients, then writes the MIME with mail-builder: plain text, and HTML when the draft is formatted; images in the text go in multipart/related, files in multipart/mixed. To and Cc become headers; Bcc only joins the SMTP envelope, from Outgoing::recipients. In-Reply-To and References come from the draft; reply_references keeps the thread's root and the newest, at most 20, MAX_REFERENCES. outbox::queue stores those bytes with their SHA-256. After the send, copy_to_sent appends the same bytes to Sent, marked read, unless the IMAP host is Gmail's or Microsoft's, which file their own; it tries up to 10 times, MAX_COPY_ATTEMPTS. Drafts saved to the server use build_draft, which keeps Bcc.</aside>
+</section>

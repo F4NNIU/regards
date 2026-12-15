@@ -10,6 +10,12 @@
 //!   running and where to quit it (the onboarding ADR-0017 asks for).
 //! - **At login** the app starts with [`BACKGROUND_ARG`] and no window.
 //!   Development builds never register themselves to start at login.
+//! - **The window's memory** (Windows): its WebView holds about 100 MB the
+//!   service does not need. A window hidden in the tray for [`PARK_AFTER`] is
+//!   let go, and one is not made at login at all; [`show`] makes it again,
+//!   on the inbox. Not while a message is being written in it
+//!   ([`window_keep`]). On macOS and Linux the window stays: the Dock's and
+//!   the launcher's count are set through it.
 //! - **The settings** live in `desktop.json` in the data directory: background
 //!   mode, and whether to show notifications ([`crate::notify`]), both on by
 //!   default; and whether to check for updates ([`crate::updates`]), not
@@ -23,11 +29,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{App, AppHandle, Manager, State, Wry};
+use tauri::{App, AppHandle, Manager, State, WebviewWindowBuilder, Wry};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_window_state::{StateFlags, WindowExt};
@@ -55,7 +61,7 @@ struct Settings {
     detailed_logs: bool,
     /// The unread count on the taskbar or dock.
     badge: BadgeChoices,
-    /// The window's language (`en`, `fr`), for what the shell writes itself.
+    /// The window's language (`en`, `fr`, `zh`), for what the shell writes itself.
     language: Option<String>,
 }
 
@@ -128,7 +134,10 @@ impl Background {
     /// The window's language: what the shell writes itself follows it, the
     /// tray at once; kept for the next start.
     pub(crate) fn set_language(&self, language: &str) -> Result<(), String> {
-        let language = if language == "fr" { "fr" } else { "en" };
+        let language = match language {
+            "fr" | "zh" => language,
+            _ => "en",
+        };
         {
             let mut kept = self.language.lock().expect("never poisoned");
             if kept.as_deref() == Some(language) {
@@ -362,11 +371,13 @@ pub(crate) fn setup(app: &App) -> tauri::Result<()> {
     *background.quit_item.lock().expect("never poisoned") = Some(quit.clone());
 
     let mut tray = TrayIconBuilder::with_id("main")
-        .tooltip("Regards")
+        .tooltip(crate::dev::named("Regards"))
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(move |app, event| match event.id.as_ref() {
-            "open" => show(app),
+            "open" => {
+                show(app);
+            }
             "background" => {
                 // The menu has already toggled its check mark.
                 let on = check.is_checked().unwrap_or(true);
@@ -410,8 +421,141 @@ pub(crate) fn setup(app: &App) -> tauri::Result<()> {
     let at_login = std::env::args().any(|arg| arg == BACKGROUND_ARG);
     if !(at_login && on) {
         show(app.handle());
+    } else if LET_GO {
+        // Made when it is first opened.
+        PARKED.store(true, Ordering::SeqCst);
+    } else {
+        make_main(app.handle(), false);
     }
     Ok(())
+}
+
+/// Whether the main window is let go while it waits in the tray, to give
+/// its WebView's memory back (see the module docs).
+const LET_GO: bool = cfg!(windows);
+
+/// How long the main window waits hidden in the tray before it is let go:
+/// opened again sooner, it comes back at once, as it was left.
+const PARK_AFTER: Duration = Duration::from_secs(5 * 60);
+
+/// The main window is not there on purpose: let go in the tray, or not made
+/// at login. Regards then stays when its last window closes (`main.rs`).
+static PARKED: AtomicBool = AtomicBool::new(false);
+
+/// Set while the main window is being made, so a second click does not
+/// make another.
+static MAKING: AtomicBool = AtomicBool::new(false);
+
+/// The main window being made is to be shown once it is there.
+static SHOW_MADE: AtomicBool = AtomicBool::new(false);
+
+/// Counts the times the main window was closed into the tray: a wait to let
+/// it go stands only if no later close started another.
+static HIDES: AtomicU64 = AtomicU64::new(0);
+
+/// The main window's page has a message being written: keep the window.
+static KEEP: AtomicBool = AtomicBool::new(false);
+
+/// Whether the main window is not there on purpose ([`PARKED`]).
+pub(crate) fn parked() -> bool {
+    PARKED.load(Ordering::SeqCst)
+}
+
+/// The main window was closed into the tray: let it go once it has waited
+/// there for [`PARK_AFTER`], unless it was opened again or is kept.
+pub(crate) fn park_later(app: &AppHandle) {
+    if !LET_GO {
+        return;
+    }
+    let hide = HIDES.fetch_add(1, Ordering::SeqCst) + 1;
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(park_after()).await;
+        if HIDES.load(Ordering::SeqCst) != hide || KEEP.load(Ordering::SeqCst) {
+            return;
+        }
+        let Some(window) = app.get_webview_window("main") else {
+            return;
+        };
+        if window.is_visible().unwrap_or(true) {
+            return;
+        }
+        // Before it goes: Regards must not quit with its last window.
+        PARKED.store(true, Ordering::SeqCst);
+        if let Err(error) = window.destroy() {
+            PARKED.store(false, Ordering::SeqCst);
+            crate::applog::app_log!("window: {error}");
+        }
+    });
+}
+
+/// [`PARK_AFTER`]; in a development build, `REGARDS_PARK_AFTER_SECS` if set,
+/// to try it without waiting.
+fn park_after() -> Duration {
+    #[cfg(debug_assertions)]
+    if let Some(secs) = std::env::var("REGARDS_PARK_AFTER_SECS")
+        .ok()
+        .and_then(|secs| secs.parse().ok())
+    {
+        return Duration::from_secs(secs);
+    }
+    PARK_AFTER
+}
+
+/// While a message is being written in the main window, it is kept when it
+/// waits in the tray: the message is still open when it comes back. Other
+/// windows' word is not taken: they are never let go.
+#[tauri::command]
+pub(crate) fn window_keep(window: tauri::Window, keep: bool) {
+    if window.label() == "main" {
+        KEEP.store(keep, Ordering::SeqCst);
+    }
+}
+
+/// Make the main window from its configuration (`create: false` there),
+/// shown or not. Async: on Windows a window made on the event loop's own
+/// thread can hang.
+fn make_main(app: &AppHandle, shown: bool) {
+    if shown {
+        SHOW_MADE.store(true, Ordering::SeqCst);
+    }
+    if MAKING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let made = match app.config().app.windows.iter().find(|config| config.label == "main") {
+            Some(config) => WebviewWindowBuilder::from_config(&app, config)
+                .and_then(|builder| builder.build())
+                .map_err(|error| error.to_string()),
+            None => Err("no main window in the configuration".to_owned()),
+        };
+        MAKING.store(false, Ordering::SeqCst);
+        if let Err(error) = made {
+            // The tray can try again.
+            SHOW_MADE.store(false, Ordering::SeqCst);
+            crate::applog::app_log!("window: {error}");
+            return;
+        }
+        // A new page: nothing is being written in it yet.
+        KEEP.store(false, Ordering::SeqCst);
+        PARKED.store(false, Ordering::SeqCst);
+        if SHOW_MADE.swap(false, Ordering::SeqCst) {
+            // Put back as it was left, and shown, on the event loop's thread
+            // once the window is all there. From here, the window-state
+            // plugin's restore would hold its lock while waiting for that
+            // thread, which needs the lock to finish the window: both stop.
+            PLACED.store(false, Ordering::Relaxed);
+            let shown = app.clone();
+            if let Err(error) = app.run_on_main_thread(move || {
+                show(&shown);
+            }) {
+                crate::applog::app_log!("window: {error}");
+            }
+        }
+        // The taskbar's count is drawn on the window: on this one now.
+        app.state::<crate::badge::Badge>().poke();
+    });
 }
 
 /// What of the main window comes back as it was left: its size, its place
@@ -424,16 +568,22 @@ pub(crate) const WINDOW_STATE: StateFlags = StateFlags::SIZE
 /// is made: a maximised one would otherwise appear when Regards starts at login.
 static PLACED: AtomicBool = AtomicBool::new(false);
 
-/// Bring the window back (from the tray, or a second launch).
-pub(crate) fn show(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        if !PLACED.swap(true, Ordering::Relaxed) {
-            let _ = window.restore_state(WINDOW_STATE);
-        }
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
+/// Bring the window back (from the tray, or a second launch), made again
+/// if it is not there (at start, or let go in the tray). Whether it is being
+/// made: its page is not there yet to be told anything, and must ask
+/// ([`crate::links::open`]).
+pub(crate) fn show(app: &AppHandle) -> bool {
+    let Some(window) = app.get_webview_window("main") else {
+        make_main(app, true);
+        return true;
+    };
+    if !PLACED.swap(true, Ordering::Relaxed) {
+        let _ = window.restore_state(WINDOW_STATE);
     }
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_focus();
+    false
 }
 
 /// Set while "Quit Regards?" is asked, so quitting again does not ask twice.
@@ -523,7 +673,10 @@ fn waiting_text(waiting: DaemonWaitingResult) -> Option<String> {
     let list = match parts.as_slice() {
         [] => return None,
         [one] => one.clone(),
-        [rest @ .., last] => crate::lang::tr_with("{first} and {last}", &[("first", &rest.join(", ")), ("last", last)]),
+        [rest @ .., last] => crate::lang::tr_with(
+            "{first} and {last}",
+            &[("first", &rest.join(crate::lang::tr(", "))), ("last", last)],
+        ),
     };
     let sentence = if one_thing {
         "{list} is waiting. Regards sends messages and brings mail back only while it runs: after you quit, they wait until you open it again."

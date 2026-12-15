@@ -118,6 +118,37 @@ pub(crate) const TOOLS: &[Tool] = &[
         read_only: true,
     },
     Tool {
+        name: "request_access",
+        description: "Ask the person to open accounts to agents, when `accounts` lists none or not the one \
+                      you need. They answer in the Regards app they already use, under Settings › Agents: \
+                      they choose the accounts and the level, or decline. Ask for the level the task needs \
+                      (read to read, triage for drafts and sorting, send to send), name the account if you \
+                      know its address, and say why. Then tell the person, and run `accounts` again once \
+                      they have answered; don't ask again while one waits. The answer is the same whether \
+                      or not the account named exists.",
+        access: Access::Off,
+        method: "access.ask",
+        params: &[
+            first(
+                "level",
+                Kind::OneOf(&["read", "triage", "send"]),
+                "What the task needs: read, triage or send.",
+            ),
+            param(
+                "account",
+                Kind::Text,
+                "The account's email address, if you know which one.",
+            ),
+            param(
+                "reason",
+                Kind::Text,
+                "Why, in a sentence the person reads (300 characters at most).",
+            ),
+        ],
+        links: Links::None,
+        read_only: false,
+    },
+    Tool {
         name: "folders",
         description: "An account's folders, with their role (inbox, sent, archive, trash …) and unread counts.",
         access: Access::Read,
@@ -192,6 +223,30 @@ pub(crate) const TOOLS: &[Tool] = &[
             first("query", Kind::Words, "The start of a name or an address."),
             param("account_id", Kind::Text, "Only this account's people."),
             param("limit", Kind::Integer, "How many (default 8, at most 50)."),
+        ],
+        links: Links::None,
+        read_only: true,
+    },
+    Tool {
+        name: "contacts",
+        description: "The person's contacts, read from the contacts server they connected in Regards \
+                      (read-only): by the start of a word of a name, nickname, organization or \
+                      address, accents aside (empty: every one, by name). Each with its addresses, \
+                      phones, organization, title and the address book it is in.",
+        access: Access::Read,
+        method: "contacts.search",
+        params: &[
+            first(
+                "query",
+                Kind::Words,
+                "The start of a name, an organization or an address.",
+            ),
+            param(
+                "account_id",
+                Kind::Text,
+                "Only the contacts from this account's server.",
+            ),
+            param("limit", Kind::Integer, "How many (default 20, at most 200)."),
         ],
         links: Links::None,
         read_only: true,
@@ -655,6 +710,7 @@ pub(crate) fn request(tool: &Tool, args: &Map<String, Value>) -> Result<Value, S
     };
     Ok(match tool.name {
         "accounts" => Value::Null,
+        "request_access" => json!({ "level": text("level"), "account": text("account"), "reason": text("reason") }),
         "folders" => json!({ "account_id": text("account_id") }),
         "messages" => json!({
             "mailbox_id": number("mailbox_id"),
@@ -668,7 +724,7 @@ pub(crate) fn request(tool: &Tool, args: &Map<String, Value>) -> Result<Value, S
             "limit": number("limit"),
             "before": cursor,
         }),
-        "people" => json!({
+        "people" | "contacts" => json!({
             "query": text("query").unwrap_or_default(),
             "account_id": text("account_id"),
             "limit": number("limit"),
@@ -827,9 +883,26 @@ pub(crate) async fn run(client: &mut Client, tool: &Tool, args: &Map<String, Val
     }
 }
 
-/// Accounts as agents need them: not their server settings.
+/// What an empty `accounts` means. The same words whether the person has
+/// accounts or not: one closed to agents stays invisible (ADR-0012 §2).
+pub(crate) const NO_ACCOUNTS_HINT: &str = "No account is open to agents. Every account in Regards is closed to agents \
+     until its owner opens it, in the Regards app under Settings › Agents, at Read, Triage or Send. Ask for \
+     the access the task needs with `request_access` (`regards request-access` on the command line): the \
+     person answers in the app. Run `accounts` again once they have.";
+
+/// The same, for people at the command line.
+pub(crate) const NO_ACCOUNTS_TEXT: &str = "No account is open to agents. Every account in Regards is closed to agents \
+     until its owner opens it, in the Regards app under Settings › Agents. Ask for the access you need with \
+     `regards request-access <LEVEL> [--account <ADDRESS>] [--reason <WHY>]`, then run `regards accounts` \
+     again once the person has answered.";
+
+/// Accounts as agents need them: not their server settings. An empty list
+/// carries a hint, so that "closed to agents" does not read as "none".
 fn brief_accounts(result: Value) -> Value {
     let Value::Array(accounts) = result else { return result };
+    if accounts.is_empty() {
+        return json!({ "accounts": [], "hint": NO_ACCOUNTS_HINT });
+    }
     let brief: Vec<Value> = accounts
         .into_iter()
         .map(|account| {
@@ -1018,6 +1091,23 @@ mod tests {
     }
 
     #[test]
+    fn accounts_are_brief_and_an_empty_list_says_why() {
+        let empty = brief_accounts(json!([]));
+        assert_eq!(empty["accounts"], json!([]));
+        assert_eq!(empty["hint"], json!(NO_ACCOUNTS_HINT));
+        let one = brief_accounts(json!([{
+            "id": "a1", "email": "ada@example.test", "display_name": "Ada",
+            "agent_access": "read", "imap": { "host": "imap.example.test" },
+        }]));
+        assert_eq!(
+            one,
+            json!({ "accounts": [{
+                "id": "a1", "email": "ada@example.test", "display_name": "Ada", "agent_access": "read",
+            }] })
+        );
+    }
+
+    #[test]
     fn every_request_is_what_its_daemon_method_reads() {
         use regards_ipc::protocol::*;
         fn reads<T: serde::de::DeserializeOwned>(name: &str, value: Value) {
@@ -1049,6 +1139,7 @@ mod tests {
                 methods::MESSAGE_LIST => reads::<MessageListParams>(name, request),
                 methods::SEARCH | methods::SEARCH_SERVER => reads::<SearchParams>(name, request),
                 methods::PEOPLE_SUGGEST => reads::<PeopleSuggestParams>(name, request),
+                methods::CONTACTS_SEARCH => reads::<ContactsSearchParams>(name, request),
                 methods::MESSAGE_GET | methods::THREAD_GET | methods::DRAFT_FORWARD | methods::DRAFT_AGAIN => {
                     reads::<MessageRef>(name, request)
                 }
@@ -1073,6 +1164,7 @@ mod tests {
                 methods::DRAFT_UPDATE => reads::<DraftUpdateParams>(name, request),
                 methods::DRAFT_SEND => reads::<DraftSendParams>(name, request),
                 methods::HOLD_GET => reads::<HoldRef>(name, request),
+                methods::ACCESS_ASK => reads::<AccessAskParams>(name, request),
                 methods::MEMORY_GET => reads::<MemoryParams>(name, request),
                 methods::SERVER_STATUS => reads::<ServerStatusParams>(name, request),
                 methods::NOTE_ADD => reads::<NoteAddParams>(name, request),
@@ -1085,6 +1177,20 @@ mod tests {
 
     #[test]
     fn arguments_become_what_the_daemon_takes() {
+        let ask = find("request_access").unwrap();
+        assert_eq!(
+            request(
+                ask,
+                &args(json!({ "level": "triage", "account": "hello@example.test", "reason": "Drafts" }))
+            )
+            .unwrap(),
+            json!({ "level": "triage", "account": "hello@example.test", "reason": "Drafts" })
+        );
+        assert_eq!(
+            request(ask, &args(json!({ "level": "read" }))).unwrap(),
+            json!({ "level": "read", "account": null, "reason": null })
+        );
+        assert!(request(ask, &Map::new()).is_err(), "says the level");
         let send = find("send").unwrap();
         assert_eq!(
             request(send, &args(json!({ "draft_id": 4, "at": "2026-10-20T11:00:00+02:00" }))).unwrap(),

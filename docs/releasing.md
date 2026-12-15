@@ -25,10 +25,13 @@ Development builds don't need any of this: Cargo builds `regards` into the same 
    - `apps/desktop/src-tauri/tauri.conf.json`.
 
    Commit through a pull request, as usual. CI fails when they differ ([`scripts/check-version.mjs`](../apps/desktop/scripts/check-version.mjs)).
+
+   Before the tag, look for an open issue with the label `advisories`: the dependencies are checked for known vulnerabilities every day on `main` ([CONTRIBUTING.md](../CONTRIBUTING.md#7-advisories)), not at the tag. No release is cut with one open; to check again right now, start the *Advisories* workflow by hand.
 2. **Tag the merged commit** `v<version>`, for example `git tag v0.1.0 && git push origin v0.1.0`. The workflow then:
    - checks that the tag matches the version;
    - creates a **draft** release;
-   - builds:
+   - **waits for the owner's approval**, because the builds use the update key (see [The update key](#the-update-key)): on the run's page, *Review deployments*, tick `release`, *Approve and deploy*;
+   - builds, from scratch: a release restores no cache, since a cache is written by other runs and would go into the installers unchecked:
      - **Windows, x64 and ARM64:** the NSIS installer, one for each. Its [hooks](../apps/desktop/src-tauri/windows/hooks.nsh) close the app and run `regards daemon stop` before files are replaced or removed, because in background mode the daemon keeps running, and Windows won't replace a running program. If something else still holds `regards.exe` (an agent's `regards mcp`), the installer asks to close it and try again, and a silent install stops with exit code 2 instead of replacing only some of the files. An MSI would need the same, so none is built. The installer speaks English and French, and follows the language of Windows. When *Delete the application data* is ticked, the uninstaller runs `regards erase` (a hidden command, refused while a daemon runs): the passwords in the credential store, the mail, the settings and the logs go, as with Support › Remove everything;
      - **macOS:** Apple silicon and Intel, as DMG;
      - **Linux, x64 and ARM64:** deb, rpm and AppImage, built on Ubuntu 22.04 so they run on more systems;
@@ -37,7 +40,7 @@ Development builds don't need any of this: Cargo builds `regards` into the same 
    - uploads the bundles to the draft, each with its update signature (`.sig`), and for macOS the packed app an installed copy updates from (`.app.tar.gz`);
    - writes the update manifest, `latest.json`, and uploads it too (see [Updates](#updates)).
 
-   It can also be started by hand (*Run workflow*) for an existing tag.
+   It can also be started by hand (*Run workflow*) for an existing tag. Choose that tag in *Use workflow from*, not `main`, because only a tag may use the `release` environment: `gh workflow run release.yml --ref v0.5.0 -f tag=v0.5.0`.
 3. **Try the installers**, at least on one system, then publish the draft. Nothing is published before that.
 4. **Read the website** ([`website/`](../website/README.md)) against this release. The version and the download buttons follow by themselves; the words do not. Change both languages wherever the page no longer says what the release does: features, installers, signing, updates.
 
@@ -71,7 +74,7 @@ In the app (`apps/desktop/src-tauri/src/updates.rs`):
 - **Asked once:** the app asks the person whether to check for updates. It doesn't check until they say yes, because a check tells GitHub the computer's address ([privacy](privacy.md)).
 - **When on:** it asks GitHub's API for the latest release once a day.
 - **When there is a later version:** a later release (not a draft or pre-release, with a page in this repository) is told once, by a notification and the `update_available` event.
-- **Installing it:** in Settings › About, *Install and restart* downloads the new version, checks its signature, installs it and starts Regards again. This is [Tauri's updater](https://v2.tauri.app/plugin/updater/), used from Rust only. Nothing is downloaded before the person asks. If installing fails, or in a copy that can't replace itself (a development build), *Download* opens the release page instead.
+- **Installing it:** in Settings › Support, *Install and restart* downloads the new version, checks its signature, installs it and starts Regards again. This is [Tauri's updater](https://v2.tauri.app/plugin/updater/), used from Rust only. Nothing is downloaded before the person asks. If installing fails, or in a copy that can't replace itself (a development build), *Download* opens the release page instead.
 
 Publishing a release (above) is all it takes for installed copies to learn of it and install it. Versions up to 0.3.0 have no updater: they are told of a later version, and the person downloads it.
 
@@ -92,7 +95,7 @@ A release whose `latest.json` is missing is still announced, but can't be instal
 
 Update files are signed with a key pair made for this (`npm run tauri signer generate`); it has nothing to do with Windows code signing.
 - **The public key** is in `tauri.conf.json` (`plugins.updater.pubkey`). An installed copy refuses any file the private key didn't sign.
-- **The private key** is the repository secret `TAURI_SIGNING_PRIVATE_KEY`, with `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` if it has a password. The owner keeps a copy outside the repository. The workflow stops when the secret is missing.
+- **The private key** is the secret `TAURI_SIGNING_PRIVATE_KEY`, with `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` if it has a password. It belongs to the `release` environment (Settings › Environments), not to the repository: only a `v*` tag may use that environment, and its jobs wait for the owner's approval, so a workflow pushed on another branch can't read the key. The owner keeps a copy outside the repository, in a password manager or offline. The workflow stops when the secret is missing.
 - **Don't lose it, and don't change it.** Installed copies only trust that key: with another one, they can't update by themselves any more, and everyone has to download an installer by hand once.
 
 The workflow builds with [`tauri.updater.json`](../apps/desktop/src-tauri/tauri.updater.json) on top of the release configuration, which makes the signatures. A local `npm run release` doesn't, so it needs no key. To make them locally, set `TAURI_SIGNING_PRIVATE_KEY` (the key, or the path of its file) and run `npm run release -- --config src-tauri/tauri.updater.json`.

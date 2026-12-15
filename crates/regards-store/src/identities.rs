@@ -99,6 +99,23 @@ pub fn for_addresses(conn: &Connection, account_id: &str, addresses: &[&str]) ->
     Ok(None)
 }
 
+/// The identity any account has at one of `addresses`, the first of
+/// `addresses` that matches; among accounts, the oldest identity's.
+///
+/// For the composer's *offer* only: the person is asked before a reply or
+/// forward goes out from another account's identity, and only a pair they
+/// declare switches the account by itself — whoever sent the mail wrote
+/// these headers, so a match must never decide a From on its own.
+pub fn for_address_any_account(conn: &Connection, addresses: &[&str]) -> Result<Option<Identity>, StoreError> {
+    let mut statement = conn.prepare_cached(&format!("{SELECT} WHERE lower(i.email) = lower(?1) ORDER BY i.id"))?;
+    for address in addresses {
+        if let Some(found) = statement.query_row(params![address], from_row).optional()? {
+            return Ok(Some(found));
+        }
+    }
+    Ok(None)
+}
+
 /// Add an identity; the first of an account becomes its default.
 pub fn add(tx: &Transaction<'_>, account_id: &str, fields: &Fields, now: i64) -> Result<i64, StoreError> {
     signature_exists(tx, fields.signature_id)?;

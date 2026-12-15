@@ -34,8 +34,10 @@ async fn the_mail_commands_reach_the_daemon_and_answer_in_json() {
     let data = temp.path();
 
     // Nothing open to agents: nothing listed, nothing found.
+    // An empty list says where accounts are opened to agents.
     let (code, accounts) = regards(data, &["accounts"]).await;
-    assert_eq!((code, accounts), (0, serde_json::json!({ "accounts": [] })));
+    assert_eq!((code, &accounts["accounts"]), (0, &serde_json::json!([])));
+    assert!(accounts["hint"].as_str().unwrap().contains("Settings › Agents"));
     let (code, found) = regards(data, &["search", "garden", "from:lena"]).await;
     assert_eq!(code, 0);
     assert_eq!(found["messages"], serde_json::json!([]));
@@ -136,9 +138,10 @@ async fn regards_mcp_serves_the_same_tools_over_stdio() {
     assert!(names.contains(&"search") && names.contains(&"send") && names.contains(&"hold"));
     assert_eq!(accounts["result"]["isError"], false);
     assert_eq!(
-        accounts["result"]["structuredContent"],
-        serde_json::json!({ "accounts": [] })
+        accounts["result"]["structuredContent"]["accounts"],
+        serde_json::json!([])
     );
+    assert!(accounts["result"]["structuredContent"]["hint"].is_string());
     assert_eq!(missing["result"]["isError"], true);
     assert_eq!(missing["result"]["structuredContent"]["error"]["code"], -32004);
     assert!(status.success(), "ends when its input does");

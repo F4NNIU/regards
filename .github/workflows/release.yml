@@ -5,7 +5,8 @@ name: Release
 # and puts them on a draft GitHub release. Nothing is published: the owner
 # reads the draft and publishes it. Each file comes with an update signature,
 # and the release with `latest.json`: what installed copies update from
-# (docs/releasing.md, "Updates").
+# (docs/releasing.md, "Updates"). The bundles wait for the owner's approval:
+# they use the update key (the `release` environment).
 #
 # Not signed yet: Windows signing (SignPath Foundation, docs/code-signing.md)
 # comes once the project is accepted; macOS notarisation needs the Apple
@@ -65,6 +66,11 @@ jobs:
   bundle:
     name: Bundle (${{ matrix.name }})
     needs: draft
+    # The update key is a secret of this environment, not of the repository:
+    # only a `v*` tag may use it, and these jobs wait until the owner
+    # approves (Review deployments). A workflow pushed on another branch
+    # can't read it (docs/releasing.md, "The update key").
+    environment: release
     strategy:
       fail-fast: false
       matrix:
@@ -107,14 +113,12 @@ jobs:
         with:
           toolchain: stable
           targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
-        with:
-          key: release-${{ matrix.target }}
+      # No cache, for Cargo or npm: a tag's run may restore what runs on main
+      # saved, and a cache that one of them spoiled would go into the
+      # installers, next to the update key. A release builds from scratch.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: apps/desktop/package-lock.json
       - name: Linux system libraries for Tauri (WebKitGTK)
         if: runner.os == 'Linux'
         run: |

@@ -1,0 +1,41 @@
+<section id="outbox-code">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 6: Actions and sending</p>
+<h2>A guarded claim sends each message at most once</h2>
+<!-- D 0,0,160,110  Q 330,0,240,110  S 750,0,260,110  T 1200,0,464,110  H 340,270,220,100  F 600,270,200,100  U 960,270,240,100 -->
+<div class="host" style="height:370px">
+<div class="node n-store" style="left:0px; top:0px; width:160px; height:110px"><p class="mono"><b>draft</b></p></div>
+<div class="node n-store" style="left:330px; top:0px; width:240px; height:110px"><p class="mono"><b>queued</b></p><p class="sub">undo window</p></div>
+<div class="node n-store" style="left:750px; top:0px; width:260px; height:110px"><p class="mono"><b>sending</b></p><p class="sub">SMTP submit</p></div>
+<div class="node n-store" style="left:1200px; top:0px; width:464px; height:110px"><p class="mono"><b>sent</b></p><p class="sub"><span class="mono">copy_to_sent</span>, then <span class="mono">finish</span></p></div>
+<div class="node n-store" style="left:340px; top:270px; width:220px; height:100px"><p class="mono"><b>held</b></p><p class="sub">found late</p></div>
+<div class="node n-store" style="left:600px; top:270px; width:200px; height:100px"><p class="mono"><b>failed</b></p></div>
+<div class="node n-store" style="left:960px; top:270px; width:240px; height:100px"><p class="mono"><b>uncertain</b></p><p class="sub">may have gone</p></div>
+<x-connector class="ln" x1="160" y1="40" x2="330" y2="40"></x-connector>
+<x-connector class="ln-d" x1="330" y1="75" x2="160" y2="75"></x-connector>
+<x-connector class="ln-g" x1="570" y1="40" x2="750" y2="40"></x-connector>
+<x-connector class="ln-d" x1="750" y1="75" x2="570" y2="75"></x-connector>
+<x-connector class="ln-g" x1="1010" y1="55" x2="1200" y2="55"></x-connector>
+<x-connector class="ln" x1="450" y1="110" x2="450" y2="270" head="both"></x-connector>
+<x-connector class="ln" x1="880" y1="110" x2="800" y2="320" route="vh"></x-connector>
+<x-connector class="ln" x1="880" y1="110" x2="960" y2="320" route="vh"></x-connector>
+<p class="lbl mono" style="left:168px; top:0px; width:154px; text-align:center">queue</p>
+<p class="lbl mono" style="left:168px; top:84px; width:154px; text-align:center">take_back</p>
+<p class="lbl lbl-g mono" style="left:578px; top:0px; width:164px; text-align:center">claim</p>
+<p class="lbl mono" style="left:578px; top:84px; width:164px; text-align:center">retry_later</p>
+<p class="lbl lbl-g mono" style="left:1018px; top:14px; width:174px; text-align:center">sent</p>
+<p class="lbl mono" style="left:120px; top:170px; width:320px; text-align:right">hold, reschedule</p>
+<p class="lbl" style="left:560px; top:170px; width:310px; text-align:right"><span class="mono">NotSent</span>, <span class="mono">SignIn</span></p>
+<p class="lbl" style="left:890px; top:170px; width:300px"><span class="mono">Uncertain</span>, a crash</p>
+</div>
+<div class="split" style="grid-template-columns:1100px 1fr; gap:40px; margin-top:28px">
+<pre class="code">Ok(tx.execute(
+    <span class="cs">"UPDATE outbox SET state = 'sending', attempts = attempts + 1 \</span>
+<span class="cs">     WHERE id = ?1 AND state = 'queued' … AND undo_until &lt;= ?2 …"</span>,
+    params![id, now],
+)? == 1)</pre>
+<div class="note why"><p class="tag">Why one guarded statement</p><p>Undo send and the sender race for one row: exactly one wins. Uncertain is never retried by itself (ADR-0010).</p></div>
+</div>
+<p class="files"><b>Files</b>crates/regards-store/src/outbox.rs, crates/regards-daemon/src/sender.rs</p>
+<aside>The outbox table holds each message to send with its exact bytes and their SHA-256. compose::send writes the row with outbox::queue in state queued, with undo_until set to now plus the undo delay. Every change of state is one UPDATE or DELETE that names the states it may start from, and reports whether a row changed. Undo send is take_back: a DELETE of a queued, held or failed row, which gives the draft back. The sender's claim moves queued to sending only once undo_until and next_attempt_at have passed, and only for this device's executor. Whichever of the two runs first wins; the other changes nothing. From sending: the server took it, sent, then the copy in Sent and finish, which deletes the row; a temporary refusal goes back to queued with retry_later, 5 seconds doubling up to 10 minutes; a permanent refusal or a sign-in problem is failed; a lost connection after the final dot is uncertain, and so is a row still sending when the daemon starts, recover. Failed and uncertain wait for the person: send_again or dismiss. A scheduled message found too late is held.</aside>
+</section>

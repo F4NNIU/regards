@@ -1,16 +1,19 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { type AccountSummary, removeAccount, syncAccount, updateAccount } from "./accounts";
+import { AccountContacts } from "./AccountContacts";
 import { AgentActivity } from "./AgentActivity";
 import { AgentConnect } from "./AgentConnect";
 import { NotesSection, VoiceEditor, VoiceSection } from "./AgentVoice";
 import type { Identity } from "./identities";
 import { AgentsGate } from "./AgentsGate";
+import { AccessRequests, ACCESS_RANK as RANK } from "./AccessRequests";
 import { AgentHolds } from "./AgentHolds";
 import { leafName } from "./views";
 import { AGENT_ACCESS_LEVELS, AGENT_SEND_WINDOW, type AgentAccess, setAgentAccess, setAgentSend } from "./agents";
 import { AccountLogin } from "./AccountLogin";
 import { AddAccount } from "./AddAccount";
 import { IdentitiesEditor } from "./IdentitiesEditor";
+import { RoutesEditor } from "./RoutesEditor";
 import { AssistantPage } from "./AssistantSettings";
 import { OauthWaiting, PROVIDERS, useOauth } from "./OauthSignIn";
 import { Avatar } from "./Avatar";
@@ -39,6 +42,8 @@ import {
 } from "./SettingsPages";
 import { useDialogFocus } from "./dialogFocus";
 import { appLocale, t, tn } from "./i18n";
+import { serviceError } from "./i18n-daemon";
+import { composing } from "./ime";
 
 export type SettingsTab =
   | "accounts"
@@ -56,27 +61,27 @@ export type SettingsTab =
   | "support";
 
 /** Grouped as in the nav; each item has its own colour. Accounts is the person's card above them. */
-const GROUPS: { id: SettingsTab; label: string; icon: IconName; tone: string }[][] = [
+const GROUPS: { id: SettingsTab; label: string; icon: IconName }[][] = [
   [
-    { id: "agents", label: t("Agents"), icon: "agent", tone: "tone-indigo" },
-    { id: "assistant", label: t("Assistant"), icon: "bolt", tone: "tone-violet" },
+    { id: "agents", label: t("Agents"), icon: "agent" },
+    { id: "assistant", label: t("Assistant"), icon: "bolt" },
   ],
   [
-    { id: "general", label: t("General"), icon: "settings", tone: "tone-slate" },
-    { id: "appearance", label: t("Appearance"), icon: "sun", tone: "tone-violet" },
-    { id: "notifications", label: t("Notifications"), icon: "bell", tone: "tone-blue" },
-    { id: "scheduling", label: t("Scheduling"), icon: "clock", tone: "tone-blue" },
+    { id: "general", label: t("General"), icon: "settings" },
+    { id: "appearance", label: t("Appearance"), icon: "sun" },
+    { id: "notifications", label: t("Notifications"), icon: "bell" },
+    { id: "scheduling", label: t("Scheduling"), icon: "clock" },
   ],
   [
-    { id: "inbox", label: t("Inbox"), icon: "inbox", tone: "tone-blue" },
-    { id: "composer", label: t("Composer"), icon: "compose", tone: "tone-blue" },
-    { id: "templates", label: t("Templates"), icon: "text", tone: "tone-rose" },
+    { id: "inbox", label: t("Inbox"), icon: "inbox" },
+    { id: "composer", label: t("Composer"), icon: "compose" },
+    { id: "templates", label: t("Templates"), icon: "text" },
   ],
   [
-    { id: "accessibility", label: t("Accessibility"), icon: "user", tone: "tone-green" },
-    { id: "shortcuts", label: t("Shortcuts"), icon: "keyboard", tone: "tone-amber" },
+    { id: "accessibility", label: t("Accessibility"), icon: "user" },
+    { id: "shortcuts", label: t("Shortcuts"), icon: "keyboard" },
   ],
-  [{ id: "support", label: t("Support"), icon: "help", tone: "tone-green" }],
+  [{ id: "support", label: t("Support"), icon: "help" }],
 ];
 
 export function Settings({
@@ -147,7 +152,7 @@ export function Settings({
                   aria-current={entry.id === tab ? "page" : undefined}
                   onClick={() => onTab(entry.id)}
                 >
-                  <span className={`settings-icon ${entry.tone}`}>
+                  <span className="settings-icon">
                     <Icon name={entry.icon} size={18} />
                   </span>
                   {entry.label}
@@ -297,6 +302,19 @@ function AgentsTab({
       </p>
       {error && <p className="error" role="alert">{error}</p>}
       <AgentsGate />
+      <AccessRequests
+        accounts={accounts.map(({ account }) => ({ id: account.id, email: account.email, agent_access: levelOf(account) }))}
+        confirm={confirm}
+        onGranted={(ids, level) =>
+          setChosen((now) => {
+            const next = { ...now };
+            for (const { account } of accounts) {
+              if (ids.includes(account.id) && RANK[levelOf(account)] < RANK[level]) next[account.id] = level;
+            }
+            return next;
+          })
+        }
+      />
       <AgentHolds accounts={accounts.map(({ account }) => ({ id: account.id, email: account.email }))} focus={focusHold} />
       {accounts.length === 0 ? (
         <p className="muted">{t("Add an account first.")}</p>
@@ -362,7 +380,7 @@ function AgentsTab({
         ))}
       </dl>
       <p className="muted settings-note">
-        {t("Each level allows what the one before it does. What agents change can be undone from the activity below for ten minutes. Whatever level an account has, changes to more than 50 messages at once and deleting for good wait for you at the top of this page, and so does every send, unless an account lets its sends go after a delay.")}
+        {t("Each level allows what the one before it does. What agents change can be undone from the activity below for a day. Whatever level an account has, changes to more than 50 messages at once and deleting for good wait for you at the top of this page, and so does every send, unless an account lets its sends go after a delay.")}
       </p>
       <VoiceSection accounts={accounts.map(({ account }) => account)} onOpen={setVoiceFor} />
       <NotesSection confirm={confirm} />
@@ -430,7 +448,7 @@ function AccountName({ account }: { account: AccountSummary }) {
         }}
         onBlur={save}
         onKeyDown={(event) => {
-          if (event.key === "Enter") event.currentTarget.blur();
+          if (event.key === "Enter" && !composing(event)) event.currentTarget.blur();
         }}
       />
       <span className="muted small" aria-live="polite">
@@ -460,6 +478,8 @@ function AccountRow({
   const [error, setError] = useState<string | null>(null);
   const [addresses, setAddresses] = useState(false);
   const [options, setOptions] = useState(false);
+  // Addresses, Details and Remove live in the ⋯ menu at the row's end.
+  const [menu, setMenu] = useState<MenuRequest | null>(null);
   // "Change password…" from the row: Details open on the password.
   const [password, setPassword] = useState(0);
   const prefs = usePrefs();
@@ -481,7 +501,7 @@ function AccountRow({
   };
   const remove = async () => {
     const ok = await confirm({
-      title: `Remove ${account.email}?`,
+      title: t("Remove {account}?", { account: account.email }),
       body: t("Its mail, drafts and unsent messages are removed from this computer, and its saved password is deleted. Nothing changes on the server."),
       confirm: t("Remove account"),
       danger: true,
@@ -494,43 +514,53 @@ function AccountRow({
     }
   };
 
-  const problem = error ?? oauth.error ?? entry.error ?? sync?.last_error ?? null;
+  const problem = serviceError(error ?? oauth.error ?? entry.error ?? sync?.last_error);
   // The push connection keeps failing: new mail arrives only when synced, until it works again.
-  const pushStopped = !problem && !sync?.push_active && sync?.push_error ? sync.push_error : null;
+  const pushStopped = !problem && !sync?.push_active && sync?.push_error ? serviceError(sync.push_error) : null;
+  const busy = syncing || Boolean(sync?.running);
+  // Live: a green dot and one word; the sentence is its tooltip.
+  const live = !account.needs_sign_in && !busy && !problem && !pushStopped && Boolean(sync?.push_active);
   const status = account.needs_sign_in
     ? t("Signed out: sign in again to sync and send")
-    : syncing || sync?.running
+    : busy
       ? t("Syncing…")
       : problem
         ? t("Sync failed: {problem}", { problem })
         : pushStopped
           ? t("Live updates stopped: {problem}. Trying again…", { problem: pushStopped })
           : sync?.push_active
-            ? t("Live: new mail arrives as it comes in")
+            ? t("Live")
             : sync?.last_success_at
               ? t("Synced at {time}", { time: new Date(sync.last_success_at).toLocaleTimeString(appLocale()) })
               : t("Not synced yet");
+  const name = account.display_name || account.email;
 
   return (
     <>
-    <li className="account-row">
+    <li className="account-row account-card">
       <Avatar person={{ name: account.display_name, address: account.email }} size="lg" ring />
       <div className="account-text">
-        <strong>{account.display_name || account.email}</strong>
+        <strong>{name}</strong>
         <span className="muted">{account.email}</span>
         {provider && <span className="small muted">{t("Signs in with")} {PROVIDERS[provider].label}</span>}
-        <span className={problem || pushStopped || account.needs_sign_in ? "small error" : "small muted"}>{status}</span>
+        <span
+          className={problem || pushStopped || account.needs_sign_in ? "small error" : live ? "small muted account-live" : "small muted"}
+          title={live ? t("Live: new mail arrives as it comes in") : undefined}
+        >
+          {status}
+        </span>
       </div>
-      <div className="account-buttons">
+      {/* Only what needs you shows as a button; the rest is in the ⋯ menu. */}
+      <div className="account-actions">
         {account.needs_sign_in && provider && (
-          <button type="button" className="btn small primary" onClick={() => void oauth.start(provider, account.email)} disabled={oauth.flow !== null}>
+          <button type="button" className="btn small soft" onClick={() => void oauth.start(provider, account.email)} disabled={oauth.flow !== null}>
             {t("Sign in again")}
           </button>
         )}
         {!provider && problem && (
           <button
             type="button"
-            className="btn small"
+            className="btn small soft"
             onClick={() => {
               setOptions(true);
               setPassword((now) => now + 1);
@@ -539,20 +569,42 @@ function AccountRow({
             {t("Change password…")}
           </button>
         )}
-        <button type="button" className="btn small" onClick={syncNow} disabled={syncing || sync?.running}>
-          <Icon name="refresh" size={15} />
-          {t("Sync now")}
-        </button>
-        <button type="button" className="btn small" aria-expanded={addresses} onClick={() => setAddresses(!addresses)}>
-          {t("Addresses")}
-        </button>
-        <button type="button" className="btn small" aria-expanded={options} onClick={() => setOptions(!options)}>
-          {t("Details")}
-        </button>
-        <button type="button" className="btn small danger" onClick={remove}>
-          {t("Remove")}
+        {!account.needs_sign_in && (
+          <button
+            type="button"
+            className={busy ? "icon-btn small spinning" : "icon-btn small"}
+            title={t("Sync now")}
+            aria-label={t("Sync now")}
+            onClick={syncNow}
+            disabled={busy}
+          >
+            <Icon name="refresh" size={16} />
+          </button>
+        )}
+        <button
+          type="button"
+          className="icon-btn small account-more"
+          title={t("More")}
+          aria-label={t("More actions for {account}", { account: name })}
+          aria-haspopup="menu"
+          aria-expanded={menu !== null}
+          onClick={(event) =>
+            setMenu({
+              anchor: anchorOf(event.currentTarget, "end"),
+              label: t("More actions for {account}", { account: name }),
+              entries: [
+                { label: addresses ? t("Hide addresses") : t("Addresses"), icon: "people", onSelect: () => setAddresses(!addresses) },
+                { label: options ? t("Hide details") : t("Details"), icon: "settings", onSelect: () => setOptions(!options) },
+                "separator",
+                { label: t("Remove this account…"), icon: "trash", danger: true, onSelect: () => void remove() },
+              ],
+            })
+          }
+        >
+          <Icon name="more" size={17} />
         </button>
       </div>
+      {menu && <Menu request={menu} onClose={() => setMenu(null)} />}
     </li>
     {oauth.flow && (
       <li>
@@ -619,6 +671,13 @@ function AccountRow({
             />
           </Option>
         )}
+        {many && (
+          <details className="account-routes">
+            <summary>{t("Mail that arrives here")}</summary>
+            <RoutesEditor accountId={account.id} />
+          </details>
+        )}
+        <AccountContacts account={account} confirm={confirm} />
       </li>
     )}
     </>

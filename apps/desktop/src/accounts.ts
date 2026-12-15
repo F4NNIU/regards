@@ -65,6 +65,7 @@ export interface AccountInput {
 export type AccountCheckFailure =
   | "connect"
   | "tls"
+  | "no_common_encryption"
   | "timeout"
   | "not_imap"
   | "auth_failed"
