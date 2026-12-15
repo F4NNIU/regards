@@ -43,7 +43,9 @@
   --rail-dim: #8d949a;
   --rail-hover: rgb(255 255 255 / 0.08);
   --rail-line: rgb(255 255 255 / 0.08);
-  --rail-active: #1a7a5c;
+  /* The selected row: a light fill, with its icon and count in the mark's green. */
+  --rail-active: rgb(255 255 255 / 0.11);
+  --rail-accent: #5fd0aa;
 
   /* The reader's very light grey, a row under the pointer. */
   --reader-bg: #f4f6f5;
@@ -1031,9 +1033,9 @@ button.danger {
   display: inline-grid;
   flex: none;
   place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
   color: var(--text-2);
   transition: background 0.12s, color 0.12s;
 }
@@ -1075,7 +1077,7 @@ button.danger {
   display: inline-flex;
   flex: none;
   gap: 1px;
-  height: 28px;
+  height: 32px;
   overflow: hidden;
   border-radius: 8px;
 }
@@ -1308,9 +1310,13 @@ button.link:hover {
   color: #fff;
 }
 
+.side-item.active .icon {
+  color: var(--rail-accent);
+}
+
 .side-item.drop {
   background: var(--rail-hover);
-  box-shadow: inset 0 0 0 1.5px var(--rail-active);
+  box-shadow: inset 0 0 0 1.5px var(--rail-accent);
 }
 
 .side-chevron {
@@ -1519,7 +1525,7 @@ button.link:hover {
 }
 
 .expanded .active .count {
-  color: #fff;
+  color: var(--rail-accent);
   font-weight: 700;
 }
 
@@ -1629,8 +1635,21 @@ button.link:hover {
 }
 
 .side-foot {
+  position: relative;
   flex: none;
   padding: 8px 0 16px;
+}
+
+/* Folders that do not fit scroll under the foot: they fade out, so a row is never cut in half. */
+.side-foot::before {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  left: 0;
+  height: 28px;
+  background: linear-gradient(to bottom, transparent, var(--rail-2));
+  pointer-events: none;
 }
 
 /* Offline, or a sync problem: what it means, at the foot; a click tries again. */
@@ -3271,9 +3290,9 @@ button.list-title:hover {
   flex: none;
   align-items: center;
   gap: 6px;
-  height: 30px;
+  height: 32px;
   padding: 0 10px;
-  border-radius: 15px;
+  border-radius: 8px;
   background: var(--button);
   color: var(--text-2);
   font-size: 13px;
@@ -4315,9 +4334,7 @@ button.list-title:hover {
 
 .composer-from-text small {
   color: var(--muted);
-  font-size: 10.5px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-size: 12px;
 }
 
 .composer-from-button .icon {
@@ -5571,10 +5588,8 @@ body.dragging-recipient .address-chip-name {
 .sender-card .sender-group {
   margin: 10px 10px 2px;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .sender-row > .sender-section {
@@ -6639,23 +6654,20 @@ button.sender-row:hover:not(:disabled) {
 }
 
 .settings-item.active {
-  border-color: var(--pill-strong);
   background: var(--pill);
   font-weight: 600;
 }
 
+/* One colour for the menu's icons; the open page's is green. */
 .settings-icon {
   display: grid;
   place-items: center;
+  color: var(--muted);
 }
 
-.tone-slate { color: #66717f; }
-.tone-blue { color: #3b7dd8; }
-.tone-violet { color: #8b5cc8; }
-.tone-amber { color: #d4891f; }
-.tone-rose { color: #c8507a; }
-.tone-indigo { color: #5b6bd6; }
-.tone-green { color: var(--accent); }
+.settings-item.active .settings-icon {
+  color: var(--accent);
+}
 
 .settings-pane {
   position: relative;
@@ -7275,11 +7287,12 @@ button.sender-row:hover:not(:disabled) {
   list-style: none;
 }
 
+/* A neutral card: amber is kept for the icon and for a real warning (.hold-repeat). */
 .hold-card {
   padding: 12px 14px;
-  border: 1px solid var(--warm-line);
+  border: 1px solid var(--border);
   border-radius: 12px;
-  background: var(--warm-soft);
+  background: var(--bg-elev);
 }
 
 .hold-card.decided {
@@ -7334,7 +7347,7 @@ button.sender-row:hover:not(:disabled) {
   padding: 8px 10px;
   border: 1px solid var(--warm-line);
   border-radius: 8px;
-  background: var(--bg);
+  background: var(--warm-soft);
   color: var(--text);
   font-size: 12.5px;
   font-weight: 600;
@@ -7350,9 +7363,9 @@ button.sender-row:hover:not(:disabled) {
 .hold-said {
   margin: 10px 0 0 26px;
   padding: 10px 12px;
-  border: 1px solid var(--border);
+  border: 1px solid transparent;
   border-radius: 9px;
-  background: var(--bg-elev);
+  background: var(--notice);
   font-size: 13.5px;
   white-space: pre-line;
   overflow-wrap: anywhere;
@@ -7384,9 +7397,9 @@ button.sender-row:hover:not(:disabled) {
 .hold-draft {
   margin: 10px 0 0 26px;
   padding: 10px 12px;
-  border: 1px solid var(--border);
+  border: 1px solid transparent;
   border-radius: 9px;
-  background: var(--bg-elev);
+  background: var(--notice);
   font-size: 13px;
 }
 
@@ -7658,8 +7671,6 @@ button.sender-row:hover:not(:disabled) {
   color: var(--muted);
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 /* One card per part, a line per action: its name, then its key as keycaps. */
@@ -8893,8 +8904,6 @@ button.sender-row:hover:not(:disabled) {
   color: var(--muted);
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 /* Settings that wait on a switch that is off: still editable, shown as resting. */
@@ -8933,8 +8942,6 @@ button.sender-row:hover:not(:disabled) {
 /* An address as a heading: kept as written. */
 .settings-subhead.plain {
   font-size: 12.5px;
-  letter-spacing: normal;
-  text-transform: none;
 }
 
 /* Colours to pick from. */
