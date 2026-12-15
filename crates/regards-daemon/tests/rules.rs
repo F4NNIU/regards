@@ -11,6 +11,7 @@ mod world;
 use regards_core::headers::{Headers, Person};
 use regards_core::mailbox::Role;
 use regards_core::paths::DataDirs;
+use regards_core::secret::Secret;
 use regards_daemon::DEFAULT_LATE_SEND_GRACE;
 use regards_ipc::protocol::{
     ClientKind, RuleCondition, RuleField, RuleListParams, RuleListResult, RuleMatchMode, RuleOperator, RuleRef,
@@ -18,8 +19,10 @@ use regards_ipc::protocol::{
 };
 use regards_ipc::{Client, ClientError};
 use regards_store::Store;
+use regards_store::accounts::{self, AuthKind, NewAccount, Security, Server};
 use regards_store::mailboxes::{self, RemoteMailbox, SyncPoint};
 use regards_store::messages::{self, MessageFlags, NewMessage};
+use regards_vault::{SecretKey, SecretKind};
 use serde_json::Value;
 use world::{Running, World};
 
@@ -33,19 +36,46 @@ fn code<T: std::fmt::Debug>(result: Result<T, ClientError>) -> i32 {
 #[tokio::test]
 async fn rules_crud_validation_reorder_run_and_undo() {
     let world = World::new(DEFAULT_LATE_SEND_GRACE).await;
-    let Running {
-        endpoint,
-        mut desktop,
-        handle,
-    } = world.start().await;
-    let account = world.add_account(&mut desktop).await;
 
-    // Seed Inbox + Receipts + Work folders and two inbox messages directly in mail.db.
+    // An account whose server never answers (a port nothing listens on), so
+    // no sync or queued action changes the folders and mail seeded below:
+    // actions just wait to be retried.
+    let closed_port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let account_id = "rules".to_string();
+    let secret_key = SecretKey::new(&account_id, SecretKind::MailPassword);
+    world.vault.set(&secret_key, &Secret::new("hunter2")).await.unwrap();
+
+    // Seed Inbox + Receipts + Work folders and two inbox messages directly in
+    // mail.db, before the daemon starts.
     let store = Store::open(&DataDirs::at(world.temp.path())).await.unwrap();
     let (inbox_id, receipts_id, work_id) = store
         .write({
-            let account_id = account.id.clone();
+            let account_id = account_id.clone();
+            let server = Server {
+                host: "127.0.0.1".into(),
+                port: closed_port,
+                security: Security::Tls,
+            };
+            let secret_key = secret_key.as_str().to_owned();
             move |tx| {
+                accounts::insert(
+                    tx,
+                    NewAccount {
+                        id: account_id.clone(),
+                        display_name: "Ada".into(),
+                        email: "ada@example.test".into(),
+                        auth_kind: AuthKind::Password,
+                        username: "ada".into(),
+                        secret_key,
+                        imap: server.clone(),
+                        smtp: server,
+                        imap_capabilities: vec!["IMAP4rev1".into(), "MOVE".into()],
+                    },
+                )?;
                 mailboxes::reconcile(
                     tx,
                     &account_id,
@@ -135,6 +165,11 @@ async fn rules_crud_validation_reorder_run_and_undo() {
         .await
         .unwrap()
         .value;
+    let Running {
+        endpoint,
+        mut desktop,
+        handle,
+    } = world.start().await;
 
     // Validation checks: blank name, empty conditions, inbox as destination.
     assert_eq!(
@@ -144,7 +179,7 @@ async fn rules_crud_validation_reorder_run_and_undo() {
                     methods::RULE_SAVE,
                     RuleSaveParams {
                         id: None,
-                        account_id: account.id.clone(),
+                        account_id: account_id.clone(),
                         name: "   ".into(),
                         enabled: true,
                         match_mode: RuleMatchMode::All,
@@ -168,7 +203,7 @@ async fn rules_crud_validation_reorder_run_and_undo() {
                     methods::RULE_SAVE,
                     RuleSaveParams {
                         id: None,
-                        account_id: account.id.clone(),
+                        account_id: account_id.clone(),
                         name: "Into inbox".into(),
                         enabled: true,
                         match_mode: RuleMatchMode::All,
@@ -192,7 +227,7 @@ async fn rules_crud_validation_reorder_run_and_undo() {
             methods::RULE_SAVE,
             RuleSaveParams {
                 id: None,
-                account_id: account.id.clone(),
+                account_id: account_id.clone(),
                 name: "Invoices".into(),
                 enabled: true,
                 match_mode: RuleMatchMode::All,
@@ -212,7 +247,7 @@ async fn rules_crud_validation_reorder_run_and_undo() {
             methods::RULE_SAVE,
             RuleSaveParams {
                 id: None,
-                account_id: account.id.clone(),
+                account_id: account_id.clone(),
                 name: "Cloud".into(),
                 enabled: true,
                 match_mode: RuleMatchMode::Any,
@@ -232,7 +267,7 @@ async fn rules_crud_validation_reorder_run_and_undo() {
         .call::<_, Value>(
             methods::RULE_REORDER,
             RuleReorderParams {
-                account_id: account.id.clone(),
+                account_id: account_id.clone(),
                 ids: vec![second.id, first.id],
             },
         )
@@ -242,7 +277,7 @@ async fn rules_crud_validation_reorder_run_and_undo() {
         .call(
             methods::RULE_LIST,
             RuleListParams {
-                account_id: Some(account.id.clone()),
+                account_id: Some(account_id.clone()),
             },
         )
         .await
@@ -257,7 +292,7 @@ async fn rules_crud_validation_reorder_run_and_undo() {
         .call::<_, Value>(
             methods::RULE_REORDER,
             RuleReorderParams {
-                account_id: account.id.clone(),
+                account_id: account_id.clone(),
                 ids: vec![first.id, second.id],
             },
         )
@@ -267,7 +302,7 @@ async fn rules_crud_validation_reorder_run_and_undo() {
         .call(
             methods::RULE_RUN,
             RuleRunParams {
-                account_id: account.id.clone(),
+                account_id: account_id.clone(),
                 rule_id: None,
             },
         )

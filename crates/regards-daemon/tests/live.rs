@@ -1199,14 +1199,26 @@ async fn live_mail_an_earlier_sync_skipped_is_fetched_again() {
             .await
             .unwrap();
     }
-    let (temp, mut desktop, account, inbox, handle) = daemon_with_account(&live).await;
+    // One vault for both daemon runs below, as the system keychain would be.
+    let vault = Vault::in_memory();
+    let smtp = ServerSettings {
+        host: live.server.host.clone(),
+        port: 587,
+        security: ConnectionSecurity::Starttls,
+    };
+    let ((temp, mut desktop, _account, inbox, first), _endpoint) = daemon_reachable(&live, smtp, live.tls.clone(), {
+        let vault = vault.clone();
+        move |daemon| daemon.with_vault(vault)
+    })
+    .await;
     assert_eq!(messages(&mut desktop, inbox).await.messages.len(), 5);
+    desktop.shutdown().await.unwrap();
+    first.await.unwrap();
 
-    // As if two responses had come back unreadable (QQ Mail's dates on the
-    // 1st to the 9th): one in the middle, and the newest.
+    // As if that run had found two responses unreadable (QQ Mail's dates on
+    // the 1st to the 9th): one in the middle, and the newest.
     let uids = server_uids(&mut seed, b"INBOX").await;
     let db = rusqlite::Connection::open(DataDirs::at(temp.path()).mail_db()).unwrap();
-    db.busy_timeout(Duration::from_secs(5)).unwrap();
     let gone = db
         .execute(
             "DELETE FROM messages WHERE mailbox_id = ?1 AND uid IN (?2, ?3)",
@@ -1216,20 +1228,41 @@ async fn live_mail_an_earlier_sync_skipped_is_fetched_again() {
     assert_eq!(gone, 2);
     drop(db);
 
-    // Dovecot has QRESYNC, which skips the deletion check: the first sync of
-    // this daemon run still looks for what is missing.
-    let result = sync(&mut desktop, &account.id).await;
-    assert_eq!(result.unreadable, 0);
-    let subjects: std::collections::BTreeSet<String> = messages(&mut desktop, inbox)
+    // The next run looks for what is missing on its first sync, though
+    // Dovecot has QRESYNC, which skips the deletion check.
+    let token = UiToken::generate().unwrap();
+    let daemon = Daemon::bind(DataDirs::at(temp.path()))
         .await
-        .messages
-        .into_iter()
-        .map(|m| m.subject)
-        .collect();
-    assert_eq!(subjects, (1..=5).map(|n| format!("Skipped {n}")).collect());
+        .unwrap()
+        .with_ui_token(token.clone())
+        .with_vault(vault)
+        .with_tls(live.tls.clone());
+    let endpoint = daemon.endpoint().clone();
+    let second = tokio::spawn(daemon.serve(std::future::pending()));
+    let mut desktop = Client::connect_with(&endpoint, ClientKind::Desktop, Some(&token))
+        .await
+        .unwrap();
+    let all: std::collections::BTreeSet<String> = (1..=5).map(|n| format!("Skipped {n}")).collect();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let subjects: std::collections::BTreeSet<String> = messages(&mut desktop, inbox)
+            .await
+            .messages
+            .into_iter()
+            .map(|m| m.subject)
+            .collect();
+        if subjects == all {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the skipped mail never came back: {subjects:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
 
     seed.logout().await;
-    handle.abort();
+    second.abort();
 }
 
 /// Wait until the account's push connection is (or is no longer) up.
