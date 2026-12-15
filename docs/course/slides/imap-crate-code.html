@@ -1,0 +1,19 @@
+<section id="imap-crate-code">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 5: Sync</p>
+<h2>regards-imap wraps imap-next in Regards types</h2>
+<table class="tbl">
+<tr><th style="width:300px">Session method</th><th>What it sends</th><th style="width:470px">Capability it looks for</th></tr>
+<tr><td class="mono">sign_in</td><td class="mono">LOGIN, or AUTHENTICATE XOAUTH2; ENABLE QRESYNC</td><td><span class="mono">AUTH=XOAUTH2</span>, <span class="mono">SASL-IR</span>, <span class="mono">QRESYNC</span></td></tr>
+<tr><td class="mono">list_mailboxes</td><td class="mono">LIST "" "*"</td><td>SPECIAL-USE attributes, when sent</td></tr>
+<tr><td class="mono">select_since</td><td class="mono">SELECT … (QRESYNC (validity modseq))</td><td><span class="mono">QRESYNC</span>, else a plain <span class="mono">select</span></td></tr>
+<tr><td class="mono">fetch_headers</td><td class="mono">FETCH … BODY.PEEK[HEADER.FIELDS (…)]</td><td><span class="mono">CONDSTORE</span> adds <span class="mono">MODSEQ</span></td></tr>
+<tr><td class="mono">fetch_flags</td><td class="mono">UID FETCH … FLAGS (CHANGEDSINCE m)</td><td><span class="mono">CONDSTORE</span></td></tr>
+<tr><td class="mono">uid_search_all</td><td class="mono">UID SEARCH ALL</td><td>none</td></tr>
+<tr><td class="mono">move_messages</td><td class="mono">UID MOVE, or COPY, STORE, UID EXPUNGE</td><td><span class="mono">MOVE</span>, else <span class="mono">UIDPLUS</span>, else refused</td></tr>
+<tr><td class="mono">idle</td><td class="mono">IDLE … DONE</td><td><span class="mono">IDLE</span> (checked by push)</td></tr>
+</table>
+<div class="note why" style="margin-top:24px"><p class="tag">Why a wrapper around a pinned alpha</p><p>ADR-0009 chose imap-next with imap-codec: typed, sans-I/O, and it kept every change in the hostile-server tests. The codec is a 2.0 alpha, pinned exactly (<span class="mono">=2.0.0-alpha.9</span>), and no imap-next type leaves this crate: a swap touches one crate.</p></div>
+<p class="files"><b>Files</b>crates/regards-imap/src/lib.rs, crates/regards-imap/src/messages.rs, crates/regards-imap/Cargo.toml</p>
+<aside>regards-imap is the only crate that knows the IMAP library. It is built on imap-next 0.3.4, a sans-I/O client state machine, with imap-codec and imap-types for typed commands and responses, all three pinned to exact versions in its Cargo.toml. Everything it exports is a Regards type: Session, Selected, Since, Resynced, FetchedHeaders, Flags, Moved and ImapError. The table is the main API the daemon uses. sign_in reads the capabilities, refuses a password when the server says LOGINDISABLED, uses XOAUTH2 with an OAuth token, and turns QRESYNC on when the server offers it. Under it, conn.rs runs one command at a time with a COMMAND_TIMEOUT of two minutes, skips and counts unreadable responses during FETCH and SELECT, and writes a connection log that keeps command names and statuses but never mail, folder names or passwords. ADR-0009 records why: the alternative library lost QRESYNC changes and crashed on hostile input in the spike, while imap-next kept going.</aside>
+</section>

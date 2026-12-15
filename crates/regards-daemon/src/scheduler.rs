@@ -173,7 +173,7 @@ fn notice(
     notices::add(
         tx,
         &NewNotice {
-            account_id: account.to_owned(),
+            account_id: Some(account.to_owned()),
             kind,
             message_id: Some(message.id),
             outbox_id: None,

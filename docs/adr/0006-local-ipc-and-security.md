@@ -21,11 +21,14 @@ Loopback TCP is reachable by every local user and, through DNS-rebinding mistake
      - It is created with `FILE_FLAG_FIRST_PIPE_INSTANCE` to prevent squatting.
      - The daemon makes no further check of who connects: the security descriptor already lets no other user open the pipe.
      - A client checks the pipe's owner before it sends anything, and connects only to a pipe owned by its own user, Administrators or the system. Another user could otherwise create the name while no daemon runs and pose as the daemon.
+     - **Implementation (Phase 0):** the name is `\\.\pipe\regards-<hash of the data directory>` (`DataDirs::scope_id`), not of the user's SID. One daemon serves one data directory, so a development build, the tests and the installed app can run side by side, each with its own. The name is not what keeps other users out. The security descriptor, the first-instance flag and the owner check above do that. The pipe also refuses remote clients.
    - **macOS/Linux:** a Unix domain socket.
      - Location: `$XDG_RUNTIME_DIR/regards/daemon.sock` (Linux) or the per-user Application Support `run/` directory (macOS).
      - The directory is mode `0700` and the socket `0600`.
      - Peer UID is checked with `SO_PEERCRED` / `getpeereid`.
+     - **Implementation (Phase 0):** on both systems the socket is `run/daemon.sock` inside the data directory (`DataDirs::runtime`), not in `$XDG_RUNTIME_DIR`. The reason is the same as for the pipe: one daemon per data directory. The modes and the peer check are as above.
    - **No TCP listener in release builds.** A loopback TCP listener exists only behind a `--dev-tcp` flag, for the browser-based UI dev server, and is never enabled in packaged builds.
+     - **Implementation:** the `--dev-tcp` flag was never built, and no build of Regards opens a TCP port. Browser-only UI work uses the preview instead (`apps/desktop/preview.html`). The preview is the whole app on made-up mail, with no daemon.
 2. **Protocol:**
    - **JSON-RPC 2.0** over length-prefixed frames.
    - The first message is `hello {protocol_versions[], build_id, client_kind}`, and the server answers with the negotiated version.
@@ -81,7 +84,7 @@ Loopback TCP is reachable by every local user and, through DNS-rebinding mistake
 ## Consequences
 
 - Platform-specific transport code (named pipes and Unix sockets) behind one async transport trait. Tokio provides both primitives.
-- Browser-only UI development needs the dev TCP flag. CI checks that release builds have it compiled out.
+- Browser-only UI development needs the dev TCP flag. CI checks that release builds have it compiled out. *As built:* the preview made the flag unnecessary, so there is nothing to compile out (Decision 1).
 - A security review of this boundary is a Phase-5 exit criterion.
 
 ## References

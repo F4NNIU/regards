@@ -7,6 +7,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "../App";
 import { composerWindowDraft } from "../compose";
+import { refreshPhotos } from "../contacts";
 import { ComposerWindow } from "../ComposerWindow";
 import { ThreadWindow } from "../ThreadWindow";
 import { threadWindowMessage } from "../thread-window";
@@ -14,7 +15,7 @@ import { LAYOUT_KEY, LAYOUT_VERSION } from "../layout";
 import { type Theme, applyTheme, savedTheme } from "../theme";
 import { Tour } from "./Tour";
 import "../styles.css";
-import { spoken } from "../i18n";
+import { spokenTag } from "../i18n";
 import { installTooltips } from "../tooltips";
 
 installTooltips();
@@ -38,13 +39,15 @@ if (params.has("layout") || params.has("sidebar") || params.has("view")) {
 }
 
 // Screen readers and spelling follow the app's language.
-document.documentElement.lang = spoken();
+document.documentElement.lang = spokenTag();
 const root = document.getElementById("root");
 if (!root) throw new Error("missing #root element");
 // `?compose=<draft id>`: a message in a window of its own (a tab here).
 const draftId = composerWindowDraft();
 // A conversation in a window of its own (thread-<message id>): the reader alone.
 const threadId = threadWindowMessage();
+// As the app does at start: photos, and who is a contact, once an account has contacts.
+void refreshPhotos();
 createRoot(root).render(<StrictMode>{draftId !== null ? <ComposerWindow draftId={draftId} /> : threadId !== null ? <ThreadWindow messageId={threadId} /> : <App />}</StrictMode>);
 
 // The Tour panel, in its own root beside the app.

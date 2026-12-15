@@ -1,0 +1,29 @@
+<section id="change-feed-code">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 3: The protocol</p>
+<h2>One watch channel tells every screen to refetch</h2>
+<!-- five nodes 280 wide, 66 apart: 0, 346, 692, 1038, 1384; height 140; arrows at y 70 -->
+<div class="host" style="height:140px">
+<div class="node n-store" style="left:0px; top:0px; width:280px; height:140px"><p class="mono"><b>Store::write</b></p><p class="sub">commits, and <span class="mono">revision</span> + 1</p></div>
+<div class="node n-core" style="left:346px; top:0px; width:280px; height:140px"><p class="mono"><b>Feed::follow</b></p><p class="sub">a <span class="mono">watch</span> channel: <span class="mono">version</span> + 1</p></div>
+<div class="node n-core" style="left:692px; top:0px; width:280px; height:140px"><p class="mono"><b>session::run</b></p><p class="sub">sends <span class="mono">changes</span> to each subscriber</p></div>
+<div class="node n-ui" style="left:1038px; top:0px; width:280px; height:140px"><p class="mono"><b>forward_changes</b></p><p class="sub">Tauri emits <span class="mono">changes</span> to the web view</p></div>
+<div class="node n-ui" style="left:1384px; top:0px; width:280px; height:140px"><p class="mono"><b>useChanges</b></p><p class="sub">100 ms later, the hook refetches</p></div>
+<x-connector class="ln" x1="280" y1="70" x2="346" y2="70"></x-connector>
+<x-connector class="ln" x1="626" y1="70" x2="692" y2="70"></x-connector>
+<x-connector class="ln" x1="972" y1="70" x2="1038" y2="70"></x-connector>
+<x-connector class="ln" x1="1318" y1="70" x2="1384" y2="70"></x-connector>
+</div>
+<pre class="code" style="margin-top:24px"><span class="cm">// on a connection that called changes.subscribe, after each change</span>
+<span class="ck">←</span> {"jsonrpc":"2.0","method":"changes",
+   "params":{"revision":4182,"version":312}}
+<span class="cm">// changes.ts, in useChanges: events in a burst become one refresh</span>
+timer = window.setTimeout(() =&gt; latest.current(), 100);</pre>
+<div class="cols3" style="margin-top:24px; gap:24px">
+<div class="card c-core" style="padding:18px 24px"><p class="kicker">Subscribing</p><p><span class="mono">changes.subscribe</span> is <span class="mono">ui</span> only. It answers the current pair, then the connection carries nothing but notifications.</p></div>
+<div class="card c-core" style="padding:18px 24px"><p class="kicker">What moves it</p><p>Each <span class="mono">Store::write</span>, never <span class="mono">write_quiet</span>; and <span class="mono">Feed::bump()</span> for sync status, an expired sign-in, an index caught up.</p></div>
+<div class="note why"><p class="tag">Why a counter, not deltas</p><p>Bursts merge into the latest value, and a client that refetches what it shows cannot apply a change wrong. Typed deltas are still a plan (ADR-0007).</p></div>
+</div>
+<p class="files"><b>Files</b>crates/regards-daemon/src/feed.rs, apps/desktop/src/changes.ts</p>
+<aside>How does a screen learn that something changed? Every committed Store::write increments the revision row in the same transaction and publishes it on a watch channel. Feed::follow, in feed.rs, turns each new revision into a ChangesNotification of version and revision; Feed::bump moves only the version, for what is not in the database: sync status, a sign-in that expired, the search index catching up. A connection that called changes.subscribe, which only the app may do, gets the current pair as its reply and then only changes notifications; session.run sends one whenever the watch channel moved. Because it is a watch channel, a burst of writes reaches a slow client as one notification with the latest numbers. In the app, forward_changes in src-tauri keeps one such connection, reconnecting after half a second, doubling up to thirty seconds, and re-emits each one to the web view as a changes event. useChanges, in changes.ts, waits 100 milliseconds and calls the screen’s refresh; it is used 17 times in eight files, such as mail.ts and ReadingPane.tsx. ADR-0007 planned typed per-view deltas; this simple counter is what is built.</aside>
+</section>

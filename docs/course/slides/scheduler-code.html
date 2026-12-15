@@ -1,0 +1,25 @@
+<section id="scheduler-code">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 6: Actions and sending</p>
+<h2>Timers nap at most 30 s, then read the clock</h2>
+<table class="tbl" style="table-layout:fixed">
+<tr><th style="width:240px">Timed work</th><th style="width:400px">Stored in</th><th style="width:400px">Checked by</th><th>When it is due</th></tr>
+<tr><td>Snooze</td><td class="mono">marks.snoozed_until</td><td class="mono">scheduler::wake_due</td><td>Unread, on top of the inbox</td></tr>
+<tr><td>Reminder</td><td class="mono">marks.remind_at</td><td class="mono">scheduler::remind_due</td><td>On top, unless answered since</td></tr>
+<tr><td>Send later</td><td class="mono">outbox.send_at</td><td class="mono">sender::process</td><td>Sent; over 1 h late: held</td></tr>
+</table>
+<div class="split" style="grid-template-columns:1060px 1fr; gap:40px; margin-top:28px">
+<pre class="code">let next = state.store.read(marks::next_wake).await.ok().flatten();
+let nap = next
+    .map(|at| Duration::from_millis(…))
+    .unwrap_or(<span class="ck">MAX_NAP</span>)
+    .min(<span class="ck">MAX_NAP</span>);
+tokio::select! {
+    () = tokio::time::sleep(nap) =&gt; {}
+    () = state.scheduler.notify.notified() =&gt; {}
+}</pre>
+<div class="note why"><p class="tag">Why the wall clock</p><p>On some systems a timer counts only time awake, so a laptop asleep would wake a snooze hours late. Looking every 30 s catches up in seconds. A send found over an hour late waits for the person (ADR-0011).</p></div>
+</div>
+<p class="files"><b>Files</b>crates/regards-daemon/src/scheduler.rs, crates/regards-daemon/src/sender.rs</p>
+<aside>Three kinds of work happen at a time. Snooze and reminders live in the marks table, keyed by account and Message-ID, as snoozed_until and remind_at; the scheduler task runs them. wake_due clears the snooze, marks the message unread here and on the server, puts it on top of the inbox and adds a SnoozeEnded notice unless it was snoozed quietly. remind_due shows the message on top of the inbox with a ReminderDue notice, unless someone else wrote in the conversation since, then the reminder just goes. Each loop asks marks::next_wake for the next time and sleeps until then, but never more than 30 seconds, MAX_NAP, and Notify wakes it early when a new snooze is set; so a sleep, a clock change or a time-zone change costs seconds. Send later is the outbox: send_at becomes the entry's next_attempt_at, and the sender loop naps the same 30 seconds. One found more than an hour late, DEFAULT_LATE_SEND_GRACE, set with Daemon::with_late_send_grace in tests, is held with a SendHeld notice; the person sends it now or at a new time with outbox.reschedule, or takes it back with outbox.undo. ADR-0011's jobs table is still a plan.</aside>
+</section>

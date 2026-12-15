@@ -18,7 +18,7 @@ use regards_ipc::protocol::{
 use regards_store::mailboxes::Mailbox;
 use regards_store::marks::{self, Mark, Marks};
 use regards_store::messages::{self, Cursor, Message};
-use regards_store::{StoreError, mailboxes};
+use regards_store::{StoreError, mailboxes, smart};
 use serde_json::{Value, json};
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
@@ -58,7 +58,7 @@ pub(crate) async fn list(state: &State, params: MessageListParams) -> Result<Val
             // One extra row tells whether another page exists.
             let rows = match parked {
                 Some((account, now)) => {
-                    let screening = regards_store::smart::screening(conn)?;
+                    let screening = smart::screening(conn)?;
                     let (only, except) = shown_sections(section, screening);
                     let sections = messages::Sections {
                         only: &only,
@@ -128,6 +128,8 @@ struct PageInfo {
     /// In a folder's list, where a conversation is one row: how each looks
     /// from all its messages there, by (folder, thread).
     conversations: HashMap<(i64, i64), messages::ConversationState>,
+    /// The rows whose sender the account blocked.
+    blocked: HashSet<i64>,
 }
 
 fn page_info(conn: &rusqlite::Connection, account_id: &str, rows: &[Message]) -> Result<PageInfo, StoreError> {
@@ -141,7 +143,25 @@ fn page_info(conn: &rusqlite::Connection, account_id: &str, rows: &[Message]) ->
         muted: marks::muted_threads(conn, account_id, &threads)?,
         prioritized: marks::priority_threads(conn, account_id, &threads)?,
         conversations: HashMap::new(),
+        blocked: blocked_rows(conn, account_id, rows)?,
     })
+}
+
+/// Of an account's rows, those from a sender it blocked (by address or domain).
+fn blocked_rows(conn: &rusqlite::Connection, account_id: &str, rows: &[Message]) -> Result<HashSet<i64>, StoreError> {
+    let sender = |m: &Message| {
+        m.from
+            .as_ref()
+            .and_then(|person| person.address.as_deref())
+            .map(|a| a.trim().to_lowercase())
+    };
+    let senders: Vec<String> = rows.iter().filter_map(sender).collect();
+    let blocked = smart::blocked_among(conn, account_id, &senders)?;
+    Ok(rows
+        .iter()
+        .filter(|m| sender(m).is_some_and(|address| blocked.contains(&address)))
+        .map(|m| m.id)
+        .collect())
 }
 
 /// How the conversation of each row of a folder's page looks there, for
@@ -269,6 +289,7 @@ fn page_info_any(conn: &rusqlite::Connection, rows: &[Message]) -> Result<PageIn
         info.marks.extend(more.marks);
         info.threads.extend(more.threads);
         info.muted.extend(more.muted);
+        info.blocked.extend(more.blocked);
     }
     Ok(info)
 }
@@ -698,7 +719,7 @@ pub(crate) async fn blocked_senders(state: &State, params: AccountRef) -> Result
     let account_id = params.account_id;
     let senders = state
         .store
-        .read(move |conn| regards_store::smart::blocked(conn, &account_id))
+        .read(move |conn| smart::blocked(conn, &account_id))
         .await
         .map_err(store_error)?;
     Ok(json!(SenderBlockedResult { senders }))
@@ -959,6 +980,7 @@ fn summary(m: Message, info: &PageInfo) -> MessageSummary {
         flagged: m.flags.flagged,
         answered: m.flags.answered,
         size: m.size,
+        blocked: info.blocked.contains(&m.id),
     }
 }
 
@@ -975,6 +997,19 @@ pub(crate) async fn conversation_ids(state: &State, params: MessageIds) -> Resul
     Ok(json!(ConversationIdsResult { ids: all }))
 }
 
+/// The conversation keeps the message that was opened: when the Message-ID
+/// dedupe kept a twin of it (the same message stored in another folder, or
+/// even twice in one folder), that twin stands in for the row the reader
+/// opened, in the twin's own place in the order.
+fn standing_in(rows: &mut [Message], message: &Message) {
+    if rows.iter().any(|row| row.id == message.id) {
+        return;
+    }
+    if let Some(at) = rows.iter().position(|row| row.message_id == message.message_id) {
+        rows[at] = message.clone();
+    }
+}
+
 /// A conversation, oldest first; `with_drafts`, the replies being written in
 /// it too (for the Regards app, not agents).
 pub(crate) async fn thread(state: &State, params: MessageRef, with_drafts: bool) -> Result<Value, RpcError> {
@@ -986,12 +1021,16 @@ pub(crate) async fn thread(state: &State, params: MessageRef, with_drafts: bool)
                 return Ok(None);
             };
             let rows = match message.thread_id {
-                Some(thread) => messages::in_thread(conn, thread)?,
+                Some(thread) => {
+                    let mut rows = messages::in_thread(conn, thread)?;
+                    standing_in(&mut rows, &message);
+                    rows
+                }
                 None => vec![message],
             };
             let mut folders: HashMap<i64, Option<Mailbox>> = HashMap::new();
             let mut entries = Vec::new();
-            let (mut account, mut message_ids, mut ids) = (None, Vec::new(), Vec::new());
+            let (mut message_ids, mut ids) = (Vec::new(), Vec::new());
             for row in rows {
                 // A message on its way to another folder is shown there.
                 let shown_in = row.moving_to.unwrap_or(row.mailbox_id);
@@ -1002,7 +1041,6 @@ pub(crate) async fn thread(state: &State, params: MessageRef, with_drafts: bool)
                 let Some(folder) = folder else {
                     continue;
                 };
-                account.get_or_insert_with(|| folder.account_id.clone());
                 ids.push(row.id);
                 message_ids.extend(row.message_id.clone());
                 let info = page_info(conn, &folder.account_id, std::slice::from_ref(&row))?;
@@ -1013,8 +1051,8 @@ pub(crate) async fn thread(state: &State, params: MessageRef, with_drafts: bool)
                     message: summary(row, &info),
                 });
             }
-            let drafts = match account {
-                Some(account) if with_drafts => regards_store::drafts::answering(conn, &account, &message_ids, &ids)?
+            let drafts = if with_drafts {
+                regards_store::drafts::answering(conn, &message_ids, &ids)?
                     .into_iter()
                     .map(|draft| ThreadDraft {
                         preview: draft_preview(&draft.body, draft.html.as_deref()),
@@ -1022,8 +1060,9 @@ pub(crate) async fn thread(state: &State, params: MessageRef, with_drafts: bool)
                         to: draft.to,
                         updated_at: draft.updated_at,
                     })
-                    .collect(),
-                _ => Vec::new(),
+                    .collect()
+            } else {
+                Vec::new()
             };
             Ok(Some((entries, drafts)))
         })
@@ -1107,6 +1146,7 @@ pub(crate) fn plain_summary(m: Message) -> MessageSummary {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use regards_store::messages::MessageFlags;
 
     #[test]
     fn a_draft_preview_is_its_own_words_not_the_quote_under_them() {
@@ -1143,5 +1183,44 @@ mod tests {
         let cut = source_view(&big);
         assert!(cut.truncated);
         assert_eq!((cut.text.len(), cut.size), (MessageSource::MAX, big.len() as u64));
+    }
+
+    #[test]
+    fn the_opened_message_stands_in_for_the_twin_the_dedupe_kept() {
+        let message = |id: i64, mid: &str| Message {
+            id,
+            mailbox_id: 1,
+            uid: u32::try_from(id).unwrap(),
+            modseq: None,
+            flags: MessageFlags::default(),
+            received_at: id * 1000,
+            size: None,
+            sent_at: None,
+            subject: String::new(),
+            from: None,
+            to: vec![],
+            cc: vec![],
+            message_id: Some(mid.into()),
+            blob_hash: None,
+            moving_to: None,
+            thread_id: Some(1),
+            section: None,
+            has_attachments: None,
+            preview: None,
+            listed_at: id * 1000,
+        };
+        // As in a Gmail account: the dedupe kept the copy with the lower id
+        // (the sent folder's), not the one in the folder that was read.
+        let mut rows = vec![message(15586, "m@x"), message(11978, "fwd@x")];
+        standing_in(&mut rows, &message(123903, "m@x"));
+        assert_eq!(rows.iter().map(|row| row.id).collect::<Vec<_>>(), [123903, 11978]);
+        // Twice in one folder, the newer delivery opened: it stands in for the earlier one.
+        let mut rows = vec![message(113092, "m@x"), message(11978, "fwd@x")];
+        standing_in(&mut rows, &message(113093, "m@x"));
+        assert_eq!(rows.iter().map(|row| row.id).collect::<Vec<_>>(), [113093, 11978]);
+        // The conversation that already shows the opened message is left alone.
+        let mut rows = vec![message(1, "m@x"), message(2, "re@x")];
+        standing_in(&mut rows, &message(1, "m@x"));
+        assert_eq!(rows.iter().map(|row| row.id).collect::<Vec<_>>(), [1, 2]);
     }
 }

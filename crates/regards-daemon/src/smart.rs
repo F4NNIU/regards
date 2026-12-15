@@ -13,7 +13,7 @@ use regards_ipc::protocol::{
     AccountRef, ExplainResult, MessageRef, RpcError, ScreeningParams, SectionCount, SenderSetParams, SenderSetResult,
     SenderView, SmartOverviewResult, codes,
 };
-use regards_store::{StoreError, mailboxes, messages, smart};
+use regards_store::{StoreError, mailboxes, messages, people, smart};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -117,6 +117,8 @@ pub(crate) async fn explain(state: &State, params: MessageRef) -> Result<Value, 
                         written_to: false,
                         blocked: known.blocked,
                         quiet: known.quiet,
+                        first_at: None,
+                        received: 0,
                     })
                 }
                 None => None,
@@ -124,6 +126,7 @@ pub(crate) async fn explain(state: &State, params: MessageRef) -> Result<Value, 
             let sender = match from {
                 Some(address) => {
                     let known = smart::sender(conn, &account, &address)?;
+                    let history = people::first_from(conn, &account, &address)?;
                     Some(SenderView {
                         address: address.to_lowercase(),
                         policy: known.policy,
@@ -131,6 +134,8 @@ pub(crate) async fn explain(state: &State, params: MessageRef) -> Result<Value, 
                         written_to: known.written_to,
                         blocked: known.blocked,
                         quiet: known.quiet,
+                        first_at: history.map(|(first, _)| first),
+                        received: history.map_or(0, |(_, count)| count),
                     })
                 }
                 None => None,

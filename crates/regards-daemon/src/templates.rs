@@ -126,7 +126,7 @@ pub(crate) async fn use_on_draft(state: &State, params: DraftUseTemplateParams) 
         })
         .await
         .map_err(not_found)?;
-    crate::compose::view(state, draft_id).await
+    crate::compose::view(state, draft_id, true).await
 }
 
 fn not_found(error: StoreError) -> RpcError {

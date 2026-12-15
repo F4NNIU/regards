@@ -235,6 +235,12 @@ const PATHS = {
       <path d="M12 13.5v7" />
     </>
   ),
+  place: (
+    <>
+      <path d="M12 21.5s-6.5-5.6-6.5-10.8a6.5 6.5 0 0 1 13 0C18.5 15.9 12 21.5 12 21.5z" />
+      <circle cx="12" cy="10.7" r="2.3" />
+    </>
+  ),
   pinFilled: (
     <>
       <path d="M9 3.5h6l-.9 5.2 3.4 3.3v1.5h-11V12l3.4-3.3z" fill="currentColor" />
@@ -398,6 +404,13 @@ const PATHS = {
     </>
   ),
   // A closed padlock: kept private, encrypted.
+  // A mobile phone: a contact's numbers.
+  phone: (
+    <>
+      <rect x="7" y="2.5" width="10" height="19" rx="2.5" />
+      <path d="M11 18.5h2" />
+    </>
+  ),
   lock: (
     <>
       <rect x="5" y="10.5" width="14" height="10" rx="2" />

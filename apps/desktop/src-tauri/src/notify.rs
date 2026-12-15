@@ -91,7 +91,7 @@ impl NotifyChoices {
             NoticeKind::SnoozeEnded => self.snooze_ended,
             NoticeKind::ReminderDue => self.reminder_due,
             NoticeKind::SendHeld | NoticeKind::SendFailed | NoticeKind::SendUncertain => self.sending,
-            NoticeKind::AgentAsks | NoticeKind::AgentSending => self.agents,
+            NoticeKind::AgentAsks | NoticeKind::AgentSending | NoticeKind::AgentWantsAccess => self.agents,
         }
     }
 
@@ -208,7 +208,9 @@ struct Shown {
 fn clicked(app: &AppHandle, opens: Option<i64>) {
     match opens {
         Some(id) => crate::links::open(app, [format!("regards://message/{id}")], false),
-        None => crate::background::show(app),
+        None => {
+            crate::background::show(app);
+        }
     }
 }
 
@@ -307,6 +309,23 @@ fn text(notice: &NoticeView) -> Shown {
             tr("An agent is sending a message").into(),
             said("“{subject}” to {who}. Call it back from the Outbox before it goes."),
         ),
+        NoticeKind::AgentWantsAccess => {
+            // The app it runs in, if it named one; the account it named, if any.
+            let who = if notice.people.is_empty() {
+                tr("An agent").to_owned()
+            } else {
+                who.clone()
+            };
+            let text = if notice.subject.trim().is_empty() {
+                "{who} asks for access to your mail. Answer in Settings › Agents."
+            } else {
+                "{who} asks for access to {subject}. Answer in Settings › Agents."
+            };
+            (
+                tr("An agent asks for access").into(),
+                tr_with(text, &[("who", &who), ("subject", notice.subject.trim())]),
+            )
+        }
     };
     // Back from snooze, or no reply yet: that message. The others are about
     // the Outbox or an agent, and open Regards as it is.
@@ -339,7 +358,7 @@ fn summary(notices: &[NoticeView], new_mail: usize) -> Shown {
             "{count} messages not sent",
         ),
         (
-            count(&[NoticeKind::AgentAsks]),
+            count(&[NoticeKind::AgentAsks, NoticeKind::AgentWantsAccess]),
             "1 agent request waiting for you",
             "{count} agent requests waiting for you",
         ),
@@ -355,7 +374,7 @@ fn summary(notices: &[NoticeView], new_mail: usize) -> Shown {
     .collect();
     Shown {
         title: "Regards".into(),
-        body: parts.join(", "),
+        body: parts.join(tr(", ")),
         opens: None,
     }
 }
@@ -393,7 +412,7 @@ mod tests {
     fn notice(kind: NoticeKind, subject: &str, who: &[&str]) -> NoticeView {
         NoticeView {
             id: 1,
-            account_id: "a".into(),
+            account_id: Some("a".into()),
             kind,
             message_id: None,
             outbox_id: None,
@@ -433,6 +452,31 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn an_agent_asking_for_access_is_named_with_the_account_it_asks_for() {
+        let shown = said(texts(
+            &[
+                notice(NoticeKind::AgentWantsAccess, "hello@example.test", &["Claude Code"]),
+                notice(NoticeKind::AgentWantsAccess, "", &[]),
+            ],
+            &[],
+        ));
+        assert_eq!(
+            shown,
+            [
+                (
+                    "An agent asks for access".to_owned(),
+                    "Claude Code asks for access to hello@example.test. Answer in Settings › Agents.".to_owned()
+                ),
+                (
+                    "An agent asks for access".to_owned(),
+                    "An agent asks for access to your mail. Answer in Settings › Agents.".to_owned()
+                ),
+            ]
+        );
+        assert!(NotifyChoices::default().lets_notice(NoticeKind::AgentWantsAccess));
     }
 
     fn arrival(account: &str, section: Option<Section>, subject: &str) -> ArrivalView {

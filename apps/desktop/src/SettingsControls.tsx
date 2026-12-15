@@ -89,6 +89,7 @@ export function Select<T extends string | number>({
   label,
   className = "settings-select",
   disabled,
+  placeholder,
   title,
 }: {
   value: T;
@@ -98,9 +99,12 @@ export function Select<T extends string | number>({
   label: string;
   className?: string;
   disabled?: boolean;
+  /** What the button says while none of the options is the value. */
+  placeholder?: string;
   title?: string;
 }) {
   const [menu, setMenu] = useState<MenuRequest | null>(null);
+  const chosen = options.find((option) => option.id === value);
   const button = useRef<HTMLButtonElement>(null);
   const open = () => {
     const element = button.current;
@@ -138,7 +142,11 @@ export function Select<T extends string | number>({
           }
         }}
       >
-        <span className="select-value">{options.find((option) => option.id === value)?.label}</span>
+        {chosen ? (
+          <span className="select-value">{chosen.label}</span>
+        ) : (
+          <span className="select-value muted">{placeholder}</span>
+        )}
         <Icon name="chevronDown" size={14} />
       </button>
       {/* Outside whatever holds the button: a label around it would take a click beside the list as a click on the button. */}

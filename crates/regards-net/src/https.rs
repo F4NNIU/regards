@@ -1,8 +1,10 @@
 //! A small HTTPS client, for OAuth token requests (ADR-0018), the update
-//! check and the assistant: POST a form or JSON, or GET, and read the
-//! answer. HTTP/1.1, one request per connection, over the same TLS as mail
-//! (the platform's verifier, never an invalid certificate). Plain HTTP only
-//! to this computer (a model server run locally). Not a general web client.
+//! check, the assistant and contacts servers (ADR-0022): POST a form or
+//! JSON, GET, or any other method with its headers, and read the answer.
+//! HTTP/1.1, one request per connection, over the same TLS as mail (the
+//! platform's verifier, never an invalid certificate). Plain HTTP only to
+//! this computer (a model server run locally). Redirects are not followed
+//! here. Not a general web client.
 
 use crate::{NetError, TlsOptions, connect_tls};
 use std::time::Duration;
@@ -17,7 +19,63 @@ const MAX_ANSWER: usize = 1024 * 1024;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HttpsResponse {
     pub status: u16,
+    /// Names in lower case, in the order sent; a name may repeat.
+    pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
+}
+
+impl HttpsResponse {
+    /// The first value of a header (`name` in lower case).
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(own, _)| own == name)
+            .map(|(_, value)| value.as_str())
+    }
+
+    /// Every value of a header (`name` in lower case).
+    pub fn header_values<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a str> + 'a {
+        self.headers
+            .iter()
+            .filter(move |(own, _)| own.as_str() == name)
+            .map(|(_, value)| value.as_str())
+    }
+}
+
+/// `method` on a URL with these extra `headers` and `body`, reading at most
+/// `limit` bytes of answer and waiting `wait` at most. `https://` anywhere;
+/// `http://` only to this computer.
+pub async fn request(
+    method: &str,
+    url: &str,
+    headers: &[(&str, &str)],
+    body: &[u8],
+    limit: usize,
+    wait: Duration,
+    options: &TlsOptions,
+) -> Result<HttpsResponse, NetError> {
+    if method.is_empty() || !method.bytes().all(|byte| byte.is_ascii_uppercase()) {
+        return Err(NetError::Connect(format!("not a method: {method}")));
+    }
+    let mut head = header_lines(headers)?;
+    if !body.is_empty() || matches!(method, "POST" | "PUT" | "PROPFIND" | "REPORT") {
+        head.push_str(&format!("Content-Length: {}\r\n", body.len()));
+    }
+    exchange(method, url, &head, body, "*/*", limit, options, wait).await
+}
+
+/// Header lines; nothing may end a line early, so no header or request
+/// can be smuggled in.
+fn header_lines(headers: &[(&str, &str)]) -> Result<String, NetError> {
+    let mut head = String::new();
+    for (name, value) in headers {
+        let clean = |text: &str| !text.is_empty() && !text.chars().any(|c| c.is_control());
+        if !clean(name) || !clean(value) || name.contains(':') {
+            return Err(NetError::Connect(format!("a header that cannot be sent: {name}")));
+        }
+        head.push_str(&format!("{name}: {value}\r\n"));
+    }
+    Ok(head)
 }
 
 /// POST `form` (application/x-www-form-urlencoded) to an `https://` URL.
@@ -27,18 +85,28 @@ pub async fn post_form(url: &str, form: &[(&str, &str)], options: &TlsOptions) -
         "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\n",
         body.len()
     );
-    exchange("POST", url, &head, &body, options, TIMEOUT).await
+    exchange(
+        "POST",
+        url,
+        &head,
+        body.as_bytes(),
+        "application/json",
+        MAX_ANSWER,
+        options,
+        TIMEOUT,
+    )
+    .await
 }
 
 /// GET an `https://` URL.
 pub async fn get(url: &str, options: &TlsOptions) -> Result<HttpsResponse, NetError> {
-    exchange("GET", url, "", "", options, TIMEOUT).await
+    exchange("GET", url, "", b"", "application/json", MAX_ANSWER, options, TIMEOUT).await
 }
 
 /// GET a URL, waiting `wait` at most: a short one, to see whether a server
 /// on this computer answers at all.
 pub async fn get_within(url: &str, wait: Duration, options: &TlsOptions) -> Result<HttpsResponse, NetError> {
-    exchange("GET", url, "", "", options, wait).await
+    exchange("GET", url, "", b"", "application/json", MAX_ANSWER, options, wait).await
 }
 
 /// POST a JSON `body` with these extra `headers`, waiting up to `wait` (an
@@ -51,27 +119,32 @@ pub async fn post_json(
     wait: Duration,
     options: &TlsOptions,
 ) -> Result<HttpsResponse, NetError> {
-    let mut head = String::new();
-    for (name, value) in headers {
-        // Nothing may end the header line: no header or request can be smuggled in.
-        let clean = |text: &str| !text.is_empty() && !text.chars().any(|c| c.is_control());
-        if !clean(name) || !clean(value) || name.contains(':') {
-            return Err(NetError::Connect(format!("a header that cannot be sent: {name}")));
-        }
-        head.push_str(&format!("{name}: {value}\r\n"));
-    }
+    let mut head = header_lines(headers)?;
     head.push_str(&format!(
         "Content-Type: application/json\r\nContent-Length: {}\r\n",
         body.len()
     ));
-    exchange("POST", url, &head, body, options, wait).await
+    exchange(
+        "POST",
+        url,
+        &head,
+        body.as_bytes(),
+        "application/json",
+        MAX_ANSWER,
+        options,
+        wait,
+    )
+    .await
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn exchange(
     method: &str,
     url: &str,
     head: &str,
-    body: &str,
+    body: &[u8],
+    accept: &str,
+    limit: usize,
     options: &TlsOptions,
     wait: Duration,
 ) -> Result<HttpsResponse, NetError> {
@@ -82,13 +155,15 @@ async fn exchange(
     } else {
         format!("{host}:{port}")
     };
-    let request = format!(
-        "{method} {path} HTTP/1.1\r\nHost: {host_header}\r\nUser-Agent: Regards\r\nAccept: application/json\r\n\
-         {head}Connection: close\r\n\r\n{body}"
-    );
+    let mut request = format!(
+        "{method} {path} HTTP/1.1\r\nHost: {host_header}\r\nUser-Agent: Regards\r\nAccept: {accept}\r\n\
+         {head}Connection: close\r\n\r\n"
+    )
+    .into_bytes();
+    request.extend_from_slice(body);
     let exchange = async {
         if secure {
-            talk(connect_tls(&host, port, options).await?, &request, &host).await
+            talk(connect_tls(&host, port, options).await?, &request, &host, limit).await
         } else {
             let address = if host == "localhost" {
                 "127.0.0.1"
@@ -98,7 +173,7 @@ async fn exchange(
             let stream = TcpStream::connect((address, port))
                 .await
                 .map_err(|error| NetError::Connect(format!("could not reach {host}: {error}")))?;
-            talk(stream, &request, &host).await
+            talk(stream, &request, &host, limit).await
         }
     };
     tokio::time::timeout(wait, exchange)
@@ -106,14 +181,15 @@ async fn exchange(
         .map_err(|_| NetError::Timeout("HTTPS request"))?
 }
 
-/// Send the request and read the whole answer.
+/// Send the request and read the whole answer, at most `limit` bytes of it.
 async fn talk<S: AsyncRead + AsyncWrite + Unpin>(
     mut stream: S,
-    request: &str,
+    request: &[u8],
     host: &str,
+    limit: usize,
 ) -> Result<HttpsResponse, NetError> {
     stream
-        .write_all(request.as_bytes())
+        .write_all(request)
         .await
         .map_err(|error| NetError::Connect(format!("could not send to {host}: {error}")))?;
     stream
@@ -133,7 +209,8 @@ async fn talk<S: AsyncRead + AsyncWrite + Unpin>(
             break;
         }
         answer.extend_from_slice(&chunk[..read]);
-        if answer.len() > MAX_ANSWER {
+        // The head counts too: a few kilobytes on top of the body.
+        if answer.len() > limit.saturating_add(64 * 1024) {
             return Err(NetError::Connect(format!("{host} answered with too much")));
         }
     }
@@ -193,7 +270,7 @@ fn percent(text: &str) -> String {
     out
 }
 
-/// An HTTP/1.1 answer: its status and body (with chunked transfer decoded).
+/// An HTTP/1.1 answer: its status, headers and body (with chunked transfer decoded).
 fn parse_response(answer: &[u8]) -> Option<HttpsResponse> {
     let split = answer.windows(4).position(|window| window == b"\r\n\r\n")?;
     let head = std::str::from_utf8(&answer[..split]).ok()?;
@@ -206,6 +283,7 @@ fn parse_response(answer: &[u8]) -> Option<HttpsResponse> {
     }
     let mut chunked = false;
     let mut length: Option<usize> = None;
+    let mut headers = Vec::new();
     for line in lines {
         let Some((name, value)) = line.split_once(':') else {
             continue;
@@ -216,6 +294,7 @@ fn parse_response(answer: &[u8]) -> Option<HttpsResponse> {
         } else if name == "content-length" {
             length = value.parse().ok();
         }
+        headers.push((name, value.to_owned()));
     }
     let body = if chunked {
         dechunk(rest)?
@@ -225,7 +304,7 @@ fn parse_response(answer: &[u8]) -> Option<HttpsResponse> {
             None => rest.to_vec(),
         }
     };
-    Some(HttpsResponse { status, body })
+    Some(HttpsResponse { status, headers, body })
 }
 
 fn dechunk(mut rest: &[u8]) -> Option<Vec<u8>> {
@@ -282,23 +361,19 @@ mod tests {
             "grant_type=refresh_token&scope=a%20b%26c%3Dd%2F%C3%A9"
         );
         let plain = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}extra";
-        assert_eq!(
-            parse_response(plain),
-            Some(HttpsResponse {
-                status: 200,
-                body: b"{}".to_vec()
-            })
-        );
+        let read = parse_response(plain).unwrap();
+        assert_eq!((read.status, read.body.as_slice()), (200, &b"{}"[..]));
         let chunked =
             b"HTTP/1.1 400 Bad Request\r\nTransfer-Encoding: chunked\r\n\r\n4\r\n{\"a\"\r\n3;x=y\r\n:1}\r\n0\r\n\r\n";
-        assert_eq!(
-            parse_response(chunked),
-            Some(HttpsResponse {
-                status: 400,
-                body: b"{\"a\":1}".to_vec()
-            })
-        );
+        let read = parse_response(chunked).unwrap();
+        assert_eq!((read.status, read.body.as_slice()), (400, &b"{\"a\":1}"[..]));
         assert_eq!(parse_response(b"SSH-2.0-OpenSSH\r\n\r\n"), None);
+        let redirect = b"HTTP/1.1 301 Moved\r\nLocation: /dav/\r\nWWW-Authenticate: Basic realm=\"a\"\r\n\
+www-authenticate: Digest realm=\"a\", nonce=\"n\"\r\nContent-Length: 0\r\n\r\n";
+        let read = parse_response(redirect).unwrap();
+        assert_eq!(read.header("location"), Some("/dav/"));
+        assert_eq!(read.header_values("www-authenticate").count(), 2, "a name may repeat");
+        assert_eq!(read.header("etag"), None);
         assert_eq!(
             parse_response(b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nshort"),
             None

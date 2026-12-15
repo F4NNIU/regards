@@ -1,5 +1,7 @@
 import type { CSSProperties } from "react";
 import type { Person } from "./accounts";
+import { useContactPhoto } from "./contacts";
+import { usePrefs } from "./prefs";
 
 /** How many avatar colours the stylesheet defines (`.avatar.hue-0` …). */
 const HUES = 8;
@@ -30,26 +32,38 @@ export function hue(person: Person | null): number {
   return (hash >>> 0) % HUES;
 }
 
-/** A coloured circle with initials, optionally ringed; Regards does not fetch pictures of people. */
+/**
+ * A coloured circle with initials, optionally ringed; or the person's photo
+ * from the person's own contacts (ADR-0022), where Settings › Appearance ›
+ * Photos allows: everywhere, on cards only (not in the list), or nowhere.
+ * Regards fetches no other pictures of people. `plain`: a grey circle,
+ * for someone not in the contacts when the person has some.
+ */
 export function Avatar({
   person,
   size = "md",
   ring = false,
   colour = null,
+  plain = false,
 }: {
   person: Person | null;
-  size?: "xs" | "sm" | "md" | "lg";
+  size?: "xs" | "sm" | "md" | "lg" | "xl";
   ring?: boolean;
   /** An account's colour (colour coding): drawn as the ring. */
   colour?: string | null;
+  plain?: boolean;
 }) {
+  const where = usePrefs().photos;
+  const inList = size === "xs" || size === "sm";
+  const kept = useContactPhoto(person?.address);
+  const photo = where === "everywhere" || (where === "cards" && !inList) ? kept : null;
   return (
     <span
-      className={`avatar ${size} hue-${hue(person)}${ring || colour ? " ring" : ""}`}
+      className={`avatar ${size} ${plain ? "plain" : `hue-${hue(person)}`}${ring || colour ? " ring" : ""}${photo ? " photo" : ""}`}
       style={colour ? ({ "--ring": colour } as CSSProperties) : undefined}
       aria-hidden="true"
     >
-      {initials(person)}
+      {photo ? <img src={photo} alt="" draggable={false} /> : initials(person)}
     </span>
   );
 }

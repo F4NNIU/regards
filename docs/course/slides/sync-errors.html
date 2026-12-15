@@ -1,0 +1,19 @@
+<section id="sync-errors">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 5: Sync</p>
+<h2>A sync error retries, stops, or asks to sign in</h2>
+<table class="tbl" style="table-layout:fixed">
+<tr><th style="width:590px">Error (in <span class="mono">SyncError</span>)</th><th style="width:390px">Where</th><th>What happens</th></tr>
+<tr><td class="mono">Imap(Connect, Timeout, Tls, NotImap)</td><td><span class="mono">queue::is_transient</span>, push</td><td>Retried: ops 5 s to 10 min, push 1 s to 5 min</td></tr>
+<tr><td class="mono">Imap(Protocol)</td><td><span class="mono">queue::send</span></td><td><span class="mono">give_up</span>: op dropped, folder resynced, reason shown</td></tr>
+<tr><td class="mono">Imap(AuthFailed), NoPassword, Vault</td><td><span class="mono">sync::login</span></td><td>In <span class="mono">SyncState.last_error</span>; <span class="mono">account.set_login</span> fixes it</td></tr>
+<tr><td class="mono">Token(SignInAgain)</td><td><span class="mono">oauth::access_token</span></td><td><span class="mono">needs_sign_in</span> until <span class="mono">account.oauth_start</span></td></tr>
+<tr><td class="mono">Token(Offline)</td><td><span class="mono">oauth::access_token</span></td><td>Like a lost connection; a send waits in the outbox</td></tr>
+</table>
+<div class="cols2" style="gap:28px; margin-top:28px">
+<div class="note why"><p class="tag">Why sentences, not codes</p><p>Each variant's message is written for the account owner: “the saved password is missing; remove the account and add it again”. The app shows it as it is.</p></div>
+<div class="note why"><p class="tag">Why renew only once</p><p>An access token lives about an hour, in memory only, renewed 2 min early (<span class="mono">EARLY</span>). A refused kept token gets one renewal; a refused refresh token means signing in again (ADR-0018).</p></div>
+</div>
+<p class="files"><b>Files</b>crates/regards-daemon/src/sync.rs, crates/regards-daemon/src/oauth.rs, crates/regards-daemon/src/queue.rs</p>
+<aside>SyncError in sync.rs collects what can stop a sync: the account gone, the password missing, the vault unavailable, an OAuth token problem, an IMAP error, or a database error. Connection trouble passes by itself: the operation queue treats Connect, Timeout, Tls and NotImap as transient and postpones its work from 5 seconds up to 10 minutes; the push loop backs off from 1 second to 5 minutes. A Protocol error on a queued operation is a refusal: give_up drops it and resyncs the folder. A refused password ends in SyncState.last_error, the sentence the sidebar and Settings show, and the person fixes it with account.set_login. For Microsoft and Google accounts, oauth::access_token keeps the access token in memory and renews it two minutes before it runs out. If a server turns a kept token down, login asks for a fresh one, once. If the provider refuses the refresh token itself, Oauth::expire marks the account, the feed tells the app, AccountSummary.needs_sign_in becomes true, and nothing syncs or sends until the person signs in again. When the person presses Check for mail, account.sync returns any of these as the JSON-RPC error SYNC_FAILED, -32012, with the same sentence.</aside>
+</section>

@@ -10,9 +10,14 @@ publish.workspace = true
 [dependencies]
 rustls-platform-verifier = "0.7"
 futures-util.workspace = true
+getrandom.workspace = true
+# MD5 for HTTP Digest logins (RFC 7616), which some contacts servers ask for.
+md-5 = "=0.11.0"
+sha2.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tokio-rustls.workspace = true
+zeroize.workspace = true
 
 [dev-dependencies]
 rcgen.workspace = true

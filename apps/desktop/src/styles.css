@@ -8,11 +8,14 @@
   --pill: #ebf5f1;
   --pill-strong: #d8ece4;
   --warm: #d7812a;
-  /* Warm as text: 4.5:1 on white and on --warm-soft. */
-  --warm-text: #9a5a12;
-  --warm-soft: #fcefe1;
-  --warm-line: rgb(215 129 42 / 0.22);
-  --warm-hover: rgb(215 129 42 / 0.08);
+  /* The warning card: a straw tint, a hairline of amber, and a darker amber
+     for its icon. Text on it stays --text; --warm-text is for the few words
+     that must be amber (6.5:1 on white and on --warm-soft). */
+  --warm-text: #7a5200;
+  --warm-icon: #9a6700;
+  --warm-soft: #fff8e1;
+  --warm-line: rgb(212 167 44 / 0.4);
+  --warm-hover: rgb(212 167 44 / 0.1);
   --blue: #3b7dd8;
   --blue-soft: #e6eefa;
   --violet: #8b5cc8;
@@ -21,18 +24,21 @@
   --bg: #ffffff;
   --bg-elev: #ffffff;
   --hover: #f3f5f4;
-  --chip: #eff1f0;
+  --chip: #eceeed;
   /* Buttons have no border: a light tint of the surface, so they show on white and on grey alike. */
   --button: rgb(16 26 21 / 0.065);
   --button-hover: rgb(16 26 21 / 0.1);
   --button-active: rgb(16 26 21 / 0.14);
-  --notice: #f4f6f5;
+  /* A notice's ground, the reader's and a row under the pointer are the one light grey. */
+  --notice: var(--hover);
   --text: #1a1d1c;
   --text-2: #4a514e;
   --muted: #5f6763;
   --border: #e8eae9;
   /* Borders of controls (fields, switches, checks): 3:1 against the page. */
   --border-strong: #8a918d;
+  /* A field at rest: lighter than a control's edge; darker under the pointer, green when typed in. */
+  --field-border: #c6ccc8;
 
   /* The sidebar is dark in both themes. */
   --rail: #1d2023;
@@ -43,11 +49,15 @@
   --rail-dim: #8d949a;
   --rail-hover: rgb(255 255 255 / 0.08);
   --rail-line: rgb(255 255 255 / 0.08);
-  --rail-active: #1a7a5c;
+  /* The selected row: a light fill, with its icon and count in the mark's green. */
+  --rail-active: rgb(255 255 255 / 0.11);
+  --rail-accent: #5fd0aa;
 
   /* The reader's very light grey, a row under the pointer. */
-  --reader-bg: #f4f6f5;
-  --row-hover: #f3f4f4;
+  --reader-bg: var(--hover);
+  /* Unread mail's row: the palest green, under hover and the open row's blue. */
+  --row-unread: var(--pill);
+  --row-hover: var(--hover);
   /* The open message's row, blue; deeper under the pointer, and when picked. */
   --row-open: #e0ecfb;
   --row-open-hover: #c6dcf7;
@@ -68,11 +78,29 @@
 
   --list-w: 420px;
 
+  /* Text sizes: counts and key caps; dates and small headings; previews and help; normal text;
+     names and dialog titles; page titles and a message's subject; sign-up and a new message's subject. */
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-base: 14px;
+  --text-lg: 16px;
+  --text-xl: 20px;
+  --text-2xl: 24px;
+
+  /* Corners: chips and key caps; small buttons; buttons, fields and menu rows; cards and menus; dialogs.
+     Round things (pictures, switches) say 50% or 999px themselves. */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+
   /* Controls come in two sizes: regular for forms, dialogs and Settings; small for toolbars and cards. */
   --control: 32px;
-  --control-radius: 7px;
+  --control-radius: var(--radius-md);
   --control-small: 26px;
-  --control-small-radius: 6px;
+  --control-small-radius: var(--radius-sm);
 
   color-scheme: light;
   font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, "SF Pro Text",
@@ -89,10 +117,11 @@
     --pill: #1d2b26;
     --pill-strong: #24372f;
     --warm: #eb9a48;
-    --warm-text: #eb9a48;
-    --warm-soft: #3a2a1a;
-    --warm-line: rgb(235 154 72 / 0.25);
-    --warm-hover: rgb(235 154 72 / 0.1);
+    --warm-text: #d29922;
+    --warm-icon: #d29922;
+    --warm-soft: #2a2007;
+    --warm-line: rgb(187 128 9 / 0.4);
+    --warm-hover: rgb(187 128 9 / 0.12);
     --blue: #7eaaf0;
     --blue-soft: #1c2738;
     --violet: #b694e0;
@@ -104,17 +133,16 @@
     --button: rgb(255 255 255 / 0.08);
     --button-hover: rgb(255 255 255 / 0.12);
     --button-active: rgb(255 255 255 / 0.16);
-    --notice: #232726;
     --text: #e8ebe9;
     --text-2: #bcc3bf;
     --muted: #8a928e;
     --border: #2a2e2c;
     --border-strong: #636a66;
+    --field-border: #474d4a;
     --rail: #121415;
     --rail-2: #1b1e20;
     --rail-3: #24282b;
     --reader-bg: #141615;
-    --row-hover: #212423;
     --row-open: #1c2a3b;
     --row-open-hover: #26405f;
     --flag: #f2a73a;
@@ -139,10 +167,11 @@
   --pill: #1d2b26;
   --pill-strong: #24372f;
   --warm: #eb9a48;
-  --warm-text: #eb9a48;
-  --warm-soft: #3a2a1a;
-  --warm-line: rgb(235 154 72 / 0.25);
-  --warm-hover: rgb(235 154 72 / 0.1);
+  --warm-text: #d29922;
+  --warm-icon: #d29922;
+  --warm-soft: #2a2007;
+  --warm-line: rgb(187 128 9 / 0.4);
+  --warm-hover: rgb(187 128 9 / 0.12);
   --blue: #7eaaf0;
   --blue-soft: #1c2738;
   --violet: #b694e0;
@@ -154,17 +183,16 @@
   --button: rgb(255 255 255 / 0.08);
   --button-hover: rgb(255 255 255 / 0.12);
   --button-active: rgb(255 255 255 / 0.16);
-  --notice: #232726;
   --text: #e8ebe9;
   --text-2: #bcc3bf;
   --muted: #8a928e;
   --border: #2a2e2c;
   --border-strong: #636a66;
+  --field-border: #474d4a;
   --rail: #121415;
   --rail-2: #1b1e20;
   --rail-3: #24282b;
   --reader-bg: #141615;
-  --row-hover: #212423;
   --row-open: #1c2a3b;
   --row-open-hover: #26405f;
   --flag: #f2a73a;
@@ -258,12 +286,12 @@ button:disabled {
 }
 
 .connect-head h2 {
-  font-size: 21px;
+  font-size: var(--text-xl);
 }
 
 .connect-head p {
   margin-top: 4px;
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 
 .connect-path {
@@ -273,9 +301,9 @@ button:disabled {
   gap: 10px 14px;
   padding: 10px 14px;
   border: 1px solid var(--warm-line);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--warm-soft);
-  font-size: 13.5px;
+  font-size: var(--text-base);
 }
 
 .connect-path p {
@@ -312,7 +340,7 @@ button:disabled {
   margin-bottom: -1px;
   border-bottom: 2px solid transparent;
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 600;
 }
 
@@ -331,10 +359,10 @@ button:disabled {
   min-width: 18px;
   height: 18px;
   padding: 0 5px;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: var(--chip);
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 700;
 }
 
@@ -355,7 +383,7 @@ button:disabled {
 
 .connect-card {
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--bg-elev);
 }
 
@@ -370,7 +398,7 @@ button:disabled {
   width: 100%;
   min-height: 58px;
   padding: 10px 14px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   text-align: left;
 }
 
@@ -381,8 +409,8 @@ button:disabled {
 .connect-card-head .agent-mark {
   width: 30px;
   height: 30px;
-  border-radius: 8px;
-  font-size: 11.5px;
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
 }
 
 .connect-card-name {
@@ -393,13 +421,13 @@ button:disabled {
 }
 
 .connect-card-name strong {
-  font-size: 15px;
+  font-size: var(--text-lg);
   font-weight: 600;
 }
 
 .connect-status {
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 .connect-active {
@@ -429,7 +457,7 @@ button:disabled {
 }
 
 .connect-card.open .connect-card-head {
-  border-radius: 10px 10px 0 0;
+  border-radius: 8px 8px 0 0;
 }
 
 .connect-card-body {
@@ -437,11 +465,11 @@ button:disabled {
   gap: 12px;
   padding: 14px 16px 16px;
   border-top: 1px solid var(--border);
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 
 .connect-card-body h3 {
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 650;
 }
 
@@ -474,7 +502,7 @@ button:disabled {
   border-radius: 50%;
   background: var(--chip);
   color: var(--text-2);
-  font-size: 11.5px;
+  font-size: var(--text-sm);
   font-weight: 700;
 }
 
@@ -503,7 +531,7 @@ button:disabled {
   min-width: 0;
   padding: 14px 16px 10px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--notice);
 }
 
@@ -512,7 +540,7 @@ button:disabled {
   overflow-x: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-size: 12.5px;
+  font-size: var(--text-md);
   line-height: 1.6;
 }
 
@@ -533,19 +561,19 @@ button:disabled {
 .connect-tag {
   margin-left: 8px;
   padding: 1px 7px;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: var(--pill);
   color: var(--accent-hover);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
 }
 
 .connect-note {
   padding: 10px 12px;
   border: 1px solid rgb(59 125 216 / 0.3);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--blue-soft);
-  font-size: 13px;
+  font-size: var(--text-md);
   line-height: 1.45;
 }
 
@@ -564,7 +592,7 @@ button:disabled {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 17px;
+  font-size: var(--text-lg);
 }
 
 .assistant-dialog h2 .icon {
@@ -575,7 +603,7 @@ button:disabled {
 .assistant-fields label {
   display: grid;
   gap: 6px;
-  font-size: 13.5px;
+  font-size: var(--text-base);
   font-weight: 500;
 }
 
@@ -587,10 +615,10 @@ button:disabled {
 
 .assistant-preview {
   padding: 10px 12px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--notice);
   color: var(--text-2);
-  font-size: 13.5px;
+  font-size: var(--text-base);
 }
 
 .assistant-working {
@@ -626,7 +654,7 @@ button:disabled {
   overflow: auto;
   padding: 12px 14px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   white-space: pre-wrap;
   line-height: 1.55;
 }
@@ -647,7 +675,7 @@ button:disabled {
 .assistant-fields .settings-select {
   width: 100%;
   max-width: none;
-  font-size: 13.5px;
+  font-size: var(--text-base);
 }
 
 /* A model server found on this computer, or none. */
@@ -657,9 +685,9 @@ button:disabled {
   gap: 10px;
   padding: 11px 12px;
   border: 1px solid var(--pill-strong);
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: var(--pill);
-  font-size: 13.5px;
+  font-size: var(--text-base);
 }
 
 .assistant-found {
@@ -684,18 +712,18 @@ button:disabled {
 
 .assistant-missing > .icon {
   margin-top: 1px;
-  color: var(--warm-text);
+  color: var(--warm-icon);
 }
 
 .assistant-missing > div {
   display: grid;
   gap: 6px;
-  font-size: 12.5px;
+  font-size: var(--text-md);
   line-height: 1.5;
 }
 
 .assistant-missing strong {
-  font-size: 13.5px;
+  font-size: var(--text-base);
 }
 
 .assistant-missing-actions {
@@ -748,7 +776,7 @@ button:disabled {
 }
 
 .source-head h2 {
-  font-size: 17px;
+  font-size: var(--text-lg);
 }
 
 .source-subject {
@@ -764,7 +792,7 @@ button:disabled {
   padding: 12px 14px;
   overflow: auto;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--notice);
   font: 12px/1.5 ui-monospace, "Cascadia Code", Consolas, monospace;
   white-space: pre-wrap;
@@ -797,7 +825,7 @@ button:disabled {
   margin-top: 2px;
   overflow: hidden;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--text-md);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -807,7 +835,7 @@ button:disabled {
   margin: 0 0 10px;
   padding: 10px 12px;
   overflow: auto;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--notice);
   font: 12px/1.5 ui-monospace, "Cascadia Code", Consolas, monospace;
   white-space: pre-wrap;
@@ -815,7 +843,7 @@ button:disabled {
 
 .licence-bare {
   margin: 0 0 10px;
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 .option-text .download-again {
@@ -868,7 +896,7 @@ kbd {
   padding: 0 5px;
   border: 1px solid var(--border-strong);
   border-bottom-width: 2px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   background: var(--bg-elev);
   color: var(--text-2);
   font-family: ui-monospace, "Cascadia Code", Menlo, monospace;
@@ -882,7 +910,7 @@ kbd {
 }
 
 .small {
-  font-size: 12.5px;
+  font-size: var(--text-md);
 }
 
 .error {
@@ -900,7 +928,7 @@ kbd {
 
 ::-webkit-scrollbar-thumb {
   border: 3px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--border-strong);
   background-clip: content-box;
 }
@@ -954,7 +982,7 @@ kbd {
   height: var(--control-small);
   padding: 0 10px;
   border-radius: var(--control-small-radius);
-  font-size: 12.5px;
+  font-size: var(--text-md);
 }
 
 .btn.ghost {
@@ -1027,9 +1055,9 @@ button.danger {
   display: inline-grid;
   flex: none;
   place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-md);
   color: var(--text-2);
   transition: background 0.12s, color 0.12s;
 }
@@ -1059,7 +1087,7 @@ button.danger {
 .icon-btn.small {
   width: 28px;
   height: 28px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
 }
 
 .spinning .icon {
@@ -1071,9 +1099,9 @@ button.danger {
   display: inline-flex;
   flex: none;
   gap: 1px;
-  height: 28px;
+  height: 32px;
   overflow: hidden;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
 }
 
 .segmented button {
@@ -1103,10 +1131,10 @@ button.danger {
   gap: 5px;
   height: 20px;
   padding: 0 7px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--chip);
   color: var(--text-2);
-  font-size: 11.5px;
+  font-size: var(--text-sm);
   font-weight: 500;
   white-space: nowrap;
 }
@@ -1115,16 +1143,40 @@ button.danger {
   width: 100%;
   height: var(--control);
   padding: 0 11px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--field-border);
   border-radius: var(--control-radius);
   background: var(--bg);
   color: var(--text);
 }
 
-.input:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
-  border-color: transparent;
+.input:hover,
+.link-input input:hover,
+.note-edit input:hover,
+.notes-add input:hover,
+.time-input:hover,
+.agent-level:hover,
+.voice-editor textarea:hover,
+.hold-edit textarea:hover,
+.settings-select:hover,
+.signature-text:hover,
+.menu-filter:hover {
+  border-color: var(--border-strong);
+}
+
+.input:focus-visible,
+.link-input input:focus-visible,
+.note-edit input:focus-visible,
+.notes-add input:focus-visible,
+.time-input:focus-visible,
+.agent-level:focus-visible,
+.voice-editor textarea:focus-visible,
+.hold-edit textarea:focus-visible,
+.settings-select:focus-visible,
+.signature-text:focus-visible,
+.menu-filter:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--pill-strong);
 }
 
 /* A field whose value is wrong says so itself: red, with the reason under it. */
@@ -1133,20 +1185,21 @@ button.danger {
   background: var(--danger-soft);
 }
 
+.input[aria-invalid="true"]:hover,
 .input[aria-invalid="true"]:focus-visible {
-  outline-color: var(--danger);
+  border-color: var(--danger);
 }
 
 .field-error {
   color: var(--danger);
-  font-size: 12.5px;
+  font-size: var(--text-md);
 }
 
 button.link {
   padding: 3px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--accent);
-  font-size: 12.5px;
+  font-size: var(--text-md);
   font-weight: 500;
 }
 
@@ -1189,10 +1242,34 @@ button.link:hover {
   font-size: 15px;
 }
 
+.avatar.xl {
+  width: 56px;
+  height: 56px;
+  font-size: 19px;
+}
+
+/* Someone not in the person's contacts, once they have some: grey, so a stranger reads as one. */
+.avatar.plain {
+  background: var(--chip);
+  color: var(--text-2);
+}
+
 /* A thin ring in the person's colour, with a gap. */
 /* The ring: the person's colour, or their account's when accounts are colour-coded. */
 .avatar.ring {
   box-shadow: 0 0 0 1.5px var(--bg), 0 0 0 3px var(--ring, var(--hue));
+}
+
+/* A photo from the person's contacts, in place of the initials. */
+.avatar.photo {
+  overflow: hidden;
+}
+
+.avatar.photo img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
 }
 
 .hue-0 { --hue: #2f9e8a; }
@@ -1231,7 +1308,7 @@ button.link:hover {
   padding: 8px 16px;
   background: var(--danger-soft);
   color: var(--danger);
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 .banner span {
@@ -1292,9 +1369,13 @@ button.link:hover {
   color: #fff;
 }
 
+.side-item.active .icon {
+  color: var(--rail-accent);
+}
+
 .side-item.drop {
   background: var(--rail-hover);
-  box-shadow: inset 0 0 0 1.5px var(--rail-active);
+  box-shadow: inset 0 0 0 1.5px var(--rail-accent);
 }
 
 .side-chevron {
@@ -1343,7 +1424,7 @@ button.link:hover {
   place-items: center;
   width: 36px;
   height: 36px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   color: var(--rail-text);
 }
 
@@ -1434,7 +1515,7 @@ button.link:hover {
   place-items: center;
   width: 32px;
   height: 30px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--rail-dim);
 }
 
@@ -1481,9 +1562,9 @@ button.link:hover {
   height: 34px;
   margin: 0 11px;
   padding: 0 10px 0 15px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   color: var(--rail-text);
-  font-size: 14px;
+  font-size: var(--text-base);
   text-align: left;
 }
 
@@ -1497,13 +1578,13 @@ button.link:hover {
 
 .expanded .count {
   color: var(--rail-dim);
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
 .expanded .active .count {
-  color: #fff;
+  color: var(--rail-accent);
   font-weight: 700;
 }
 
@@ -1518,7 +1599,7 @@ button.link:hover {
   min-width: 20px;
   height: 20px;
   padding: 0 6px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--warm);
   color: #2a1a06;
   font-weight: 700;
@@ -1530,7 +1611,7 @@ button.link:hover {
 
 .expanded .side-entry.account .side-item {
   padding-left: 30px;
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 .expanded .side-item.static {
@@ -1554,7 +1635,7 @@ button.link:hover {
   margin: 24px 0 6px;
   padding: 0 19px;
   color: var(--rail-dim);
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 
@@ -1567,7 +1648,7 @@ button.link:hover {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
 .side-fold:hover,
@@ -1577,7 +1658,7 @@ button.link:hover {
 
 .side-clear {
   color: var(--rail-text);
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 
@@ -1602,9 +1683,9 @@ button.link:hover {
   gap: 5px;
   height: 24px;
   padding: 0 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--accent);
-  font-size: 12.5px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 
@@ -1613,8 +1694,21 @@ button.link:hover {
 }
 
 .side-foot {
+  position: relative;
   flex: none;
   padding: 8px 0 16px;
+}
+
+/* Folders that do not fit scroll under the foot: they fade out, so a row is never cut in half. */
+.side-foot::before {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  left: 0;
+  height: 28px;
+  background: linear-gradient(to bottom, transparent, var(--rail-2));
+  pointer-events: none;
 }
 
 /* Offline, or a sync problem: what it means, at the foot; a click tries again. */
@@ -1625,10 +1719,10 @@ button.link:hover {
   width: calc(100% - 16px);
   margin: 0 8px 8px;
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--rail-hover);
   color: var(--rail-strong);
-  font-size: 12.5px;
+  font-size: var(--text-md);
   text-align: left;
 }
 
@@ -1697,7 +1791,7 @@ button.link:hover {
   margin: 16px 0 6px;
   padding: 0 18px;
   color: var(--rail-dim);
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 
@@ -1707,7 +1801,7 @@ button.link:hover {
 
 .panel-head.account {
   color: var(--rail-text);
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 .panel-head .label {
@@ -1722,7 +1816,7 @@ button.link:hover {
   display: flex;
   align-items: center;
   margin: 0 9px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 
 .panel-row:hover:not(.static),
@@ -1739,7 +1833,7 @@ button.link:hover {
   height: 30px;
   padding: 0 6px 0 14px;
   color: var(--rail-text);
-  font-size: 13.5px;
+  font-size: var(--text-base);
   text-align: left;
 }
 
@@ -1770,7 +1864,7 @@ button.link:hover {
   width: 28px;
   height: 28px;
   margin-right: 2px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--rail-dim);
   opacity: 0;
 }
@@ -1794,7 +1888,7 @@ button.link:hover {
   padding: 10px 18px 14px;
   border-top: 1px solid var(--rail-line);
   color: var(--rail-dim);
-  font-size: 11.5px;
+  font-size: var(--text-sm);
   line-height: 1.4;
 }
 
@@ -1902,7 +1996,7 @@ button.link:hover {
   padding: 0 16px 0 32px;
   border-top: 1px solid var(--border);
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--text-md);
   font-weight: 600;
   text-align: left;
 }
@@ -1952,7 +2046,7 @@ button.link:hover {
   left: 1px;
   width: 6px;
   height: 56px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: var(--accent);
   content: "";
   opacity: 0;
@@ -1994,7 +2088,7 @@ button.link:hover {
   left: -3px;
   width: 6px;
   height: 56px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: var(--accent);
   content: "";
   opacity: 0;
@@ -2033,7 +2127,7 @@ button.link:hover {
 button.list-title {
   margin-left: -8px;
   padding: 3px 8px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
 }
 
 button.list-title:hover {
@@ -2045,7 +2139,7 @@ button.list-title:hover {
   align-items: center;
   gap: 4px;
   overflow: hidden;
-  font-size: 15px;
+  font-size: var(--text-lg);
   font-weight: 700;
   line-height: 1.3;
   white-space: nowrap;
@@ -2058,7 +2152,7 @@ button.list-title:hover {
 .list-sub {
   overflow: hidden;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: var(--text-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2081,7 +2175,7 @@ button.list-title:hover {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 700;
 }
 
@@ -2102,7 +2196,7 @@ button.list-title:hover {
   height: 38px;
   padding: 0 8px 0 13px;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: var(--bg-elev);
   color: var(--muted);
   transition: border-color 0.12s;
@@ -2118,7 +2212,7 @@ button.list-title:hover {
   border: 0;
   background: transparent;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--text-base);
   outline: none;
 }
 
@@ -2142,7 +2236,7 @@ button.list-title:hover {
   border-radius: var(--control-small-radius);
   background: var(--chip);
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--text-sm);
   text-overflow: ellipsis;
 }
 
@@ -2163,9 +2257,9 @@ button.list-title:hover {
   height: 24px;
   padding: 0 10px;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 500;
   cursor: pointer;
 }
@@ -2197,7 +2291,7 @@ button.list-title:hover {
   gap: 11px;
   width: 100%;
   padding: 8px 10px;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   text-align: left;
 }
 
@@ -2219,27 +2313,27 @@ button.list-title:hover {
 
 .search-tip strong {
   color: var(--text);
-  font-size: 13.5px;
+  font-size: var(--text-base);
   font-weight: 600;
 }
 
 .search-tip .muted {
-  font-size: 12px;
+  font-size: var(--text-sm);
   line-height: 1.35;
 }
 
 .search-hint {
   margin: 10px 0 0 33px;
-  font-size: 12.5px;
+  font-size: var(--text-md);
 }
 
 .search-hint code {
   padding: 1px 5px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   background: var(--chip);
   color: var(--text-2);
   font-family: inherit;
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
 .search-recents {
@@ -2251,7 +2345,7 @@ button.list-title:hover {
 .search-recents li {
   display: flex;
   align-items: center;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
 }
 
 .search-recents li:hover {
@@ -2267,7 +2361,7 @@ button.list-title:hover {
   height: 36px;
   padding: 0 10px;
   color: var(--text);
-  font-size: 13.5px;
+  font-size: var(--text-base);
   text-align: left;
 }
 
@@ -2289,7 +2383,7 @@ button.list-title:hover {
 }
 
 .search-opened .search-recent .muted {
-  font-size: 12.5px;
+  font-size: var(--text-md);
 }
 
 .search-forget {
@@ -2311,7 +2405,7 @@ button.list-title:hover {
   gap: 4px 12px;
   padding: 10px 21px 2px 33px;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 
@@ -2324,13 +2418,13 @@ button.list-title:hover {
   align-items: baseline;
   gap: 8px;
   color: var(--warm-text);
-  font-size: 12.5px;
+  font-size: var(--text-md);
   font-weight: 400;
 }
 
 .search-indexing button {
   color: var(--accent);
-  font-size: 12.5px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 
@@ -2341,7 +2435,7 @@ button.list-title:hover {
 /* Nothing found, but a mended search would find something: offered as a link. */
 .search-suggestion {
   color: var(--text-2);
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 
 .search-suggestion button {
@@ -2370,7 +2464,7 @@ button.list-title:hover {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12.5px;
+  font-size: var(--text-md);
 }
 
 .search-summary .server-ask {
@@ -2449,7 +2543,7 @@ button.list-title:hover {
 .sender-row-detail {
   display: block;
   overflow: hidden;
-  font-size: 12px;
+  font-size: var(--text-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2466,10 +2560,10 @@ button.list-title:hover {
   gap: 8px;
   margin: 8px 16px 0 33px;
   padding: 8px 12px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--danger-soft);
   color: var(--danger);
-  font-size: 12.5px;
+  font-size: var(--text-md);
 }
 
 /* Rows. "tall": three lines, full width, beside the reader. "wide": one line, alone. */
@@ -2513,7 +2607,7 @@ button.list-title:hover {
 
 .density-compact .rows.wide .row .from,
 .density-compact .rows.wide .row .subject {
-  font-size: 13.5px;
+  font-size: var(--text-base);
 }
 
 /* Beside the reader: no line of the message's start, or two. */
@@ -2525,7 +2619,8 @@ button.list-title:hover {
   min-height: 56px;
 }
 
-.preview-2 .rows.tall .row .preview {
+/* With two preview lines the text itself wraps and clamps; the labels stay beside it. */
+.preview-2 .rows.tall .row .preview .preview-text {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -2549,7 +2644,7 @@ button.list-title:hover {
 .day-head {
   padding: 12px 0 5px 33px;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--text-md);
   font-weight: 400;
 }
 
@@ -2603,6 +2698,15 @@ button.list-title:hover {
   opacity: 0.55;
 }
 
+/* A blocked sender's row (their mail goes to Junk): dimmed, a struck circle for a face. */
+.row.blocked .row-main {
+  opacity: 0.6;
+}
+
+.avatar.avatar-blocked {
+  color: var(--danger);
+}
+
 .rows.tall .row:not(.open):not(.picked):hover,
 .rows.tall .row.cursor:not(.open):not(.picked),
 .rows.tall .row:not(.open):not(.picked):has(> .row-main:focus-visible) {
@@ -2621,7 +2725,7 @@ button.list-title:hover {
 }
 
 .rows.wide .row {
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
 }
 
 .rows.wide .row:not(.open):not(.picked):hover,
@@ -2705,29 +2809,52 @@ button.list-title:hover {
   white-space: nowrap;
 }
 
+/* A stranger's address after their name, quieter. */
+.row .from-address {
+  margin-left: 6px;
+  color: var(--muted);
+  font-size: var(--text-md);
+  font-weight: 400;
+}
+
 .row .from {
   color: var(--text);
-  font-size: 14.5px;
-  font-weight: 700;
+  font-size: var(--text-base);
+  font-weight: 500;
 }
 
 .row .subject {
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 
 .rows.wide .row .subject {
   color: var(--text-2);
 }
 
+/* Unread mail: its sender and subject in bold, on the palest green (#342). */
+.row.unread .from {
+  font-weight: 700;
+}
+
+.row.unread .subject,
 .rows.wide .row.unread .subject {
   color: var(--text);
   font-weight: 600;
 }
 
+.rows .row.unread:not(.open):not(.picked) {
+  background: var(--row-unread);
+}
+
+/* Settings › Appearance › Unread mail: the dot and the bold alone, no band. */
+.app.unread-plain {
+  --row-unread: transparent;
+}
+
 .row .preview {
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 
 /* Gmail labels: quiet chips before a row's subject, and under the reader's. */
@@ -2737,12 +2864,93 @@ button.list-title:hover {
   height: 18px;
   margin-right: 6px;
   padding: 0 7px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--chip);
   color: var(--text-2);
-  font-size: 11.5px;
+  font-size: var(--text-sm);
   font-weight: 600;
   vertical-align: 1px;
+}
+
+/*
+ * A row with labels by its subject: the subject stands first and keeps at
+ * least half the line. The labels trail it and take at most the other half:
+ * two of them, then a count of the rest, each name cut short if need be
+ * (whole on hover). Rows without labels are drawn as before.
+ */
+.row .subject.with-labels {
+  display: flex;
+  align-items: center;
+}
+
+.row .subject.with-labels > .pinned,
+.row .subject.with-labels > .muted-mark {
+  flex: none;
+}
+
+.label-chips {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  min-width: 0;
+  max-width: 50%;
+  margin-left: 6px;
+  overflow: hidden;
+}
+
+.label-chips .label-chip {
+  display: block;
+  flex: 0 1 auto;
+  min-width: 3.5em;
+  max-width: 11em;
+  margin-right: 0;
+  overflow: hidden;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The first label keeps its name longest. */
+.label-chips .label-chip + .label-chip {
+  flex-shrink: 4;
+}
+
+.label-chips .label-chip.more {
+  flex: none;
+  min-width: 0;
+}
+
+.row .subject-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/*
+ * Beside the reader, the labels trail the preview: its text yields first
+ * (one line, or two under the two-line setting), and the labels stay.
+ */
+.row .preview {
+  display: flex;
+  align-items: center;
+}
+
+.row .preview .preview-text {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row .preview .label-chips {
+  flex: none;
+}
+
+/* A row with no preview text: its labels start the line themselves. */
+.row .preview .label-chips:first-child {
+  margin-left: 0;
 }
 
 .reader-labels {
@@ -2778,7 +2986,7 @@ button.list-title:hover {
 .row .date {
   justify-self: end;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -2823,10 +3031,10 @@ button.list-title:hover {
   min-width: 18px;
   height: 16px;
   padding: 0 4px;
-  border-radius: 3px;
+  border-radius: var(--radius-xs);
   background: var(--chip);
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--text-xs);
   font-weight: 600;
 }
 
@@ -2867,7 +3075,7 @@ button.list-title:hover {
   place-items: center;
   width: 22px;
   height: 20px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   color: var(--muted);
 }
 
@@ -2956,7 +3164,7 @@ button.list-title:hover {
 
 .outbox-state {
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--text-md);
   white-space: normal;
 }
 
@@ -2999,7 +3207,7 @@ button.list-title:hover {
 
 .bone {
   display: block;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: linear-gradient(90deg, var(--chip) 0%, var(--hover) 50%, var(--chip) 100%);
   background-size: 200% 100%;
   animation: shimmer 1.4s ease-in-out infinite;
@@ -3030,7 +3238,7 @@ button.list-title:hover {
   place-items: center;
   width: 16px;
   height: 40px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--border-strong);
   transform: translateY(-50%);
 }
@@ -3056,13 +3264,13 @@ button.list-title:hover {
 .empty h2 {
   margin-top: 6px;
   color: var(--text);
-  font-size: 17px;
+  font-size: var(--text-lg);
   font-weight: 700;
 }
 
 .empty p {
   max-width: 36ch;
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 .list-empty {
@@ -3101,7 +3309,7 @@ button.list-title:hover {
   display: grid;
   place-items: center;
   border: 1px solid var(--border-strong);
-  border-radius: 14px;
+  border-radius: var(--radius-lg);
   background: var(--bg-elev);
   box-shadow: var(--shadow-sm);
 }
@@ -3163,12 +3371,12 @@ button.list-title:hover {
   flex: none;
   align-items: center;
   gap: 6px;
-  height: 30px;
+  height: 32px;
   padding: 0 10px;
-  border-radius: 15px;
+  border-radius: var(--radius-md);
   background: var(--button);
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 .reader-ask .icon:first-child {
@@ -3201,6 +3409,8 @@ button.list-title:hover {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  /* The pane keeps the reader in place itself (steadyScroll.ts): WebKit has no anchoring, Chromium's would correct twice. */
+  overflow-anchor: none;
   padding: 4px 12px 40px;
 }
 
@@ -3210,7 +3420,7 @@ button.list-title:hover {
 
 .reader-subject {
   margin: 2px 0 14px;
-  font-size: 19px;
+  font-size: var(--text-xl);
   font-weight: 700;
   line-height: 1.3;
   overflow-wrap: anywhere;
@@ -3227,9 +3437,9 @@ button.list-title:hover {
 }
 
 .mail-card {
-  padding: 14px 16px 8px;
+  padding: 0 16px 8px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--bg-elev);
 }
 
@@ -3250,7 +3460,7 @@ button.list-title:hover {
   width: 100%;
   padding: 12px 16px;
   border: 1.5px dashed var(--border-strong);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: transparent;
   text-align: left;
 }
@@ -3289,7 +3499,7 @@ button.list-title:hover {
 
 .draft-open {
   color: var(--accent);
-  font-size: 12.5px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 
@@ -3303,7 +3513,8 @@ button.list-title:hover {
   gap: 11px;
   width: 100%;
   min-width: 0;
-  padding: 11px 16px;
+  min-height: 48px;
+  padding: 0 16px;
 }
 
 /* A folded message: who, then the start of what they wrote. */
@@ -3340,14 +3551,24 @@ button.list-title:hover {
 .when {
   flex: none;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-sm);
   white-space: nowrap;
 }
 
+/*
+ * An open card's head is as tall as a folded card's line, its avatar in the
+ * same place: opening or folding a card does not move it (#364). Anywhere on
+ * it but its controls folds the card again.
+ */
 .mail-head {
   display: flex;
   align-items: center;
   gap: 11px;
+  min-height: 48px;
+}
+
+.mail-head.foldable {
+  cursor: pointer;
 }
 
 .mail-head .icon-btn {
@@ -3355,10 +3576,27 @@ button.list-title:hover {
   color: var(--muted);
 }
 
+.mail-head .when {
+  margin-left: auto;
+}
+
+/* From, To, Cc and Date under the head: the chevron after the recipients, turned when shown (#346). */
+.mail-head .details-toggle {
+  margin: 0 0 0 -6px;
+}
+
+.details-toggle .icon {
+  transition: transform 0.15s ease;
+}
+
+.details-toggle.open .icon {
+  transform: rotate(180deg);
+}
+
 /* Sender in bold, then "to" and the recipients in the accent colour, on one line. */
 .mail-who {
   display: flex;
-  flex: 1;
+  flex: 0 1 auto;
   align-items: baseline;
   gap: 6px;
   min-width: 0;
@@ -3369,7 +3607,7 @@ button.list-title:hover {
   flex: none;
   max-width: 60%;
   overflow: hidden;
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 700;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3379,7 +3617,7 @@ button.list-title:hover {
   min-width: 0;
   overflow: hidden;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--text-md);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -3395,9 +3633,9 @@ button.list-title:hover {
   gap: 3px 14px;
   margin: 10px 0 0 37px;
   padding: 10px 12px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--notice);
-  font-size: 12.5px;
+  font-size: var(--text-md);
 }
 
 .mail-details dt {
@@ -3410,7 +3648,7 @@ button.list-title:hover {
 }
 
 .mail-body {
-  padding-top: 12px;
+  padding-top: 6px;
 }
 
 .notice {
@@ -3419,10 +3657,10 @@ button.list-title:hover {
   gap: 10px;
   margin-bottom: 12px;
   padding: 8px 10px 8px 12px;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: var(--notice);
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: var(--text-md);
 }
 
 .notice .icon {
@@ -3439,7 +3677,7 @@ button.list-title:hover {
   width: 100%;
   height: 160px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: #fff;
 }
 
@@ -3454,7 +3692,7 @@ button.list-title:hover {
   margin: 0 0 10px;
   padding: 5px 6px 5px 10px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--bg-elev);
   box-shadow: var(--shadow-md);
 }
@@ -3501,7 +3739,7 @@ button.list-title:hover {
   margin: 0 0 14px;
   padding: 14px 16px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--pill);
 }
 
@@ -3520,7 +3758,7 @@ button.list-title:hover {
   place-items: center;
   width: 38px;
   height: 38px;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: var(--bg-elev);
   color: var(--accent);
 }
@@ -3533,7 +3771,7 @@ button.list-title:hover {
 }
 
 .invitation-what strong {
-  font-size: 15px;
+  font-size: var(--text-lg);
 }
 
 .invitation-answers {
@@ -3546,7 +3784,7 @@ button.list-title:hover {
 .invitation-answered {
   margin-right: 4px;
   color: var(--accent);
-  font-size: 12.5px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 
@@ -3571,7 +3809,7 @@ button.list-title:hover {
   background: var(--bg-elev);
   box-shadow: var(--shadow-md);
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--text-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -3584,7 +3822,7 @@ button.list-title:hover {
 .text-body {
   margin: 0;
   font: inherit;
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 1.6;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -3619,7 +3857,7 @@ button.list-title:hover {
   align-items: center;
   gap: 8px;
   margin-bottom: 12px;
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 .attachments-head .icon {
@@ -3645,7 +3883,7 @@ button.list-title:hover {
   height: 96px;
   margin-bottom: 4px;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: var(--chip);
   color: var(--text-2);
   font-size: 15px;
@@ -3667,7 +3905,7 @@ button.list-title:hover {
 
 .tile-name {
   overflow: hidden;
-  font-size: 12.5px;
+  font-size: var(--text-md);
   font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3675,7 +3913,7 @@ button.list-title:hover {
 
 .tile-size {
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: var(--text-sm);
 }
 
 .tile-remove {
@@ -3701,7 +3939,7 @@ button.list-title:hover {
 /* Received attachments: the tile opens the viewer; Save as… on hover. */
 .attachments-head button.link {
   margin-left: 4px;
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 .tile-open {
@@ -3806,7 +4044,7 @@ button.list-title:hover {
 .viewer-title h2 {
   margin: 0;
   overflow: hidden;
-  font-size: 15px;
+  font-size: var(--text-lg);
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3815,7 +4053,7 @@ button.list-title:hover {
 .viewer-meta,
 .viewer-status {
   color: #b9c0bc;
-  font-size: 12.5px;
+  font-size: var(--text-md);
 }
 
 .viewer-status {
@@ -3831,7 +4069,7 @@ button.list-title:hover {
   gap: 7px;
   height: 34px;
   padding: 0 14px;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: rgb(255 255 255 / 0.12);
   color: #f2f4f3;
   font-weight: 500;
@@ -3857,7 +4095,7 @@ button.list-title:hover {
 .viewer-error {
   margin: 0 16px 8px;
   padding: 8px 12px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: #5c1f1a;
   color: #ffe4e0;
 }
@@ -3878,7 +4116,7 @@ button.list-title:hover {
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   /* Transparent images show on white, as on a page. */
   background: #ffffff;
   box-shadow: 0 8px 40px rgb(0 0 0 / 0.5);
@@ -3905,7 +4143,7 @@ button.list-title:hover {
   margin: 0;
   padding: 20px 24px;
   overflow: auto;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--bg-elev);
   color: var(--text);
   font: 13px/1.55 var(--mono, ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace);
@@ -3915,7 +4153,7 @@ button.list-title:hover {
 
 .viewer-note {
   color: #b9c0bc;
-  font-size: 13px;
+  font-size: var(--text-md);
   text-align: center;
 }
 
@@ -3933,7 +4171,7 @@ button.list-title:hover {
   place-items: center;
   width: 120px;
   height: 140px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: rgb(255 255 255 / 0.1);
   font-size: 22px;
   font-weight: 700;
@@ -3999,7 +4237,7 @@ button.list-title:hover {
   z-index: 2;
   display: grid;
   place-items: center;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--accent) 10%, transparent);
   color: var(--accent);
   font-weight: 600;
@@ -4022,7 +4260,7 @@ button.list-title:hover {
   height: min(500px, calc(100% - 32px));
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
   animation: rise 0.16s ease-out;
 }
@@ -4075,7 +4313,7 @@ button.list-title:hover {
 .composer-status {
   margin-right: auto;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
 .sep {
@@ -4090,7 +4328,7 @@ button.list-title:hover {
   overflow: hidden;
   padding: 0 6px;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--text-md);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -4099,7 +4337,7 @@ button.list-title:hover {
 .composer-from {
   height: 30px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: transparent;
   field-sizing: content;
 }
@@ -4116,8 +4354,41 @@ button.list-title:hover {
   max-width: 260px;
   min-width: 0;
   padding: 3px 6px 3px 8px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   color: var(--text-2);
+}
+
+/* The identity of another account the composer offers ("offer, don't
+   switch"): one click takes it, "Always" declares the pair. */
+.composer-offer {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 1px;
+}
+.composer-offer .offer-switch {
+  max-width: 220px;
+  min-width: 0;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer-offer .offer-always {
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.composer-offer .offer-switch:hover,
+.composer-offer .offer-always:hover {
+  background: var(--hover);
+  color: var(--text);
 }
 
 .composer-from-button:hover:not(:disabled) {
@@ -4139,14 +4410,12 @@ button.list-title:hover {
 }
 
 .composer-from-text span {
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 .composer-from-text small {
   color: var(--muted);
-  font-size: 10.5px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-size: var(--text-sm);
 }
 
 .composer-from-button .icon {
@@ -4194,7 +4463,7 @@ button.list-title:hover {
   border: 0;
   background: transparent;
   color: var(--text);
-  font-size: 26px;
+  font-size: var(--text-2xl);
   font-weight: 700;
   letter-spacing: -0.02em;
   outline: none;
@@ -4227,7 +4496,7 @@ button.list-title:hover {
 
 .address-line > span {
   color: var(--muted);
-  font-size: 13.5px;
+  font-size: var(--text-base);
 }
 
 .address-line input {
@@ -4258,8 +4527,30 @@ button.list-title:hover {
   padding: 4px 0;
 }
 
-/* Someone in the field: the name, the address on hover. */
+/* A chip is being dragged over this field: it takes it. Nothing that changes
+   the line's height — the chips would move under the pointer. */
+.address-input.drop-target {
+  border-radius: var(--radius-sm);
+  background: var(--hover);
+}
+
+/* A chip is in the air: nothing on the page is text to select, or a thing to drop on. */
+body.dragging-recipient {
+  cursor: grabbing;
+  user-select: none;
+}
+
+/* The cursor over the fields says so too: these set one of their own. */
+body.dragging-recipient .address-input,
+body.dragging-recipient .address-chip-name {
+  cursor: grabbing;
+}
+
+/* Someone in the field: the name, the address on hover. Held, it goes with the
+   pointer: the browser is kept out of it here, since a prevented pointerdown
+   would take the click and the double click with it. */
 .address-chip {
+  position: relative;
   display: inline-flex;
   align-items: center;
   max-width: 100%;
@@ -4267,8 +4558,52 @@ button.list-title:hover {
   border-radius: 999px;
   background: var(--chip);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--text-md);
   line-height: 24px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* Being dragged: still in its place, so the chips after it do not shift under
+   the pointer, and out of the way of what is under the pointer. */
+.address-chip.dragging {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+/* The copy that follows the pointer. Placed and moved by transform alone. */
+.address-chip.ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 100;
+  max-width: 260px;
+  opacity: 0.95;
+  box-shadow: var(--shadow-md);
+  pointer-events: none;
+  will-change: transform;
+}
+
+/* Where the chip would land. */
+.address-chip.drop-before::before,
+.address-chip.drop-after::after {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  content: "";
+}
+
+.address-chip.drop-before::before {
+  left: -3px;
+}
+
+.address-chip.drop-after::after {
+  right: -3px;
 }
 
 .address-chip:focus-within {
@@ -4282,16 +4617,19 @@ button.list-title:hover {
 }
 
 .address-chip-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   overflow: hidden;
   max-width: 260px;
-  padding: 0 2px 0 10px;
+  padding: 0 2px 0 3px;
   border: 0;
   background: none;
   color: inherit;
   font: inherit;
   text-overflow: ellipsis;
   white-space: nowrap;
-  cursor: default;
+  cursor: grab;
 }
 
 .address-chip-name:focus {
@@ -4329,7 +4667,7 @@ button.list-title:hover {
   padding: 4px;
   list-style: none;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--bg-elev);
   box-shadow: var(--shadow-md);
 }
@@ -4339,7 +4677,7 @@ button.list-title:hover {
   align-items: center;
   gap: 10px;
   padding: 6px 8px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
 }
 
@@ -4350,7 +4688,7 @@ button.list-title:hover {
 .address-suggestion-text {
   display: grid;
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--text-md);
   line-height: 1.3;
 }
 
@@ -4371,6 +4709,28 @@ button.list-title:hover {
   background: none;
   color: var(--text);
   font-weight: 700;
+}
+
+/* "From your contacts", "Recent": the two groups of suggestions. */
+.address-suggestion-group {
+  padding: 6px 8px 2px;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: default;
+}
+
+.address-suggestions li.address-suggestion-group:hover {
+  background: none;
+}
+
+.address-suggestion-book {
+  flex: none;
+  margin-left: auto;
+  color: var(--muted);
+  font-size: var(--text-sm);
 }
 
 .address-suggestion-forget {
@@ -4405,7 +4765,7 @@ button.list-title:hover {
 
 .composer-note {
   padding: 6px 80px 0;
-  font-size: 12.5px;
+  font-size: var(--text-md);
   white-space: pre-line;
 }
 
@@ -4442,7 +4802,7 @@ button.list-title:hover {
   gap: 2px;
   padding: 4px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--bg-elev);
   box-shadow: var(--shadow-md);
 }
@@ -4451,9 +4811,9 @@ button.list-title:hover {
   min-width: 30px;
   height: 30px;
   padding: 0 8px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 
@@ -4493,8 +4853,8 @@ button.list-title:hover {
   width: 16em;
   height: 30px;
   padding: 0 8px;
-  border: 1px solid var(--border-strong);
-  border-radius: 7px;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-sm);
   background: var(--bg);
 }
 
@@ -4504,10 +4864,10 @@ button.list-title:hover {
   height: 30px;
   padding: 0 6px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: var(--text-md);
   font-weight: 600;
   /* As wide as what is chosen, not as the longest choice: the bar stays on one line. */
   field-sizing: content;
@@ -4538,7 +4898,7 @@ button.list-title:hover {
 
 .highlight-mark {
   padding: 0 3px;
-  border-radius: 3px;
+  border-radius: var(--radius-xs);
   background: var(--chip);
 }
 
@@ -4631,7 +4991,7 @@ button.list-title:hover {
   width: 10px;
   height: 10px;
   border: 1.5px solid var(--bg-elev);
-  border-radius: 3px;
+  border-radius: var(--radius-xs);
   background: var(--accent);
   opacity: 0;
 }
@@ -4656,7 +5016,7 @@ button.list-title:hover {
   min-height: 200px;
   height: 100%;
   padding: 10px 0 64px;
-  font-size: 14.5px;
+  font-size: var(--text-base);
   line-height: 1.6;
   outline: none;
   overflow-wrap: anywhere;
@@ -4684,6 +5044,34 @@ button.list-title:hover {
   color: var(--muted);
 }
 
+/* Lists in the message: the app-wide reset above takes markers away, mail's lists have them back. */
+.compose-body ul,
+.compose-body ol {
+  margin: 0 0 0.6em;
+  padding-left: 40px;
+}
+
+.compose-body ul {
+  list-style: disc;
+}
+
+.compose-body ul ul {
+  list-style: circle;
+}
+
+.compose-body ul ul ul {
+  list-style: square;
+}
+
+.compose-body ol {
+  list-style: decimal;
+}
+
+/* A list item's one paragraph: tight, the list keeps the rhythm. */
+.compose-body li > p {
+  margin: 0;
+}
+
 .compose-body a {
   color: var(--accent);
 }
@@ -4698,7 +5086,7 @@ button.list-title:hover {
   display: grid;
   place-items: center;
   border: 2px dashed var(--accent);
-  border-radius: 14px;
+  border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--bg) 82%, transparent);
   pointer-events: none;
 }
@@ -4708,11 +5096,11 @@ button.list-title:hover {
   justify-items: center;
   gap: 10px;
   padding: 18px 24px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--bg-elev);
   box-shadow: var(--shadow-md);
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 600;
 }
 
@@ -4749,10 +5137,10 @@ button.list-title:hover {
   max-width: min(520px, calc(100vw - 120px));
   padding: 4px 6px 4px 12px;
   border: 1px solid var(--border);
-  border-radius: 11px;
+  border-radius: var(--radius-lg);
   background: var(--bg-elev);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--text-md);
   box-shadow: var(--shadow-md);
   animation: rise 0.18s ease-out;
 }
@@ -4770,9 +5158,11 @@ button.list-title:hover {
 }
 
 .toast button {
+  flex-shrink: 0;
   height: 28px;
   padding: 0 10px;
-  border-radius: 7px;
+  white-space: nowrap;
+  border-radius: var(--radius-sm);
   color: var(--accent);
   font-weight: 700;
 }
@@ -4791,7 +5181,7 @@ button.list-title:hover {
   border-radius: 999px;
   background: var(--bg-elev);
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: var(--text-md);
   font-weight: 600;
   box-shadow: var(--shadow-md);
 }
@@ -4817,7 +5207,7 @@ button.list-title:hover {
 /* Priority: one warm card around its rows. New senders: the same, in grey. */
 .smart-card-count {
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--text-md);
   font-weight: 400;
 }
 
@@ -4861,8 +5251,8 @@ button.list-title:hover {
 .screen-all button {
   height: 24px;
   padding: 0 8px;
-  border-radius: 6px;
-  font-size: 12.5px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-md);
   font-weight: 600;
 }
 
@@ -4883,14 +5273,14 @@ button.list-title:hover {
   align-items: center;
   gap: 12px;
   padding: 10px 18px 6px 33px;
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 .category-more {
   display: block;
   padding: 2px 0 8px 33px;
   color: var(--accent);
-  font-size: 13px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 
@@ -4906,7 +5296,7 @@ button.list-title:hover {
   margin: 0;
   padding: 14px 0 4px 33px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 /* New senders held before the inbox: one line that leads to them. */
@@ -4917,7 +5307,7 @@ button.list-title:hover {
   width: calc(100% - 28px);
   margin: 4px 14px 6px;
   padding: 9px 14px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   color: var(--text);
   text-align: left;
 }
@@ -4935,7 +5325,7 @@ button.list-title:hover {
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  font-size: 12.5px;
+  font-size: var(--text-md);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -4975,7 +5365,7 @@ button.list-title:hover {
   width: 30px;
   height: 30px;
   padding: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
 }
 
 /* Beside the list the icon says it; the word stays for screen readers. */
@@ -4994,8 +5384,8 @@ button.list-title:hover {
   gap: 6px;
   height: 25px;
   padding: 0 11px;
-  border-radius: 7px;
-  font-size: 12.5px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-md);
   font-weight: 600;
 }
 
@@ -5065,7 +5455,7 @@ button.list-title:hover {
 .bundle-count {
   margin-left: 3px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 400;
 }
 
@@ -5088,7 +5478,7 @@ button.list-title:hover {
   align-items: center;
   gap: 5px;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--text-md);
   white-space: nowrap;
 }
 
@@ -5114,7 +5504,7 @@ button.list-title:hover {
   width: 330px;
   padding: 14px 6px 6px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--bg-elev);
   box-shadow: var(--shadow-lg);
   animation: fade 0.08s ease-out;
@@ -5132,9 +5522,9 @@ button.list-title:hover {
 
 .sender-head {
   display: flex;
-  gap: 12px;
-  padding: 0 10px 12px;
-  border-bottom: 1px solid var(--border);
+  align-items: center;
+  gap: 14px;
+  padding: 2px 10px 8px;
 }
 
 .sender-who {
@@ -5145,7 +5535,7 @@ button.list-title:hover {
 
 .sender-who strong {
   overflow: hidden;
-  font-size: 15px;
+  font-size: var(--text-lg);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -5156,13 +5546,352 @@ button.list-title:hover {
   gap: 2px;
   min-width: 0;
   color: var(--accent);
-  font-size: 12.5px;
+  font-size: var(--text-md);
   word-break: break-all;
 }
 
 .sender-address .icon-btn {
   flex: none;
   color: var(--muted);
+}
+
+/* Who they are in the person's contacts: title and organization, numbers, other addresses. */
+.sender-role {
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--text-md);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Where they stand: in the contacts (and which book), a priority, blocked. */
+.sender-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 10px 10px;
+}
+
+/* When they first wrote, and how often since: under the pills. */
+.sender-since {
+  margin: -4px 0 0;
+  padding: 0 12px 10px;
+}
+
+.sender-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 11px;
+  background: var(--chip);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.sender-pill.ok {
+  background: var(--pill);
+  color: var(--accent);
+}
+
+.sender-pill.warm {
+  background: var(--warm-soft);
+  color: var(--warm-text);
+}
+
+.sender-pill.danger {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.sender-contact {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+  font-size: var(--text-md);
+  list-style: none;
+}
+
+/* Their last few subjects, from this computer's index. */
+.sender-recent {
+  padding: 4px 0 8px;
+  border-top: 1px solid var(--border);
+}
+
+.sender-recent ul {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+  padding: 0 10px;
+  list-style: none;
+}
+
+.sender-recent li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  padding: 3px 0;
+  font-size: var(--text-md);
+}
+
+.sender-recent li .muted {
+  flex: none;
+  font-size: var(--text-sm);
+}
+
+.sender-recent-subject {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sender-recent-all {
+  margin: 2px 2px 0;
+}
+
+.sender-contact li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sender-contact .icon {
+  flex: none;
+  color: var(--muted);
+}
+
+.sender-contact-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: text;
+}
+
+.sender-contact-book {
+  font-size: var(--text-sm);
+}
+
+/* Settings › Accounts › Details › Contacts: the server and each imported file as a card. */
+.account-contacts {
+  display: grid;
+  gap: 10px;
+}
+
+.account-contacts > .settings-subhead {
+  margin-bottom: 0;
+}
+
+.contacts-card {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-elev);
+}
+
+.contacts-card-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.contacts-card-icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: var(--pill);
+  color: var(--accent);
+}
+
+.contacts-card-text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+  font-size: var(--text-base);
+}
+
+.contacts-card-text > strong {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.contacts-card-text .small {
+  overflow-wrap: anywhere;
+}
+
+/* How the server is: a dot before the words. */
+.contacts-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.contacts-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+  opacity: 0.6;
+}
+
+.contacts-dot.ok {
+  background: var(--ok);
+  opacity: 1;
+}
+
+.contacts-dot.warm {
+  background: var(--warm-icon);
+  opacity: 1;
+}
+
+/* Something to do about the server: the warning card (see --warm-soft). */
+.contacts-warn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--warm-line);
+  border-radius: 8px;
+  background: var(--warm-soft);
+  font-size: var(--text-md);
+}
+
+.contacts-warn > .icon {
+  flex: none;
+  color: var(--warm-icon);
+}
+
+.contacts-warn > div {
+  display: grid;
+  flex: 1;
+  gap: 1px;
+  min-width: 0;
+}
+
+.contacts-warn strong {
+  font-weight: 600;
+}
+
+.contacts-warn span {
+  color: var(--text-2);
+}
+
+/* The server found: a line of green before the books. */
+.contacts-found {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--pill);
+  color: var(--text);
+  font-size: var(--text-md);
+  font-weight: 500;
+}
+
+.contacts-found > .icon {
+  color: var(--accent);
+}
+
+.contacts-found > span {
+  flex: 1;
+}
+
+/* The address books, each used or not. */
+.contacts-books {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.contacts-books li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 0;
+  border-top: 1px solid var(--border);
+}
+
+.contacts-flow .contacts-books li:first-child {
+  border-top: 0;
+}
+
+.contacts-check,
+.account-form label.contacts-check {
+  display: flex;
+  margin: 0;
+  color: var(--text);
+  font-size: var(--text-md);
+  font-weight: 400;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.contacts-check input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.contacts-book {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  font-size: var(--text-md);
+}
+
+.contacts-book strong {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.contacts-made {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
+.contacts-foot {
+  margin: 0;
+}
+
+.contacts-signin {
+  justify-self: start;
+  margin: -6px 0 0 -8px;
+}
+
+.contacts-flow .contacts-warn {
+  margin-bottom: 2px;
+}
+
+/* What an import did, bottom left like the app's other notices. */
+.contacts-dock {
+  position: fixed;
 }
 
 .sender-section {
@@ -5174,15 +5903,95 @@ button.list-title:hover {
   border-radius: var(--control-small-radius);
   background: var(--chip);
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
-/* Write and search: the two things done most, side by side under the name. */
+/* Write, and save the card: side by side, before the rules. */
 .sender-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
-  padding: 2px 0 8px;
+  padding: 8px 10px 10px;
+  border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
+}
+
+.sender-actions .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* The mail rules folded: a line each, the choice in a few quieter words. */
+.sender-fold {
+  border-bottom: 1px solid var(--border);
+}
+
+.sender-fold > summary {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-height: 40px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.sender-fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.sender-fold > summary:hover {
+  background: var(--hover);
+}
+
+.sender-fold > summary > .icon {
+  flex: none;
+  color: var(--muted);
+}
+
+.sender-fold > summary > span {
+  display: grid;
+  flex: 1;
+  gap: 1px;
+  min-width: 0;
+  font-size: var(--text-base);
+}
+
+.sender-fold > summary strong {
+  font-weight: 500;
+}
+
+.sender-fold > summary .muted {
+  overflow: hidden;
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sender-fold .fold-chevron {
+  transition: transform 0.12s;
+}
+
+.sender-fold[open] .fold-chevron {
+  transform: rotate(90deg);
+}
+
+.sender-fold > .sender-rows {
+  padding: 0 0 6px;
+}
+
+.sender-fold.danger > summary strong {
+  color: var(--danger);
+}
+
+.sender-fold.danger > summary > .icon {
+  color: var(--danger);
+}
+
+.sender-fold:last-child {
+  border-bottom: 0;
 }
 
 .sender-action {
@@ -5195,9 +6004,9 @@ button.list-title:hover {
   min-height: 32px;
   padding: 4px 8px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   color: var(--text);
-  font-size: 12.5px;
+  font-size: var(--text-md);
   font-weight: 600;
   line-height: 1.2;
 }
@@ -5215,10 +6024,8 @@ button.list-title:hover {
 .sender-card .sender-group {
   margin: 10px 10px 2px;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: var(--text-sm);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .sender-row > .sender-section {
@@ -5232,8 +6039,8 @@ button.list-title:hover {
 }
 
 .sender-card .sender-notes {
-  margin-top: 6px;
-  border-top: 1px solid var(--border);
+  margin-top: 0;
+  border-top: 0;
 }
 
 .sender-rows {
@@ -5256,7 +6063,7 @@ button.list-title:hover {
   align-items: center;
   gap: 8px;
   padding: 2px 10px 4px;
-  font-size: 13.5px;
+  font-size: var(--text-base);
 }
 
 .notes-head > .icon {
@@ -5269,13 +6076,13 @@ button.list-title:hover {
 
 .notes-where {
   flex: 1;
-  font-size: 12px;
+  font-size: var(--text-sm);
   text-align: right;
 }
 
 .notes-empty {
   margin: 0 10px 4px 37px;
-  font-size: 12.5px;
+  font-size: var(--text-md);
 }
 
 .notes-list {
@@ -5289,7 +6096,7 @@ button.list-title:hover {
 .note-item {
   position: relative;
   padding: 5px 62px 5px 37px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
 }
 
 .note-item:hover,
@@ -5299,7 +6106,7 @@ button.list-title:hover {
 
 .note-text {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-md);
   overflow-wrap: anywhere;
 }
 
@@ -5309,7 +6116,7 @@ button.list-title:hover {
   align-items: center;
   gap: 5px;
   margin: 0;
-  font-size: 11.5px;
+  font-size: var(--text-sm);
 }
 
 .note-agent {
@@ -5318,7 +6125,7 @@ button.list-title:hover {
   gap: 4px;
   height: 18px;
   padding: 0 6px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--chip);
   color: var(--text-2);
   font-weight: 500;
@@ -5349,11 +6156,11 @@ button.list-title:hover {
   min-width: 0;
   height: 30px;
   padding: 0 9px;
-  border: 1px solid var(--border-strong);
-  border-radius: 7px;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-sm);
   background: var(--bg-elev);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 .note-edit-buttons {
@@ -5366,7 +6173,7 @@ button.list-title:hover {
   justify-self: start;
   margin: 2px 10px 0 37px;
   color: var(--accent);
-  font-size: 12.5px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 
@@ -5376,10 +6183,10 @@ button.list-title:hover {
   gap: 8px;
   margin: 6px 8px 0 33px;
   padding: 6px 8px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: var(--notice);
   color: var(--text);
-  font-size: 12.5px;
+  font-size: var(--text-md);
   font-weight: 600;
   text-align: left;
 }
@@ -5412,9 +6219,9 @@ button.list-title:hover {
   gap: 11px;
   min-height: 34px;
   padding: 6px 10px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   color: var(--text);
-  font-size: 13.5px;
+  font-size: var(--text-base);
   text-align: left;
 }
 
@@ -5459,7 +6266,7 @@ button.sender-row:hover:not(:disabled) {
 }
 
 .sender-row.why .muted {
-  font-size: 12.5px;
+  font-size: var(--text-md);
   line-height: 1.4;
 }
 
@@ -5474,7 +6281,7 @@ button.sender-row:hover:not(:disabled) {
   flex: none;
   width: 30px;
   height: 18px;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: var(--border-strong);
   transition: background 0.12s;
 }
@@ -5508,7 +6315,7 @@ button.sender-row:hover:not(:disabled) {
   width: min(340px, calc(100vw - 16px));
   max-height: min(560px, calc(100vh - 16px));
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius-lg);
   background: var(--bg-elev);
   box-shadow: var(--shadow-lg);
   animation: fade 0.08s ease-out;
@@ -5532,7 +6339,7 @@ button.sender-row:hover:not(:disabled) {
   height: 44px;
   border-bottom: 2px solid transparent;
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 600;
 }
 
@@ -5555,7 +6362,7 @@ button.sender-row:hover:not(:disabled) {
 .agents-lead {
   margin: 0 2px 8px;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--text-md);
   line-height: 1.4;
 }
 
@@ -5569,10 +6376,10 @@ button.sender-row:hover:not(:disabled) {
   margin: 8px 8px 0;
   padding: 0 10px 0 12px;
   border: 1px solid var(--warm-line);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--warm-soft);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--text-md);
   font-weight: 600;
   text-align: left;
 }
@@ -5582,13 +6389,13 @@ button.sender-row:hover:not(:disabled) {
 }
 
 .agents-waiting > .icon:first-child {
-  color: var(--warm);
+  color: var(--warm-icon);
 }
 
 .agents-group {
   margin: 14px 2px 4px;
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 
@@ -5610,8 +6417,8 @@ button.sender-row:hover:not(:disabled) {
   width: 100%;
   min-height: 36px;
   padding: 6px 8px;
-  border-radius: 8px;
-  font-size: 13.5px;
+  border-radius: var(--radius-md);
+  font-size: var(--text-base);
   text-align: left;
 }
 
@@ -5641,7 +6448,7 @@ button.sender-row:hover:not(:disabled) {
   align-items: center;
   gap: 6px;
   margin: 0 0 4px -4px;
-  font-size: 14.5px;
+  font-size: var(--text-base);
 }
 
 .agents-app {
@@ -5650,7 +6457,7 @@ button.sender-row:hover:not(:disabled) {
   gap: 11px;
   min-height: 44px;
   padding: 4px 8px;
-  font-size: 13.5px;
+  font-size: var(--text-base);
 }
 
 .agent-mark {
@@ -5659,10 +6466,10 @@ button.sender-row:hover:not(:disabled) {
   place-items: center;
   width: 24px;
   height: 24px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--chip);
   color: var(--text-2);
-  font-size: 10px;
+  font-size: var(--text-xs);
   font-weight: 700;
 }
 
@@ -5678,10 +6485,10 @@ button.sender-row:hover:not(:disabled) {
   gap: 6px;
   height: 24px;
   padding: 0 10px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--pill);
   color: var(--accent);
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 
@@ -5696,9 +6503,9 @@ button.sender-row:hover:not(:disabled) {
 .pill-btn {
   height: 28px;
   padding: 0 12px;
-  border-radius: 14px;
+  border-radius: var(--radius-lg);
   background: var(--button);
-  font-size: 12.5px;
+  font-size: var(--text-md);
   font-weight: 500;
 }
 
@@ -5709,10 +6516,10 @@ button.sender-row:hover:not(:disabled) {
 .agents-said {
   margin: 10px 2px 0;
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--notice);
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: var(--text-md);
   line-height: 1.4;
 }
 
@@ -5730,7 +6537,7 @@ button.sender-row:hover:not(:disabled) {
   gap: 6px;
   margin-right: auto;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 .agents-learn:hover {
@@ -5743,7 +6550,7 @@ button.sender-row:hover:not(:disabled) {
   width: min(760px, calc(100vw - 16px));
   padding: 16px 18px 18px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--bg-elev);
   box-shadow: var(--shadow-lg);
   animation: fade 0.08s ease-out;
@@ -5754,7 +6561,7 @@ button.sender-row:hover:not(:disabled) {
   align-items: center;
   justify-content: space-between;
   margin-bottom: 14px;
-  font-size: 15px;
+  font-size: var(--text-lg);
 }
 
 .chooser-head .icon-btn {
@@ -5775,7 +6582,7 @@ button.sender-row:hover:not(:disabled) {
   align-content: start;
   gap: 2px;
   padding: 6px 4px 4px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   text-align: center;
 }
 
@@ -5785,11 +6592,11 @@ button.sender-row:hover:not(:disabled) {
 
 .chooser-tile strong {
   margin-top: 4px;
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 
 .chooser-tile .muted {
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
 /* A portrait screen of rows. */
@@ -5803,7 +6610,7 @@ button.sender-row:hover:not(:disabled) {
   margin-bottom: 16px;
   padding: 13px 11px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--bg-elev);
   box-shadow: var(--shadow-sm);
   text-align: left;
@@ -5919,7 +6726,7 @@ button.sender-row:hover:not(:disabled) {
   gap: 3px;
   height: 9px;
   padding: 0 4px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   background: var(--chip);
 }
 
@@ -5948,7 +6755,7 @@ button.sender-row:hover:not(:disabled) {
 
 .chooser-note {
   margin: 12px 2px 0;
-  font-size: 12.5px;
+  font-size: var(--text-md);
 }
 
 .chooser-accounts {
@@ -5963,7 +6770,7 @@ button.sender-row:hover:not(:disabled) {
 .chooser-accounts .chip {
   height: 26px;
   padding: 0 10px;
-  font-size: 12.5px;
+  font-size: var(--text-md);
 }
 
 .chooser-accounts .chip:hover {
@@ -5990,13 +6797,13 @@ button.sender-row:hover:not(:disabled) {
 
 .settings-lead {
   margin: -4px 0 16px;
-  font-size: 13px;
+  font-size: var(--text-md);
   line-height: 1.5;
 }
 
 .settings-note {
   margin-top: 16px;
-  font-size: 12.5px;
+  font-size: var(--text-md);
   line-height: 1.5;
 }
 
@@ -6018,14 +6825,14 @@ button.sender-row:hover:not(:disabled) {
   max-height: 100%;
   overflow: auto;
   padding: 24px;
-  border-radius: 14px;
+  border-radius: var(--radius-lg);
   background: var(--bg-elev);
   box-shadow: var(--shadow-lg);
   animation: rise 0.16s ease-out;
 }
 
 .dialog h2 {
-  font-size: 17px;
+  font-size: var(--text-lg);
   font-weight: 650;
 }
 
@@ -6046,11 +6853,11 @@ button.sender-row:hover:not(:disabled) {
   gap: 1px;
   height: var(--control);
   padding: 0 8px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--field-border);
   border-radius: var(--control-radius);
   background: var(--bg);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--text-md);
   font-variant-numeric: tabular-nums;
 }
 
@@ -6107,13 +6914,13 @@ button.sender-row:hover:not(:disabled) {
   place-items: center;
   height: 24px;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: var(--text-sm);
 }
 
 .calendar-day {
   height: 34px;
-  border-radius: 8px;
-  font-size: 13px;
+  border-radius: var(--radius-md);
+  font-size: var(--text-md);
   text-align: center;
 }
 
@@ -6143,7 +6950,7 @@ button.sender-row:hover:not(:disabled) {
   gap: 10px;
   margin-top: 12px;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 .calendar-chosen {
@@ -6186,7 +6993,7 @@ button.sender-row:hover:not(:disabled) {
 
 .help h3 {
   margin-bottom: 12px;
-  font-size: 17px;
+  font-size: var(--text-lg);
 }
 
 /* Settings */
@@ -6232,7 +7039,7 @@ button.sender-row:hover:not(:disabled) {
   width: 100%;
   margin-bottom: 18px;
   padding: 12px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   text-align: left;
 }
 
@@ -6258,7 +7065,7 @@ button.sender-row:hover:not(:disabled) {
 }
 
 .settings-me .muted {
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
 .settings-group {
@@ -6274,8 +7081,8 @@ button.sender-row:hover:not(:disabled) {
   height: 34px;
   padding: 0 10px;
   border: 1px solid transparent;
-  border-radius: 8px;
-  font-size: 14px;
+  border-radius: var(--radius-md);
+  font-size: var(--text-base);
 }
 
 .settings-item:hover {
@@ -6283,23 +7090,20 @@ button.sender-row:hover:not(:disabled) {
 }
 
 .settings-item.active {
-  border-color: var(--pill-strong);
   background: var(--pill);
   font-weight: 600;
 }
 
+/* One colour for the menu's icons; the open page's is green. */
 .settings-icon {
   display: grid;
   place-items: center;
+  color: var(--muted);
 }
 
-.tone-slate { color: #66717f; }
-.tone-blue { color: #3b7dd8; }
-.tone-violet { color: #8b5cc8; }
-.tone-amber { color: #d4891f; }
-.tone-rose { color: #c8507a; }
-.tone-indigo { color: #5b6bd6; }
-.tone-green { color: var(--accent); }
+.settings-item.active .settings-icon {
+  color: var(--accent);
+}
 
 .settings-pane {
   position: relative;
@@ -6309,13 +7113,13 @@ button.sender-row:hover:not(:disabled) {
 
 .settings-pane h3 {
   margin-bottom: 14px;
-  font-size: 19px;
+  font-size: var(--text-xl);
   font-weight: 700;
 }
 
 .settings-pane h4 {
   margin: 20px 0 8px;
-  font-size: 14px;
+  font-size: var(--text-base);
   font-weight: 600;
 }
 
@@ -6355,23 +7159,23 @@ button.sender-row:hover:not(:disabled) {
 
 .option-text span {
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--text-md);
 }
 
 .choice {
   display: inline-flex;
   gap: 2px;
   padding: 3px;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: var(--chip);
 }
 
 .choice button {
   height: 28px;
   padding: 0 12px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--text-md);
   font-weight: 500;
 }
 
@@ -6409,7 +7213,7 @@ button.sender-row:hover:not(:disabled) {
   gap: 12px 16px;
   padding: 14px 16px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
 }
 
 .account-text {
@@ -6474,7 +7278,7 @@ button.sender-row:hover:not(:disabled) {
 
 .account-text > .agent-allows {
   margin-top: 2px;
-  font-size: 12.5px;
+  font-size: var(--text-md);
   line-height: 1.4;
   white-space: normal;
 }
@@ -6483,11 +7287,11 @@ button.sender-row:hover:not(:disabled) {
   flex: none;
   height: var(--control);
   padding: 0 6px 0 10px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--field-border);
   border-radius: var(--control-radius);
   background: var(--bg);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 /* At Send: how an agent's sends go, under the level's explanation. */
@@ -6498,7 +7302,7 @@ button.sender-row:hover:not(:disabled) {
   gap: 6px 10px;
   margin-top: 8px;
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 
@@ -6527,7 +7331,7 @@ button.sender-row:hover:not(:disabled) {
 
 .agent-section-head h4 {
   margin: 0;
-  font-size: 14.5px;
+  font-size: var(--text-base);
 }
 
 .agent-section-head .switch {
@@ -6542,7 +7346,7 @@ button.sender-row:hover:not(:disabled) {
 
 .agent-section-desc {
   margin: 6px 0 0 28px;
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 .agent-section-fine {
@@ -6551,12 +7355,12 @@ button.sender-row:hover:not(:disabled) {
   align-items: center;
   gap: 4px 10px;
   margin: 8px 0 0 28px;
-  font-size: 12.5px;
+  font-size: var(--text-md);
 }
 
 .danger-link {
   color: var(--danger);
-  font-size: 12.5px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 
@@ -6590,7 +7394,7 @@ button.sender-row:hover:not(:disabled) {
   min-width: 0;
   margin-left: -6px;
   padding: 8px 6px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   color: var(--text);
   text-align: left;
 }
@@ -6618,12 +7422,12 @@ button.sender-row:hover:not(:disabled) {
 }
 
 .voice-text strong {
-  font-size: 13.5px;
+  font-size: var(--text-base);
   font-weight: 600;
 }
 
 .voice-text span {
-  font-size: 12.5px;
+  font-size: var(--text-md);
 }
 
 .voice-preview {
@@ -6640,9 +7444,9 @@ button.sender-row:hover:not(:disabled) {
   gap: 8px;
   margin: 0 0 12px;
   padding: 12px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--notice);
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 .voice-ask-head {
@@ -6658,11 +7462,11 @@ button.sender-row:hover:not(:disabled) {
 .voice-prompt {
   margin: 0;
   padding: 9px 11px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--bg-elev);
   box-shadow: inset 0 0 0 1px var(--border);
   font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  font-size: 12.5px;
+  font-size: var(--text-md);
   user-select: all;
 }
 
@@ -6674,7 +7478,7 @@ button.sender-row:hover:not(:disabled) {
 
 .voice-ask-foot span {
   flex: 1;
-  font-size: 12.5px;
+  font-size: var(--text-md);
 }
 
 .voice-editor {
@@ -6694,18 +7498,18 @@ button.sender-row:hover:not(:disabled) {
 }
 
 .voice-label {
-  font-size: 13px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 
 .voice-editor textarea {
   width: 100%;
   padding: 12px 14px;
-  border: 1px solid var(--border-strong);
-  border-radius: 10px;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-md);
   background: var(--bg-elev);
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--text-base);
   line-height: 1.55;
   resize: vertical;
 }
@@ -6728,7 +7532,7 @@ button.sender-row:hover:not(:disabled) {
 
 .agent-heading {
   margin: 22px 0 8px;
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 .agent-levels {
@@ -6741,7 +7545,7 @@ button.sender-row:hover:not(:disabled) {
   display: grid;
   grid-template-columns: 110px 1fr;
   gap: 12px;
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 .agent-levels dt {
@@ -6759,7 +7563,7 @@ button.sender-row:hover:not(:disabled) {
 .chip.coming {
   height: 18px;
   padding: 0 6px;
-  font-size: 10.5px;
+  font-size: var(--text-xs);
 }
 
 /* What agents did: sessions of requests, newest first. */
@@ -6779,7 +7583,7 @@ button.sender-row:hover:not(:disabled) {
 
 .activity-head h4 {
   margin: 0 auto 0 0;
-  font-size: 15px;
+  font-size: var(--text-lg);
 }
 
 /* Agent activity as a folder: in the list column, under the column's own title. */
@@ -6799,7 +7603,7 @@ button.sender-row:hover:not(:disabled) {
 
 .activity-empty {
   padding: 18px 0;
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 .activity-sessions {
@@ -6813,7 +7617,7 @@ button.sender-row:hover:not(:disabled) {
 .activity-session {
   padding: 10px 6px 8px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
 }
 
 .activity-session-head {
@@ -6822,7 +7626,7 @@ button.sender-row:hover:not(:disabled) {
   align-items: center;
   gap: 4px 8px;
   padding: 0 8px 6px;
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 .activity-session-head > .icon {
@@ -6830,7 +7634,7 @@ button.sender-row:hover:not(:disabled) {
 }
 
 .activity-session-head .muted {
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
 .activity-entries {
@@ -6845,8 +7649,8 @@ button.sender-row:hover:not(:disabled) {
   gap: 10px;
   min-height: 30px;
   padding: 0 8px;
-  border-radius: 7px;
-  font-size: 13px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-md);
   list-style: none;
   cursor: pointer;
 }
@@ -6862,7 +7666,7 @@ button.sender-row:hover:not(:disabled) {
 .activity-when {
   flex: none;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
 }
 
@@ -6878,7 +7682,7 @@ button.sender-row:hover:not(:disabled) {
   flex: none;
   max-width: 34%;
   overflow: hidden;
-  font-size: 12px;
+  font-size: var(--text-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -6908,7 +7712,7 @@ button.sender-row:hover:not(:disabled) {
   align-items: center;
   gap: 8px;
   margin: 0 0 10px;
-  font-size: 15px;
+  font-size: var(--text-lg);
 }
 
 .agent-holds > ul {
@@ -6919,11 +7723,12 @@ button.sender-row:hover:not(:disabled) {
   list-style: none;
 }
 
+/* A neutral card: amber is kept for the icon and for a real warning (.hold-repeat). */
 .hold-card {
   padding: 12px 14px;
-  border: 1px solid var(--warm-line);
-  border-radius: 12px;
-  background: var(--warm-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elev);
 }
 
 .hold-card.decided {
@@ -6956,17 +7761,17 @@ button.sender-row:hover:not(:disabled) {
   flex: 1;
   gap: 2px;
   min-width: 0;
-  font-size: 13.5px;
+  font-size: var(--text-base);
 }
 
 .hold-what .muted,
 .hold-what .error {
-  font-size: 12.5px;
+  font-size: var(--text-md);
 }
 
 .hold-why {
   margin: 8px 0 0 26px;
-  font-size: 12.5px;
+  font-size: var(--text-md);
 }
 
 /* The same message was asked before: said first, and not to be missed. */
@@ -6977,10 +7782,10 @@ button.sender-row:hover:not(:disabled) {
   margin: 10px 0 0 26px;
   padding: 8px 10px;
   border: 1px solid var(--warm-line);
-  border-radius: 8px;
-  background: var(--bg);
+  border-radius: var(--radius-md);
+  background: var(--warm-soft);
   color: var(--text);
-  font-size: 12.5px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 
@@ -6994,10 +7799,10 @@ button.sender-row:hover:not(:disabled) {
 .hold-said {
   margin: 10px 0 0 26px;
   padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  background: var(--bg-elev);
-  font-size: 13.5px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: var(--notice);
+  font-size: var(--text-base);
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
@@ -7011,11 +7816,11 @@ button.sender-row:hover:not(:disabled) {
 .hold-edit textarea {
   width: 100%;
   padding: 10px 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: 9px;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-md);
   background: var(--bg-elev);
   color: var(--text);
-  font-size: 13.5px;
+  font-size: var(--text-base);
   line-height: 1.5;
   resize: vertical;
 }
@@ -7028,10 +7833,10 @@ button.sender-row:hover:not(:disabled) {
 .hold-draft {
   margin: 10px 0 0 26px;
   padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  background: var(--bg-elev);
-  font-size: 13px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: var(--notice);
+  font-size: var(--text-md);
 }
 
 .hold-draft dl {
@@ -7062,7 +7867,7 @@ button.sender-row:hover:not(:disabled) {
   overflow: auto;
   color: var(--text-2);
   font-family: inherit;
-  font-size: 13px;
+  font-size: var(--text-md);
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -7074,7 +7879,7 @@ button.sender-row:hover:not(:disabled) {
   margin: 8px 0 0;
   padding: 0;
   list-style: none;
-  font-size: 12.5px;
+  font-size: var(--text-md);
 }
 
 .hold-files li {
@@ -7092,6 +7897,46 @@ button.sender-row:hover:not(:disabled) {
 
 .hold-buttons .btn {
   margin-top: 0;
+}
+
+/* An agent asking for access: the level, then each account to open. */
+.access-level {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 10px 0 0 26px;
+  font-size: var(--text-md);
+}
+
+.access-level > .muted {
+  flex-basis: 100%;
+  font-size: var(--text-md);
+}
+
+.access-accounts {
+  display: grid;
+  gap: 2px;
+  margin: 10px 0 0 26px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elev);
+  list-style: none;
+}
+
+.access-accounts > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 32px;
+  font-size: var(--text-md);
+}
+
+.access-account {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* The one a link asked to see. */
@@ -7115,10 +7960,10 @@ button.sender-row:hover:not(:disabled) {
   flex: none;
   height: 22px;
   padding: 0 9px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--pill);
   color: var(--accent-hover);
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 
@@ -7130,7 +7975,7 @@ button.sender-row:hover:not(:disabled) {
 .activity-left {
   flex: none;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -7141,7 +7986,7 @@ button.sender-row:hover:not(:disabled) {
 
 .activity-problem {
   margin: 2px 8px 6px 72px;
-  font-size: 12.5px;
+  font-size: var(--text-md);
 }
 
 .activity-before ul {
@@ -7156,7 +8001,7 @@ button.sender-row:hover:not(:disabled) {
 
 .activity-details {
   margin: 2px 8px 8px 72px;
-  font-size: 12.5px;
+  font-size: var(--text-md);
 }
 
 .activity-details dl {
@@ -7174,7 +8019,7 @@ button.sender-row:hover:not(:disabled) {
 }
 
 .activity-details code {
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
 .activity-error {
@@ -7187,10 +8032,10 @@ button.sender-row:hover:not(:disabled) {
   margin: 0;
   padding: 8px 10px;
   overflow: auto;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--notice);
   color: var(--text-2);
-  font-size: 11.5px;
+  font-size: var(--text-sm);
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -7198,7 +8043,7 @@ button.sender-row:hover:not(:disabled) {
 .activity-more {
   margin: 4px 8px 0;
   color: var(--accent);
-  font-size: 12.5px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 
@@ -7213,7 +8058,7 @@ button.sender-row:hover:not(:disabled) {
 .panel {
   padding: 4px 18px 18px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
 }
 
 /* Settings › Shortcuts: the keys in use, then everything a key does with its key in a field. */
@@ -7223,7 +8068,7 @@ button.sender-row:hover:not(:disabled) {
   gap: 12px;
   padding: 10px 10px 10px 14px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
 }
 
 .key-set > .icon {
@@ -7260,10 +8105,8 @@ button.sender-row:hover:not(:disabled) {
 .settings-pane .key-part-title {
   margin: 24px 2px 8px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 /* One card per part, a line per action: its name, then its key as keycaps. */
@@ -7272,7 +8115,7 @@ button.sender-row:hover:not(:disabled) {
   margin: 0;
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   list-style: none;
 }
 
@@ -7323,9 +8166,9 @@ button.sender-row:hover:not(:disabled) {
   gap: 6px;
   min-height: 30px;
   padding: 0 6px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 .key-field-main:hover {
@@ -7338,7 +8181,7 @@ button.sender-row:hover:not(:disabled) {
   border: 1.5px solid var(--accent);
   background: var(--pill);
   color: var(--accent-hover);
-  font-size: 12.5px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 
@@ -7359,14 +8202,14 @@ button.sender-row:hover:not(:disabled) {
   background: var(--hover);
   color: var(--text);
   font-family: inherit;
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 500;
   line-height: 1;
 }
 
 .key-or {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
 .key-capture-hint {
@@ -7385,7 +8228,7 @@ button.sender-row:hover:not(:disabled) {
   place-items: center;
   width: 28px;
   height: 28px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   color: var(--muted);
   opacity: 0;
   transition: opacity 0.12s;
@@ -7458,7 +8301,7 @@ button.sender-row:hover:not(:disabled) {
   display: grid;
   gap: 5px;
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: var(--text-md);
   font-weight: 500;
 }
 
@@ -7475,13 +8318,13 @@ button.sender-row:hover:not(:disabled) {
   margin: 0;
   padding: 12px 14px 14px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
 }
 
 .account-form legend {
   padding: 0 4px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 
@@ -7499,7 +8342,7 @@ button.sender-row:hover:not(:disabled) {
 
 .account-form summary {
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--text-md);
   cursor: pointer;
 }
 
@@ -7521,7 +8364,7 @@ button.sender-row:hover:not(:disabled) {
 .name-field {
   display: grid;
   gap: 6px;
-  font-size: 13px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 
@@ -7529,9 +8372,9 @@ button.sender-row:hover:not(:disabled) {
 .list-empty-btn {
   height: 28px;
   padding: 0 10px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   color: var(--danger);
-  font-size: 13px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 
@@ -7546,7 +8389,7 @@ button.sender-row:hover:not(:disabled) {
   width: 22px;
   height: 22px;
   margin-left: auto;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--muted);
 }
 
@@ -7558,7 +8401,7 @@ button.sender-row:hover:not(:disabled) {
 .form-status {
   min-height: 1.4em;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--text-md);
 }
 
 .form-status.error {
@@ -7718,14 +8561,14 @@ button.sender-row:hover:not(:disabled) {
   width: min(460px, 100%);
   padding: 26px 34px 28px;
   border: 1px solid var(--border);
-  border-radius: 18px;
+  border-radius: var(--radius-xl);
   background: var(--bg-elev);
   box-shadow: var(--shadow-lg);
 }
 
 .signup-card h1 {
   margin: 0;
-  font-size: 23px;
+  font-size: var(--text-2xl);
   font-weight: 700;
   letter-spacing: -0.02em;
   line-height: 1.25;
@@ -7748,7 +8591,7 @@ button.sender-row:hover:not(:disabled) {
   gap: 4px;
   height: 32px;
   padding: 0 9px 0 4px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   color: var(--text-2);
 }
 
@@ -7765,7 +8608,7 @@ button.sender-row:hover:not(:disabled) {
 .signup-dots > span {
   width: 6px;
   height: 6px;
-  border-radius: 3px;
+  border-radius: var(--radius-xs);
   background: var(--border-strong);
   opacity: 0.4;
   transition: width 0.2s;
@@ -7811,7 +8654,7 @@ button.sender-row:hover:not(:disabled) {
   flex-direction: column;
   gap: 6px;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 
@@ -7823,14 +8666,14 @@ button.sender-row:hover:not(:disabled) {
 .input.big {
   height: 44px;
   padding: 0 13px;
-  border-radius: 10px;
-  font-size: 15px;
+  border-radius: var(--radius-md);
+  font-size: var(--text-lg);
 }
 
 .btn.big {
   height: 44px;
-  border-radius: 10px;
-  font-size: 15px;
+  border-radius: var(--radius-md);
+  font-size: var(--text-lg);
   font-weight: 600;
 }
 
@@ -7840,10 +8683,10 @@ button.sender-row:hover:not(:disabled) {
   align-items: center;
   gap: 8px;
   padding: 9px 12px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--notice);
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 .signup-found .icon {
@@ -7887,7 +8730,7 @@ button.sender-row:hover:not(:disabled) {
   display: flex;
   align-items: center;
   gap: 7px;
-  font-size: 12.5px;
+  font-size: var(--text-md);
 }
 
 .signup-foot .icon {
@@ -7905,7 +8748,7 @@ button.sender-row:hover:not(:disabled) {
   gap: 10px;
   padding: 8px 10px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
 }
 
 .signup-chip.warn {
@@ -7931,13 +8774,13 @@ button.sender-row:hover:not(:disabled) {
   flex: 1;
   flex-direction: column;
   min-width: 0;
-  font-size: 12.5px;
+  font-size: var(--text-md);
 }
 
 .signup-chip-text strong {
   overflow: hidden;
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--text-base);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -7946,10 +8789,10 @@ button.sender-row:hover:not(:disabled) {
   display: flex;
   gap: 10px;
   padding: 11px 12px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--notice);
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--text-md);
   line-height: 1.45;
 }
 
@@ -7976,14 +8819,14 @@ button.sender-row:hover:not(:disabled) {
   right: 3px;
   width: 26px;
   height: 26px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 
 .secret-field .input.big + .icon-btn {
   right: 5px;
   width: 34px;
   height: 34px;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
 }
 
 .signup-steps {
@@ -7992,10 +8835,10 @@ button.sender-row:hover:not(:disabled) {
   gap: 9px;
   margin: 0;
   padding: 12px 14px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--notice);
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--text-md);
   list-style: none;
 }
 
@@ -8015,7 +8858,7 @@ button.sender-row:hover:not(:disabled) {
   border-radius: 50%;
   background: var(--bg-elev);
   color: var(--accent-hover);
-  font-size: 11.5px;
+  font-size: var(--text-sm);
   font-weight: 700;
 }
 
@@ -8024,7 +8867,7 @@ button.sender-row:hover:not(:disabled) {
 }
 
 .signup-alt {
-  font-size: 13px;
+  font-size: var(--text-md);
   text-align: center;
 }
 
@@ -8035,7 +8878,7 @@ button.sender-row:hover:not(:disabled) {
   margin: 0;
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   list-style: none;
 }
 
@@ -8055,7 +8898,7 @@ button.sender-row:hover:not(:disabled) {
 }
 
 .signup-checks li > .muted {
-  font-size: 12.5px;
+  font-size: var(--text-md);
 }
 
 .signup-checks li.done > .icon {
@@ -8092,7 +8935,7 @@ button.sender-row:hover:not(:disabled) {
   margin: 0;
   padding: 12px 14px 14px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
 }
 
 .signup-server.marked {
@@ -8107,7 +8950,7 @@ button.sender-row:hover:not(:disabled) {
   gap: 4px;
   width: 100%;
   padding: 0;
-  font-size: 13.5px;
+  font-size: var(--text-base);
   font-weight: 600;
 }
 
@@ -8120,7 +8963,7 @@ button.sender-row:hover:not(:disabled) {
   align-items: center;
   gap: 5px;
   margin-left: auto;
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 400;
 }
 
@@ -8139,14 +8982,14 @@ button.sender-row:hover:not(:disabled) {
 
 .signup-server .signup-field {
   gap: 5px;
-  font-size: 12.5px;
+  font-size: var(--text-md);
 }
 
 .signup-server .input,
 .signup-body > .signup-field > .input:not(.big) {
   height: 40px;
-  border-radius: 10px;
-  font-size: 14.5px;
+  border-radius: var(--radius-md);
+  font-size: var(--text-base);
 }
 
 /* Under a server's fields: its check. */
@@ -8156,7 +8999,7 @@ button.sender-row:hover:not(:disabled) {
   gap: 6px;
   margin: 0;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--text-md);
 }
 
 .signup-check.good {
@@ -8170,7 +9013,7 @@ button.sender-row:hover:not(:disabled) {
 .signup-check.bad {
   gap: 10px;
   padding: 9px 10px 9px 12px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--danger-soft);
   color: var(--danger);
   line-height: 1.4;
@@ -8216,7 +9059,7 @@ button.sender-row:hover:not(:disabled) {
 }
 
 .signup-problem h1 {
-  font-size: 21px;
+  font-size: var(--text-xl);
 }
 
 .signup-problem strong {
@@ -8236,7 +9079,7 @@ button.sender-row:hover:not(:disabled) {
   width: 100%;
   padding: 11px 14px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--bg-elev);
   color: var(--text);
   text-align: left;
@@ -8264,12 +9107,12 @@ button.sender-row:hover:not(:disabled) {
 }
 
 .signup-choice .muted {
-  font-size: 12.5px;
+  font-size: var(--text-md);
 }
 
 .signup-said {
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--text-md);
 }
 
 .signup-said summary {
@@ -8280,10 +9123,10 @@ button.sender-row:hover:not(:disabled) {
   display: block;
   margin-top: 6px;
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--notice);
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
 
@@ -8308,7 +9151,7 @@ button.sender-row:hover:not(:disabled) {
 
 .signup-another {
   align-self: center;
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 
 .signup-card .oauth-waiting {
@@ -8320,7 +9163,7 @@ button.sender-row:hover:not(:disabled) {
   width: min(460px, 100%);
   max-height: calc(100vh - 48px);
   overflow-y: auto;
-  border-radius: 18px;
+  border-radius: var(--radius-xl);
   outline: none;
 }
 
@@ -8373,18 +9216,18 @@ button.sender-row:hover:not(:disabled) {
   width: 100%;
   padding: 22px 18px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--notice);
   text-align: center;
 }
 
 .oauth-waiting strong {
-  font-size: 15px;
+  font-size: var(--text-lg);
 }
 
 .oauth-waiting > .muted {
   max-width: 44ch;
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 .oauth-url {
@@ -8393,7 +9236,7 @@ button.sender-row:hover:not(:disabled) {
   width: 100%;
   max-width: 460px;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--text-md);
   text-align: left;
 }
 
@@ -8406,7 +9249,7 @@ button.sender-row:hover:not(:disabled) {
   flex: 1;
   min-width: 0;
   height: 32px;
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
 .oauth-url .btn {
@@ -8425,11 +9268,11 @@ button.sender-row:hover:not(:disabled) {
   max-width: 260px;
   height: var(--control);
   padding: 0 8px 0 10px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--field-border);
   border-radius: var(--control-radius);
   background: var(--bg);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 /* The dropdown's button: what is chosen, and a chevron. */
@@ -8483,7 +9326,7 @@ button.sender-row:hover:not(:disabled) {
   grid-template-columns: max-content 1fr;
   gap: 4px 14px;
   margin: 6px 0 10px;
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 .login-facts dt {
@@ -8509,9 +9352,9 @@ button.sender-row:hover:not(:disabled) {
 .template-hint {
   margin: 0 0 16px;
   padding: 10px 14px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--notice);
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 .template-hint ul {
@@ -8524,9 +9367,9 @@ button.sender-row:hover:not(:disabled) {
 
 .template-hint code {
   padding: 1px 5px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   background: var(--chip);
-  font-size: 12px;
+  font-size: var(--text-sm);
 }
 
 .subpage-head {
@@ -8561,7 +9404,7 @@ button.sender-row:hover:not(:disabled) {
 .signature-field {
   display: grid;
   gap: 6px;
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 .signature-field > span:first-child {
@@ -8573,8 +9416,8 @@ button.sender-row:hover:not(:disabled) {
   display: flex;
   flex-direction: column;
   padding: 2px 12px 8px;
-  border: 1px solid var(--border-strong);
-  border-radius: 8px;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-md);
   background: var(--bg);
   font-weight: 400;
 }
@@ -8602,10 +9445,8 @@ button.sender-row:hover:not(:disabled) {
 .settings-subhead {
   margin: 22px 0 4px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-sm);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 /* Settings that wait on a switch that is off: still editable, shown as resting. */
@@ -8643,9 +9484,7 @@ button.sender-row:hover:not(:disabled) {
 
 /* An address as a heading: kept as written. */
 .settings-subhead.plain {
-  font-size: 12.5px;
-  letter-spacing: normal;
-  text-transform: none;
+  font-size: var(--text-md);
 }
 
 /* Colours to pick from. */
@@ -8679,7 +9518,7 @@ button.sender-row:hover:not(:disabled) {
 .help-url {
   overflow-wrap: anywhere;
   font-family: ui-monospace, "Cascadia Code", Menlo, monospace;
-  font-size: 12px !important;
+  font-size: var(--text-sm) !important;
   user-select: text;
 }
 
@@ -8694,14 +9533,14 @@ button.sender-row:hover:not(:disabled) {
   gap: 12px;
   padding: 12px 16px 14px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
 }
 
 .account-title {
   display: grid;
   gap: 5px;
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: var(--text-md);
   font-weight: 500;
 }
 
@@ -8711,7 +9550,7 @@ button.sender-row:hover:not(:disabled) {
   align-items: center;
   gap: 10px;
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: var(--text-md);
   font-weight: 500;
 }
 
@@ -8733,7 +9572,7 @@ button.sender-row:hover:not(:disabled) {
 
 .about-version {
   color: var(--text-2);
-  font-size: 13.5px;
+  font-size: var(--text-base);
 }
 
 .update-now {
@@ -8749,7 +9588,7 @@ button.sender-row:hover:not(:disabled) {
 }
 
 .update-now .muted {
-  font-size: 12.5px;
+  font-size: var(--text-md);
 }
 
 .update-available {
@@ -8759,9 +9598,9 @@ button.sender-row:hover:not(:disabled) {
   gap: 8px 10px;
   margin-top: 10px;
   padding: 10px 12px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--pill);
-  font-size: 13.5px;
+  font-size: var(--text-base);
 }
 
 .update-available > .icon {
@@ -8777,23 +9616,27 @@ button.sender-row:hover:not(:disabled) {
   margin-top: 0;
 }
 
-/* Asked once in the main window: check for updates? */
-.toast.ask-updates {
+/* Asked once in the main window: check for updates? Make Regards the default mail app? */
+.toast.ask-updates,
+.toast.ask-mail-app {
   align-items: center;
   max-width: min(560px, calc(100vw - 120px));
 }
 
-.toast.ask-updates > span:not(.muted) {
+.toast.ask-updates > span:not(.muted),
+.toast.ask-mail-app > span:not(.muted) {
   display: grid;
   gap: 1px;
   padding-right: 4px;
 }
 
-.toast.ask-updates .muted {
-  font-size: 12px;
+.toast.ask-updates .muted,
+.toast.ask-mail-app .muted {
+  font-size: var(--text-sm);
 }
 
-.toast.ask-updates button.primary {
+.toast.ask-updates button.primary,
+.toast.ask-mail-app button.primary {
   background: var(--accent);
   color: var(--accent-text);
 }
@@ -8835,7 +9678,7 @@ button.sender-row:hover:not(:disabled) {
   max-height: min(460px, calc(100vh - 16px));
   padding: 5px;
   border: 1px solid var(--border);
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   background: var(--bg-elev);
   box-shadow: var(--shadow-lg);
   animation: fade 0.08s ease-out;
@@ -8859,9 +9702,9 @@ button.sender-row:hover:not(:disabled) {
   width: 100%;
   height: 30px;
   padding: 0 10px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--text);
-  font-size: 13.5px;
+  font-size: var(--text-base);
   text-align: left;
 }
 
@@ -8913,14 +9756,14 @@ button.sender-row:hover:not(:disabled) {
   overflow: hidden;
   max-width: 45%;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .menu-hint {
   border-bottom-width: 1px;
-  font-size: 11px;
+  font-size: var(--text-xs);
 }
 
 .menu hr {
@@ -8935,7 +9778,7 @@ button.sender-row:hover:not(:disabled) {
   height: var(--control);
   margin-bottom: 4px;
   padding: 0 10px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--field-border);
   border-radius: var(--control-radius);
   background: var(--bg);
   color: var(--text);
@@ -8949,7 +9792,7 @@ button.sender-row:hover:not(:disabled) {
 .menu-empty {
   padding: 8px 10px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 .keycaps {
@@ -8962,11 +9805,11 @@ button.sender-row:hover:not(:disabled) {
   min-width: 20px;
   padding: 0 5px;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: var(--chip);
   color: var(--text-2);
   font-family: inherit;
-  font-size: 11.5px;
+  font-size: var(--text-sm);
   line-height: 20px;
 }
 
@@ -8975,7 +9818,7 @@ button.sender-row:hover:not(:disabled) {
   max-width: none;
   max-height: min(560px, 72vh);
   padding: 12px 8px 8px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
 }
 
 .palette-title {
@@ -8983,7 +9826,7 @@ button.sender-row:hover:not(:disabled) {
   overflow: hidden;
   padding: 0 16px 6px;
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--text-md);
   font-weight: 600;
   text-align: center;
   text-overflow: ellipsis;
@@ -9000,7 +9843,7 @@ button.sender-row:hover:not(:disabled) {
   border-radius: 0;
   background: transparent;
   color: var(--text);
-  font-size: 16px;
+  font-size: var(--text-lg);
 }
 
 .palette .menu-filter::placeholder {
@@ -9014,7 +9857,7 @@ button.sender-row:hover:not(:disabled) {
 .palette .menu-item {
   height: 34px;
   padding: 0 10px;
-  font-size: 14px;
+  font-size: var(--text-base);
 }
 
 .palette .menu-item .icon {
@@ -9027,7 +9870,7 @@ button.sender-row:hover:not(:disabled) {
   background: transparent;
   color: var(--muted);
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: var(--text-md);
 }
 
 /* The app's own tooltip (tooltips.ts): a control's name, and its key in a cap. */
@@ -9039,11 +9882,11 @@ button.sender-row:hover:not(:disabled) {
   gap: 8px;
   max-width: min(340px, calc(100vw - 16px));
   padding: 5px 8px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: var(--tip-bg);
   color: var(--tip-text);
   box-shadow: var(--shadow-sm);
-  font-size: 12.5px;
+  font-size: var(--text-md);
   font-weight: 500;
   line-height: 1.35;
   pointer-events: none;
@@ -9060,11 +9903,11 @@ button.sender-row:hover:not(:disabled) {
   min-width: 18px;
   padding: 0 5px;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: var(--tip-key);
   color: var(--tip-text);
   font-family: inherit;
-  font-size: 11px;
+  font-size: var(--text-xs);
   line-height: 17px;
 }
 
@@ -9290,7 +10133,7 @@ button.sender-row:hover:not(:disabled) {
 /* A list of accounts: each one's row, then its folders. */
 .expanded .side-entry.account-head .side-item {
   gap: 10px;
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 /* New folder in this account: beside its row, under the pointer or the keyboard. */
@@ -9302,7 +10145,7 @@ button.sender-row:hover:not(:disabled) {
   place-items: center;
   width: 24px;
   height: 24px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--rail-dim);
   opacity: 0;
   transform: translateY(-50%);
@@ -9327,7 +10170,7 @@ button.sender-row:hover:not(:disabled) {
   gap: 9px;
   height: 30px;
   padding-left: 45px;
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 .expanded .side-entry.account-folder .side-item.depth-1 { padding-left: 57px; }
@@ -9372,7 +10215,7 @@ button.sender-row:hover:not(:disabled) {
 
 /* A lighter green than the active row's: 3:1 against the sidebar. */
 .side-switch-item.on {
-  box-shadow: inset 0 0 0 2px #40b891;
+  box-shadow: inset 0 0 0 2px var(--rail-accent);
   color: #fff;
 }
 
@@ -9383,7 +10226,7 @@ button.sender-row:hover:not(:disabled) {
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  background: #40b891;
+  background: var(--rail-accent);
   box-shadow: 0 0 0 2px var(--rail-2);
 }
 
@@ -9396,7 +10239,7 @@ button.sender-row:hover:not(:disabled) {
   margin: 6px 0 8px;
   padding: 0 19px;
   color: var(--rail-strong);
-  font-size: 13px;
+  font-size: var(--text-md);
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;

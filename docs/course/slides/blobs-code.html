@@ -1,0 +1,27 @@
+<section id="blobs-code">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 4: Storage</p>
+<h2>Message files are named by their SHA-256</h2>
+<div class="split" style="grid-template-columns:1fr 690px; gap:28px; font-variant-ligatures:none">
+<pre class="code" style="align-self:flex-start"><span class="ck">pub fn</span> put(&amp;self, bytes: &amp;[u8]) -&gt; std::io::Result&lt;String&gt; {
+    <span class="ck">let</span> hash = hex(&amp;Sha256::digest(bytes));
+    <span class="ck">let</span> path = self.path(&amp;hash).expect(<span class="cs">"…"</span>);
+    <span class="ck">if</span> self.reuse(&amp;path) {
+        <span class="ck">return</span> Ok(hash);
+    }
+    <span class="cm">// … create_dir_all(dir)?;</span>
+    <span class="ck">let mut</span> temp = tempfile_in(dir)?;
+    temp.1.write_all(bytes)?;
+    temp.1.sync_all()?;
+    drop(temp.1);
+    <span class="ck">match</span> std::fs::rename(&amp;temp.0, &amp;path) { <span class="cm">/* … */</span> }</pre>
+<div class="col" style="gap:16px">
+<div class="card c-store" style="padding:18px 24px; gap:6px"><p class="kicker">On disk</p><p><span class="mono">blobs/&lt;2 hex&gt;/&lt;64 hex&gt;</span>, renamed into place from a temporary file.</p></div>
+<div class="card c-core" style="padding:18px 24px; gap:6px"><p class="kicker">Written by</p><p><span class="mono">mail::keep_source</span>: a message opened or fetched ahead. <span class="mono">compose</span>: attached files.</p></div>
+<div class="card c-core" style="padding:18px 24px; gap:6px"><p class="kicker">Removed by</p><p><span class="mono">cleanup::sweep</span>, daily: names not in <span class="mono">blobs::referenced</span>, after 24 h.</p></div>
+</div>
+</div>
+<div class="note why" style="margin-top:24px"><p class="tag">Why name a file by its hash</p><p>The same bytes are kept once, a crash never leaves half a file, and <span class="mono">path</span> takes only 64 lower-case hex digits.</p></div>
+<p class="files"><b>Files</b>crates/regards-store/src/blobs.rs, crates/regards-daemon/src/cleanup.rs</p>
+<aside>mail.db holds rows; whole files live beside it, in the blobs folder of the data directory. Blobs::put hashes the bytes with SHA-256 and uses the hex digest as the file name, under a folder named by its first two characters. If that file already exists, put only touches its modification time and returns the name: the same bytes are stored once. Otherwise it writes a temporary file in the same folder, syncs it to disk and renames it into place, so a crash leaves either nothing or the whole file. The caller keeps the returned name in the database: messages.blob_hash for a message’s source, draft_attachments and template_attachments for files. A message’s source is fetched the first time it is opened, up to 50 MB, or ahead of time if the person turned that on in Settings; keep_source stores it and gives its full text to the search index in the same transaction. Once a day, cleanup asks blobs::referenced for every name still in use and removes the other files, but only those older than 24 hours, since a file stored a moment ago may not be in the database yet. Blobs are not compressed yet.</aside>
+</section>

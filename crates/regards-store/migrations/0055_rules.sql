@@ -1,4 +1,4 @@
--- mail.db migration 47: folder rules that sort incoming inbox mail into
+-- mail.db migration 55: folder rules that sort incoming inbox mail into
 -- folders automatically on this device, in `position` order per account.
 
 CREATE TABLE rules (

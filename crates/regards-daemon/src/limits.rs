@@ -21,6 +21,8 @@ const READING: &[&str] = &[
     methods::SEARCH,
     methods::SEARCH_SERVER,
     methods::PEOPLE_SUGGEST,
+    methods::CONTACTS_LOOKUP,
+    methods::CONTACTS_SEARCH,
     methods::MESSAGE_GET,
     methods::MESSAGE_HTML,
     methods::MESSAGE_SOURCE,

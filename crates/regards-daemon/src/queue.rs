@@ -18,7 +18,7 @@ use regards_store::mailboxes::{self, Mailbox};
 use regards_store::operations::{self, FlagName, Operation, OperationKind};
 use regards_store::{accounts, labels, messages};
 use serde_json::{Value, json};
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::Notify;
@@ -170,9 +170,7 @@ async fn process_due(state: &Arc<State>, account_id: &str) -> Result<(), SyncErr
 async fn send(state: &Arc<State>, session: &mut Session, account_id: &str, due: &[Operation]) -> Result<(), SyncError> {
     let mut selected: Option<(i64, u32)> = None;
     let mut mailboxes_cache: HashMap<i64, Option<Mailbox>> = HashMap::new();
-    // Target folders whose server move gave no (or partial) COPYUID: sync them
-    // before closing this connection so the moved messages appear locally right away.
-    let mut sync_targets: BTreeSet<i64> = BTreeSet::new();
+    let mut to_sync: Vec<Mailbox> = Vec::new();
     for (index, operation) in due.iter().enumerate() {
         let mailbox = match mailboxes_cache.get(&operation.mailbox_id) {
             Some(mailbox) => mailbox.clone(),
@@ -258,8 +256,9 @@ async fn send(state: &Arc<State>, session: &mut Session, account_id: &str, due: 
             }
             Ok(Sent::Moved(moved)) => {
                 let target = target.expect("moves have a target");
-                if !complete_move(state, operation, &target, moved).await? {
-                    sync_targets.insert(target.id);
+                if complete_move(state, operation, &target, moved).await? && !to_sync.iter().any(|m| m.id == target.id)
+                {
+                    to_sync.push(target);
                 }
             }
             Ok(Sent::Void) => {
@@ -283,11 +282,11 @@ async fn send(state: &Arc<State>, session: &mut Session, account_id: &str, due: 
             }
         }
     }
-    for target_id in sync_targets {
-        if let Ok(Some(target)) = state.store.read(move |conn| mailboxes::get(conn, target_id)).await
-            && let Err(error) = sync::sync_mailbox(state, session, &target).await
-        {
-            tracing::warn!(account = %account_id, mailbox = target_id, %error, "could not sync folder after move");
+    // Moved without new UIDs: each target's sync finds them by Message-ID now
+    // rather than at its next turn, which on some servers never comes (#353).
+    for target in to_sync {
+        if let Err(error) = sync::sync_mailbox(state, session, &target).await {
+            tracing::warn!(account = %account_id, %error, "could not sync a folder messages were moved to");
         }
     }
     Ok(())
@@ -310,7 +309,8 @@ async fn finish(state: &State, id: i64) -> Result<(), SyncError> {
 }
 
 /// The server moved the messages: put the local rows where they now are.
-/// Returns `true` when every moved message was placed locally via COPYUID.
+/// Whether it did not say their new UIDs, so that some may wait for the
+/// target's sync.
 async fn complete_move(
     state: &State,
     operation: &Operation,
@@ -322,18 +322,16 @@ async fn complete_move(
     let pairs = moved
         .filter(|moved| target.uid_validity.is_none_or(|v| v == i64::from(moved.uid_validity)))
         .map(|moved| moved.uids);
-    let expected = operation.uids.len();
+    let unknown = pairs.is_none();
     let (id, source, target, uids) = (operation.id, operation.mailbox_id, target.id, operation.uids.clone());
-    let placed = state
+    state
         .store
         .write(move |tx| {
-            let placed = messages::complete_move(tx, source, target, &uids, pairs.as_deref())?;
-            operations::remove(tx, id)?;
-            Ok(placed)
+            messages::complete_move(tx, source, target, &uids, pairs.as_deref())?;
+            operations::remove(tx, id)
         })
-        .await?
-        .value;
-    Ok(placed >= expected)
+        .await?;
+    Ok(unknown)
 }
 
 /// Drop an operation that can never apply, and resync its mailbox so the

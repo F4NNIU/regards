@@ -13,6 +13,7 @@
 use crate::StoreError;
 use regards_core::smart::{self, Policy, Reason, Section, Sender};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use std::collections::HashSet;
 
 /// What is known about `address` (any case) for an account: its own entry,
 /// and its domain's (`@example.org`) where its own says nothing. A choice
@@ -108,6 +109,38 @@ pub fn blocked(conn: &Connection, account_id: &str) -> Result<Vec<String>, Store
         conn.prepare_cached("SELECT address FROM senders WHERE account_id = ?1 AND blocked = 1 ORDER BY address")?;
     let rows = statement.query_map([account_id], |row| row.get(0))?;
     Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Of these addresses (any case), those an account blocked, by their own
+/// entry or their domain's, as [`sender`] says: lower-cased. One query
+/// for a page of list rows.
+pub fn blocked_among(conn: &Connection, account_id: &str, addresses: &[String]) -> Result<HashSet<String>, StoreError> {
+    let mut addresses: Vec<String> = addresses
+        .iter()
+        .map(|address| address.trim().to_lowercase())
+        .filter(|address| address.contains('@') && !address.starts_with('@'))
+        .collect();
+    addresses.sort_unstable();
+    addresses.dedup();
+    if addresses.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let mut keys = addresses.clone();
+    keys.extend(addresses.iter().filter_map(|address| smart::domain_key(address)));
+    let keys = serde_json::to_string(&keys).expect("strings always serialize");
+    let found: HashSet<String> = conn
+        .prepare_cached(
+            "SELECT address FROM senders WHERE account_id = ?1 AND blocked = 1 \
+             AND address IN (SELECT value FROM json_each(?2))",
+        )?
+        .query_map(params![account_id, keys], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    Ok(addresses
+        .into_iter()
+        .filter(|address| {
+            found.contains(address) || smart::domain_key(address).is_some_and(|domain| found.contains(&domain))
+        })
+        .collect())
 }
 
 /// How new senders' mail is shown.
@@ -635,6 +668,24 @@ mod tests {
             .unwrap()
             .value;
         assert_eq!((shop, help, bob, from_shop), (true, true, false, 2));
+        // The same for a page of list rows, in one query.
+        let a = f.account.clone();
+        let among = f
+            .store
+            .read(move |c| {
+                blocked_among(
+                    c,
+                    &a,
+                    &[
+                        "News@Shop.example".into(),
+                        "bob@example.org".into(),
+                        "not an address".into(),
+                    ],
+                )
+            })
+            .await
+            .unwrap();
+        assert_eq!(among, HashSet::from(["news@shop.example".to_owned()]));
         let a = f.account.clone();
         let exact = f
             .store

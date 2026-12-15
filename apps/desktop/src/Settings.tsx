@@ -1,16 +1,19 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { type AccountSummary, removeAccount, syncAccount, updateAccount } from "./accounts";
+import { AccountContacts } from "./AccountContacts";
 import { AgentActivity } from "./AgentActivity";
 import { AgentConnect } from "./AgentConnect";
 import { NotesSection, VoiceEditor, VoiceSection } from "./AgentVoice";
 import type { Identity } from "./identities";
 import { AgentsGate } from "./AgentsGate";
+import { AccessRequests, ACCESS_RANK as RANK } from "./AccessRequests";
 import { AgentHolds } from "./AgentHolds";
 import { leafName } from "./views";
 import { AGENT_ACCESS_LEVELS, AGENT_SEND_WINDOW, type AgentAccess, setAgentAccess, setAgentSend } from "./agents";
 import { AccountLogin } from "./AccountLogin";
 import { AddAccount } from "./AddAccount";
 import { IdentitiesEditor } from "./IdentitiesEditor";
+import { RoutesEditor } from "./RoutesEditor";
 import { AssistantPage } from "./AssistantSettings";
 import { OauthWaiting, PROVIDERS, useOauth } from "./OauthSignIn";
 import { Avatar } from "./Avatar";
@@ -40,6 +43,8 @@ import {
 } from "./SettingsPages";
 import { useDialogFocus } from "./dialogFocus";
 import { appLocale, t, tn } from "./i18n";
+import { serviceError } from "./i18n-daemon";
+import { composing } from "./ime";
 
 export type SettingsTab =
   | "accounts"
@@ -58,28 +63,28 @@ export type SettingsTab =
   | "support";
 
 /** Grouped as in the nav; each item has its own colour. Accounts is the person's card above them. */
-const GROUPS: { id: SettingsTab; label: string; icon: IconName; tone: string }[][] = [
+const GROUPS: { id: SettingsTab; label: string; icon: IconName }[][] = [
   [
-    { id: "agents", label: t("Agents"), icon: "agent", tone: "tone-indigo" },
-    { id: "assistant", label: t("Assistant"), icon: "bolt", tone: "tone-violet" },
+    { id: "agents", label: t("Agents"), icon: "agent" },
+    { id: "assistant", label: t("Assistant"), icon: "bolt" },
   ],
   [
-    { id: "general", label: t("General"), icon: "settings", tone: "tone-slate" },
-    { id: "appearance", label: t("Appearance"), icon: "sun", tone: "tone-violet" },
-    { id: "notifications", label: t("Notifications"), icon: "bell", tone: "tone-blue" },
-    { id: "scheduling", label: t("Scheduling"), icon: "clock", tone: "tone-blue" },
+    { id: "general", label: t("General"), icon: "settings" },
+    { id: "appearance", label: t("Appearance"), icon: "sun" },
+    { id: "notifications", label: t("Notifications"), icon: "bell" },
+    { id: "scheduling", label: t("Scheduling"), icon: "clock" },
   ],
   [
-    { id: "inbox", label: t("Inbox"), icon: "inbox", tone: "tone-blue" },
-    { id: "rules", label: t("Rules"), icon: "filter", tone: "tone-green" },
-    { id: "composer", label: t("Composer"), icon: "compose", tone: "tone-blue" },
-    { id: "templates", label: t("Templates"), icon: "text", tone: "tone-rose" },
+    { id: "inbox", label: t("Inbox"), icon: "inbox" },
+    { id: "rules", label: t("Rules"), icon: "filter" },
+    { id: "composer", label: t("Composer"), icon: "compose" },
+    { id: "templates", label: t("Templates"), icon: "text" },
   ],
   [
-    { id: "accessibility", label: t("Accessibility"), icon: "user", tone: "tone-green" },
-    { id: "shortcuts", label: t("Shortcuts"), icon: "keyboard", tone: "tone-amber" },
+    { id: "accessibility", label: t("Accessibility"), icon: "user" },
+    { id: "shortcuts", label: t("Shortcuts"), icon: "keyboard" },
   ],
-  [{ id: "support", label: t("Support"), icon: "help", tone: "tone-green" }],
+  [{ id: "support", label: t("Support"), icon: "help" }],
 ];
 
 export function Settings({
@@ -150,7 +155,7 @@ export function Settings({
                   aria-current={entry.id === tab ? "page" : undefined}
                   onClick={() => onTab(entry.id)}
                 >
-                  <span className={`settings-icon ${entry.tone}`}>
+                  <span className="settings-icon">
                     <Icon name={entry.icon} size={18} />
                   </span>
                   {entry.label}
@@ -301,6 +306,19 @@ function AgentsTab({
       </p>
       {error && <p className="error" role="alert">{error}</p>}
       <AgentsGate />
+      <AccessRequests
+        accounts={accounts.map(({ account }) => ({ id: account.id, email: account.email, agent_access: levelOf(account) }))}
+        confirm={confirm}
+        onGranted={(ids, level) =>
+          setChosen((now) => {
+            const next = { ...now };
+            for (const { account } of accounts) {
+              if (ids.includes(account.id) && RANK[levelOf(account)] < RANK[level]) next[account.id] = level;
+            }
+            return next;
+          })
+        }
+      />
       <AgentHolds accounts={accounts.map(({ account }) => ({ id: account.id, email: account.email }))} focus={focusHold} />
       {accounts.length === 0 ? (
         <p className="muted">{t("Add an account first.")}</p>
@@ -366,7 +384,7 @@ function AgentsTab({
         ))}
       </dl>
       <p className="muted settings-note">
-        {t("Each level allows what the one before it does. What agents change can be undone from the activity below for ten minutes. Whatever level an account has, changes to more than 50 messages at once and deleting for good wait for you at the top of this page, and so does every send, unless an account lets its sends go after a delay.")}
+        {t("Each level allows what the one before it does. What agents change can be undone from the activity below for a day. Whatever level an account has, changes to more than 50 messages at once and deleting for good wait for you at the top of this page, and so does every send, unless an account lets its sends go after a delay.")}
       </p>
       <VoiceSection accounts={accounts.map(({ account }) => account)} onOpen={setVoiceFor} />
       <NotesSection confirm={confirm} />
@@ -434,7 +452,7 @@ function AccountName({ account }: { account: AccountSummary }) {
         }}
         onBlur={save}
         onKeyDown={(event) => {
-          if (event.key === "Enter") event.currentTarget.blur();
+          if (event.key === "Enter" && !composing(event)) event.currentTarget.blur();
         }}
       />
       <span className="muted small" aria-live="polite">
@@ -500,9 +518,9 @@ function AccountRow({
     }
   };
 
-  const problem = error ?? oauth.error ?? entry.error ?? sync?.last_error ?? null;
+  const problem = serviceError(error ?? oauth.error ?? entry.error ?? sync?.last_error);
   // The push connection keeps failing: new mail arrives only when synced, until it works again.
-  const pushStopped = !problem && !sync?.push_active && sync?.push_error ? sync.push_error : null;
+  const pushStopped = !problem && !sync?.push_active && sync?.push_error ? serviceError(sync.push_error) : null;
   const busy = syncing || Boolean(sync?.running);
   // Live: a green dot and one word; the sentence is its tooltip.
   const live = !account.needs_sign_in && !busy && !problem && !pushStopped && Boolean(sync?.push_active);
@@ -657,6 +675,13 @@ function AccountRow({
             />
           </Option>
         )}
+        {many && (
+          <details className="account-routes">
+            <summary>{t("Mail that arrives here")}</summary>
+            <RoutesEditor accountId={account.id} />
+          </details>
+        )}
+        <AccountContacts account={account} confirm={confirm} />
       </li>
     )}
     </>
