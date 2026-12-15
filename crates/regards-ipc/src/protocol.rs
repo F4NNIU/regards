@@ -351,6 +351,9 @@ pub mod methods {
     /// Use these books of the server, and not the others
     /// ([`ContactsBooksParams`](super::ContactsBooksParams)): its [`ContactsSource`](super::ContactsSource).
     pub const CONTACTS_SET_BOOKS: &str = "contacts.set_books";
+    /// Ask the server for its address books again ([`AccountRef`](super::AccountRef)):
+    /// new ones are listed, not used; those gone leave. Its [`ContactsSource`](super::ContactsSource).
+    pub const CONTACTS_REFRESH_BOOKS: &str = "contacts.refresh_books";
     /// Forget an account's contacts server, its contacts and its password
     /// ([`AccountRef`](super::AccountRef)). `{ "removed": bool }`.
     pub const CONTACTS_DISCONNECT: &str = "contacts.disconnect";
@@ -1791,6 +1794,12 @@ pub struct SenderView {
     /// Quiet, by address or domain: their new mail tells of nothing.
     #[serde(default)]
     pub quiet: bool,
+    /// When the first message the account holds from them arrived (Unix ms).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_at: Option<i64>,
+    /// How many messages from them the account holds, in every folder.
+    #[serde(default)]
+    pub received: u32,
 }
 
 /// Parameters of [`methods::SENDER_SET_IMAGES`].
@@ -3051,6 +3060,9 @@ pub struct ContactView {
     /// Lower case, the preferred first.
     pub emails: Vec<LabelledValue>,
     pub phones: Vec<LabelledValue>,
+    /// Postal addresses, each as one line.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub addresses: Vec<LabelledValue>,
     pub categories: Vec<String>,
     /// Ask [`methods::CONTACTS_PHOTOS`] for it.
     pub has_photo: bool,

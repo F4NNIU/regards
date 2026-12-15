@@ -4,7 +4,7 @@ import { usePendingHolds } from "./AgentHolds";
 import { Avatar } from "./Avatar";
 import type { MessageSummary } from "./accounts";
 import { type Contact, type Labelled, lookupContacts, saveContactCard } from "./contacts";
-import { listDate } from "./format";
+import { dayDate, listDate } from "./format";
 import { Icon } from "./icons";
 import { type Note, NOTE_MAX, addNote, listNotes, noteSettings, removeNote, updateNote } from "./notes";
 import type { Anchor } from "./Menu";
@@ -260,7 +260,14 @@ export function SenderCard({
           )}
           {sender?.blocked && <span className="sender-pill danger">{t("Blocked")}</span>}
         </div>
-        {contact && (contact.phones.length > 0 || otherAddresses.length > 0) && (
+        {sender?.first_at != null && (
+          <p className="sender-since muted small">
+            {(sender.received ?? 0) > 1
+              ? t("First wrote on {date} · {count} since", { date: dayDate(sender.first_at), count: String((sender.received ?? 0) - 1) })
+              : t("First wrote on {date}", { date: dayDate(sender.first_at) })}
+          </p>
+        )}
+        {contact && (contact.phones.length > 0 || otherAddresses.length > 0 || (contact.addresses ?? []).length > 0) && (
           <ul className="sender-contact" aria-label={t("From your contacts")}>
             {contact.phones.map((phone) => (
               <li key={`tel:${phone.value}`}>
@@ -274,6 +281,13 @@ export function SenderCard({
                 <Icon name="mail" size={14} />
                 <span className="sender-contact-value">{email.value}</span>
                 {labelWords(email.label) && <span className="muted">{labelWords(email.label)}</span>}
+              </li>
+            ))}
+            {(contact.addresses ?? []).map((place) => (
+              <li key={`adr:${place.value}`}>
+                <Icon name="place" size={14} />
+                <span className="sender-contact-value">{place.value}</span>
+                {labelWords(place.label) && <span className="muted">{labelWords(place.label)}</span>}
               </li>
             ))}
           </ul>

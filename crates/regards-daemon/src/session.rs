@@ -781,6 +781,10 @@ impl Session {
                 self.require_ui()?;
                 contacts::set_books(&self.state, params(request)?).await
             }
+            methods::CONTACTS_REFRESH_BOOKS => {
+                self.require_ui()?;
+                contacts::refresh_books(&self.state, params(request)?).await
+            }
             methods::CONTACTS_DISCONNECT => {
                 self.require_ui()?;
                 contacts::disconnect(&self.state, params(request)?).await

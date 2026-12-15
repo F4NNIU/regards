@@ -252,6 +252,7 @@ function explanationOf(message: FixtureMessage): Explanation {
   const written =
     KNOWN.has(address) ||
     messages.some((m) => m.mailboxId === sent && [...m.to, ...m.cc].some((p) => p.address?.toLowerCase() === address));
+  const fromThem = messages.filter((m) => m.from.address?.toLowerCase() === address).map((m) => m.received_at);
   const sender = {
     address,
     policy: choice?.policy ?? null,
@@ -259,6 +260,8 @@ function explanationOf(message: FixtureMessage): Explanation {
     written_to: written,
     blocked: choice?.blocked ?? false,
     quiet: choice?.quiet ?? false,
+    first_at: fromThem.length > 0 ? Math.min(...fromThem) : null,
+    received: fromThem.length,
   };
   const local = address.split("@")[0];
   const placed = (section: Section, reason: Explanation["reason"]): Explanation => ({ section, reason, sender, domain });
@@ -2301,6 +2304,13 @@ function handle(cmd: string, args: Args): unknown {
       changed();
       return contactsSource;
     }
+    case "contacts_refresh_books": {
+      if (!contactsSource) throw new Error("this account has no contacts server");
+      const shared = "https://dav.example.org/ab/me/shared/";
+      if (!contactsSource.books.some((b) => b.url === shared)) contactsSource.books.push({ url: shared, name: "Shared", used: false, count: 0 });
+      changed();
+      return contactsSource;
+    }
     case "contacts_set_books":
       if (!contactsSource) throw new Error("this account has no contacts server");
       contactsSource.books = contactsSource.books.map((b) => {
@@ -2338,6 +2348,7 @@ function handle(cmd: string, args: Args): unknown {
                 title: "Treasurer",
                 emails: [{ value: address, label: "work" }],
                 phones: [{ value: "+41 22 000 00 00", label: "cell" }],
+                addresses: [{ value: "Rue du Jardin 3, 1201 Genève", label: "home" }],
                 categories: [],
                 has_photo: false,
               },

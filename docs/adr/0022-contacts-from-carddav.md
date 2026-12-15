@@ -120,6 +120,7 @@ People keep their contacts on a server and sync them to their phone with CardDAV
 | `contacts.discover` | app | Find the server and its address books for an account and a login, without saving |
 | `contacts.connect` | app | Save the server, login and ticked books, then sync |
 | `contacts.set_books` | app | Change which books are used |
+| `contacts.refresh_books` | app | Ask the server for its books again: new ones listed and not used, gone ones removed |
 | `contacts.disconnect` | app | Forget the server, its contacts and its password |
 | `contacts.sync` | app | Sync now |
 | `contacts.status` | app | Each account's server: books, counts, last sync, last error |

@@ -987,6 +987,44 @@ pub(crate) async fn set_books(state: &State, params: ContactsBooksParams) -> Res
     source_view(state, &params.account_id).await
 }
 
+/// `contacts.refresh_books`: ask the server for its books again, with the
+/// login kept. A new book is listed and not used; one gone leaves, with its
+/// contacts; the others keep their choice.
+pub(crate) async fn refresh_books(state: &State, params: AccountRef) -> Result<Value, RpcError> {
+    let account = ensure_account(state, &params.account_id).await?;
+    let id = account.id.clone();
+    let Some(source) = state
+        .store
+        .read(move |conn| store::source(conn, &id))
+        .await
+        .map_err(store_error)?
+    else {
+        return Err(RpcError::new(codes::NOT_FOUND, "this account has no contacts server"));
+    };
+    let password = stored_password(state, &account, source.own_password)
+        .await
+        .map_err(Failure::rpc)?;
+    let found = find(state, &account, Some(&source.url), &source.username, &password)
+        .await
+        .map_err(Failure::rpc)?;
+    let books: Vec<(String, Option<String>)> = found
+        .books
+        .iter()
+        .map(|book| (book.url.clone(), book.props.display_name.clone()))
+        .collect();
+    let id = account.id.clone();
+    state
+        .store
+        .write(move |tx| {
+            store::set_home(tx, &id, &found.home)?;
+            store::set_books(tx, &id, &books, |_| true)
+        })
+        .await
+        .map_err(store_error)?;
+    state.contacts.wake();
+    source_view(state, &account.id).await
+}
+
 /// `contacts.disconnect`: forget an account's server, its contacts and password.
 pub(crate) async fn disconnect(state: &State, params: AccountRef) -> Result<Value, RpcError> {
     let id = params.account_id.clone();
@@ -1224,6 +1262,7 @@ fn contact_view(contact: store::Contact) -> ContactView {
         title: contact.title,
         emails: labelled(contact.emails),
         phones: labelled(contact.phones),
+        addresses: labelled(contact.addresses),
         categories: contact.categories,
         has_photo: contact.has_photo,
     }

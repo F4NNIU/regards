@@ -231,8 +231,9 @@ pub(crate) const TOOLS: &[Tool] = &[
         name: "contacts",
         description: "The person's contacts, read from the contacts server they connected in Regards \
                       (read-only): by the start of a word of a name, nickname, organization or \
-                      address, accents aside (empty: every one, by name). Each with its addresses, \
-                      phones, organization, title and the address book it is in.",
+                      address, accents aside (empty: every one, by name). Each with its email \
+                      addresses, phones, postal addresses, organization, title and the address \
+                      book it is in.",
         access: Access::Read,
         method: "contacts.search",
         params: &[

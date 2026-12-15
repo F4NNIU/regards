@@ -33,6 +33,9 @@ const invoke = vi.fn((command: string, args?: Record<string, unknown>): Promise<
       return Promise.resolve(source);
     case "contacts_sync":
       return Promise.resolve(null);
+    case "contacts_refresh_books":
+      source = { ...source, books: [...(source?.books as unknown[]), { url: "https://dav.example.test/ab/me/shared/", name: "Shared", used: false, count: 0 }] };
+      return Promise.resolve(source);
     case "contacts_photos":
       return Promise.resolve({ photos: [] });
     default:
@@ -119,6 +122,25 @@ describe("an account's contacts", () => {
     // Changing the sign-in starts from the server kept, with the sign-in open.
     expect((screen.getByRole("textbox", { name: /Server, or your mail address/ }) as HTMLInputElement).value).toBe("https://dav.example.test/");
     expect(screen.getByRole("radiogroup", { name: "Sign-in" })).toBeTruthy();
+  });
+
+  it("list the server's books again from the menu, new ones not used", async () => {
+    source = {
+      account_id: "a1",
+      url: "https://dav.example.test/",
+      username: "sam@example.test",
+      own_password: false,
+      books: [{ url: BOOKS[0].url, name: "Contacts", used: true, count: 3 }],
+      needs_password: false,
+      syncing: false,
+    };
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "More actions for the contacts server" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Refresh the list of books" }));
+    expect(await screen.findByText("Shared")).toBeTruthy();
+    expect(screen.getByText("The list of books is up to date.")).toBeTruthy();
+    expect(calls.some(([command]) => command === "contacts_refresh_books")).toBe(true);
+    expect(screen.getByRole("checkbox", { name: "Shared" }).hasAttribute("checked")).toBe(false);
   });
 
   it("show a file as a card, imported again after asking", async () => {

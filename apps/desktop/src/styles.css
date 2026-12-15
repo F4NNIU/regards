@@ -5561,6 +5561,12 @@ body.dragging-recipient .address-chip-name {
   padding: 0 10px 10px;
 }
 
+/* When they first wrote, and how often since: under the pills. */
+.sender-since {
+  margin: -4px 0 0;
+  padding: 0 12px 10px;
+}
+
 .sender-pill {
   display: inline-flex;
   align-items: center;
