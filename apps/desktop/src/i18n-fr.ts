@@ -1747,8 +1747,8 @@ export const FR: Record<string, Entry> = {
     "Commencez un message à partir d’un modèle avec le bouton des modèles de l’éditeur. La même liste garde aussi ce que vous avez écrit comme nouveau modèle.",
   "Write from {email}": "Écrire depuis {email}",
   "Always": "Toujours",
-  "This mail was written to {email}. Writing from it moves the draft to that account.":
-    "Ce courrier a été envoyé à {email}. Écrire depuis cette adresse déplace le brouillon dans ce compte.",
+  "{email} is your address in another account. Writing from it moves the draft to that account.":
+    "{email} est votre adresse dans un autre compte. Écrire depuis cette adresse déplace le brouillon dans ce compte.",
   "Mail written to {email} arrives here: answer it from there without asking next time.":
     "Le courrier envoyé à {email} arrive ici : la prochaine fois, répondre depuis cette adresse sans demander.",
   "Mail written to {email} is now answered from it without asking.":

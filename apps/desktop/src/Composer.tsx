@@ -823,7 +823,7 @@ export function Composer({
           <button
             type="button"
             className="offer-switch"
-            title={t("This mail was written to {email}. Writing from it moves the draft to that account.", {
+            title={t("{email} is your address in another account. Writing from it moves the draft to that account.", {
               email: draft.offer.from.address ?? "",
             })}
             onClick={() => void acceptOffer()}
