@@ -138,8 +138,10 @@ const PATHS = {
   ),
   close: <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />,
   check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
+  chevronUp: <path d="M6.5 14.5 12 9l5.5 5.5" />,
   chevronDown: <path d="M6.5 9.5 12 15l5.5-5.5" />,
   chevronRight: <path d="M9.5 6.5 15 12l-5.5 5.5" />,
+  filter: <path d="M4 6h16l-6.2 7.2V19l-3.6-1.8v-4z" />,
   sidebar: (
     <>
       <rect x="3" y="4" width="18" height="16" rx="2.5" />
@@ -191,6 +193,17 @@ const PATHS = {
     </>
   ),
   text: <path d="M4 6h16M4 11h16M4 16h10" />,
+  bullets: <path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" />,
+  numbers: <path d="M10 6h10M10 12h10M10 18h10M3.8 4.6 5 4v4M3.6 11.2c.4-.9 2.4-.9 2.4.3 0 .9-2.4 1.4-2.4 2.5H6M3.6 16.4h2.2l-1.3 1.5c1 0 1.6.5 1.6 1.2 0 1.2-2 1.3-2.6.4" />,
+  indentLess: <path d="M4 6h16M11 12h9M4 18h16M7.5 9.5 4.5 12l3 2.5" />,
+  indentMore: <path d="M4 6h16M11 12h9M4 18h16M4.5 9.5l3 2.5-3 2.5" />,
+  table: (
+    <>
+      <rect x="3.5" y="5" width="17" height="14" rx="2" />
+      <path d="M3.5 10h17M3.5 14.5h17M10 5v14" />
+    </>
+  ),
+  clearFormat: <path d="M6 5h11M11.5 5 9 17M5 20h6M15 15l5 5M20 15l-5 5" />,
   plus: <path d="M12 5v14M5 12h14" />,
   user: (
     <>
@@ -220,6 +233,12 @@ const PATHS = {
     <>
       <path d="M9 3.5h6l-.9 5.2 3.4 3.3v1.5h-11V12l3.4-3.3z" />
       <path d="M12 13.5v7" />
+    </>
+  ),
+  place: (
+    <>
+      <path d="M12 21.5s-6.5-5.6-6.5-10.8a6.5 6.5 0 0 1 13 0C18.5 15.9 12 21.5 12 21.5z" />
+      <circle cx="12" cy="10.7" r="2.3" />
     </>
   ),
   pinFilled: (
@@ -385,6 +404,13 @@ const PATHS = {
     </>
   ),
   // A closed padlock: kept private, encrypted.
+  // A mobile phone: a contact's numbers.
+  phone: (
+    <>
+      <rect x="7" y="2.5" width="10" height="19" rx="2.5" />
+      <path d="M11 18.5h2" />
+    </>
+  ),
   lock: (
     <>
       <rect x="5" y="10.5" width="14" height="10" rx="2" />

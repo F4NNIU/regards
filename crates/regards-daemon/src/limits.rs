@@ -21,6 +21,8 @@ const READING: &[&str] = &[
     methods::SEARCH,
     methods::SEARCH_SERVER,
     methods::PEOPLE_SUGGEST,
+    methods::CONTACTS_LOOKUP,
+    methods::CONTACTS_SEARCH,
     methods::MESSAGE_GET,
     methods::MESSAGE_HTML,
     methods::MESSAGE_SOURCE,
@@ -37,6 +39,7 @@ const READING: &[&str] = &[
     methods::HOLD_GET,
     methods::NOTE_LIST,
     methods::MEMORY_GET,
+    methods::SERVER_STATUS,
 ];
 
 /// A token bucket: `capacity` at most, refilled at `per_second`.

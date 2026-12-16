@@ -8,7 +8,9 @@ type Handler = (args: Args) => unknown;
 
 const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke, convertFileSrc: (path: string) => path }));
-const { AddAccount, AddAccountDialog } = await import("./AddAccount");
+const { AddAccount, AddAccountDialog, pace } = await import("./AddAccount");
+// What was found shows at once, except where a test asks for the pause.
+pace.lookupShownMs = 0;
 
 const account = (email: string) => ({
   id: "added",
@@ -110,17 +112,50 @@ describe("the address", () => {
   });
 });
 
+describe("the address, looked up", () => {
+  it("refuses an address that is an account here already, whatever its case", async () => {
+    handlers.account_list = () => [account("ada@infomaniak.test")];
+    render(<AddAccount onDone={vi.fn()} />);
+    await waitFor(() => expect(calls("account_list")).toHaveLength(1));
+    fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "Ada@Infomaniak.test" } });
+    expect((await screen.findByRole("alert")).textContent).toContain("already one of your accounts");
+    expect(button("Continue").disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "bob@infomaniak.test" } });
+    expect(button("Continue").disabled).toBe(false);
+  });
+
+  it("keeps \"Looking up…\" a moment before saying what was found", async () => {
+    pace.lookupShownMs = 150;
+    try {
+      render(<AddAccount onDone={vi.fn()} />);
+      const field = screen.getByLabelText("Email address");
+      fireEvent.change(field, { target: { value: "ada@infomaniak.test" } });
+      fireEvent.focusOut(field);
+      await waitFor(() => expect(calls("account_discover")).toHaveLength(1));
+      // The lookup has answered; the line still says it is looking.
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(screen.getByText(/Looking up infomaniak.test/)).toBeTruthy();
+      expect(screen.queryByText(/settings found/)).toBeNull();
+      expect(await screen.findByText(/settings found/)).toBeTruthy();
+    } finally {
+      pace.lookupShownMs = 0;
+    }
+  });
+});
+
 describe("when signing in fails", () => {
   const cases: { check: Args | null; heading: string; choice: string; anyway: boolean }[] = [
     { check: { reason: "auth_failed", server: "imap", tried: ["ada@infomaniak.test", "ada"] }, heading: "Infomaniak didn't accept the password", choice: "Sign in with another user name", anyway: false },
     { check: { reason: "login_disabled", server: "imap" }, heading: "Infomaniak doesn't take a password here", choice: "Use a password made for Regards", anyway: false },
     { check: { reason: "tls", server: "imap" }, heading: "The connection to mail.infomaniak.test isn't secure", choice: "Check the servers", anyway: false },
+    { check: { reason: "no_common_encryption", server: "imap" }, heading: "mail.infomaniak.test uses a kind of encryption Regards doesn't support", choice: "Check the servers", anyway: false },
     { check: { reason: "connect", server: "imap" }, heading: "mail.infomaniak.test didn't answer", choice: "Check the servers", anyway: false },
     { check: { reason: "timeout", server: "imap" }, heading: "mail.infomaniak.test didn't answer", choice: "Try again", anyway: false },
     { check: { reason: "not_imap", server: "imap" }, heading: "mail.infomaniak.test didn't answer", choice: "Check the servers", anyway: false },
     { check: { reason: "protocol", server: "imap" }, heading: "The account couldn't be added", choice: "Try again", anyway: false },
     { check: { reason: "auth_failed", server: "smtp" }, heading: "The sending server didn't accept the password", choice: "Type the password again", anyway: true },
     { check: { reason: "tls", server: "smtp" }, heading: "Sending isn't encrypted the way Regards needs", choice: "Check the servers", anyway: true },
+    { check: { reason: "no_common_encryption", server: "smtp" }, heading: "The sending server uses a kind of encryption Regards doesn't support", choice: "Check the servers", anyway: true },
     { check: { reason: "connect", server: "smtp" }, heading: "The sending server didn't answer", choice: "Check the servers", anyway: true },
     { check: null, heading: "The account couldn't be added", choice: "Try again", anyway: false },
   ];

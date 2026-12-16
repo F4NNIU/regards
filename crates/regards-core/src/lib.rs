@@ -12,6 +12,7 @@ pub mod body;
 pub mod build_info;
 pub mod calendar;
 pub mod compose;
+pub mod dav;
 pub mod encoding;
 pub mod executor;
 pub mod headers;
@@ -20,10 +21,12 @@ pub mod mailbox;
 pub mod notes;
 pub mod oauth;
 pub mod paths;
+pub mod rules;
 pub mod search;
 pub mod secret;
 pub mod smart;
 pub mod unsubscribe;
+pub mod vcard;
 
 /// Human-readable product name.
 pub const PRODUCT_NAME: &str = "Regards";

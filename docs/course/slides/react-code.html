@@ -1,0 +1,29 @@
+<section id="react-code">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 7: Agents and the app</p>
+<h2>Screens call typed API files, refetch on changes</h2>
+<div class="cols3" style="gap:28px">
+<div class="card c-ui" style="padding:20px 26px; gap:6px"><p class="kicker">main.tsx</p><p>By window label: <span class="mono">App</span>, <span class="mono">ComposerWindow</span> or <span class="mono">ThreadWindow</span>.</p></div>
+<div class="card c-ui" style="padding:20px 26px; gap:6px"><p class="kicker">App.tsx</p><p>One <span class="mono">App</span> lays out <span class="mono">Sidebar</span>, <span class="mono">MessageList</span>, <span class="mono">ReadingPane</span> …</p></div>
+<div class="card c-core" style="padding:20px 26px; gap:6px"><p class="kicker">An API file per area</p><p>22 files call <span class="mono">invoke</span>; accounts.ts alone 46 times.</p></div>
+</div>
+<div class="split" style="grid-template-columns:940px 1fr; gap:40px; margin-top:28px">
+<div class="col" style="gap:12px">
+<p class="small muted">accounts.ts: one typed wrapper per Tauri command</p>
+<pre class="code"><span class="ck">export function</span> listAccounts(): Promise&lt;AccountSummary[]&gt; {
+  <span class="ck">return</span> invoke&lt;AccountSummary[]&gt;(<span class="cs">"account_list"</span>);
+}</pre>
+<p class="small muted" style="margin-top:8px">changes.ts, in <span class="mono">useChanges</span>: one refresh per burst</p>
+<pre class="code"><span class="ck">const</span> stop = listen(<span class="cs">"changes"</span>, () =&gt; {
+  window.clearTimeout(timer);
+  timer = window.setTimeout(() =&gt; latest.current(), <span class="cb">100</span>);
+});</pre>
+</div>
+<div class="col" style="gap:20px">
+<div class="card c-core" style="padding:20px 26px; gap:6px"><p class="kicker">Hooks hold the data</p><p><span class="mono">useMail</span>, <span class="mono">useFeed</span>, <span class="mono">useDrafts</span>, <span class="mono">useOutbox</span> (mail.ts) each call <span class="mono">useChanges(refresh)</span>.</p></div>
+<div class="note why"><p class="tag">Why refetch</p><p>The daemon owns the state (ADR-0007). A <span class="mono">changes</span> event carries two numbers, <span class="mono">version</span> and <span class="mono">revision</span>, not the data: the screen asks again.</p></div>
+</div>
+</div>
+<p class="files"><b>Files</b>apps/desktop/src/App.tsx, apps/desktop/src/accounts.ts, apps/desktop/src/mail.ts, apps/desktop/src/changes.ts</p>
+<aside>The React app lives in apps/desktop/src. main.tsx decides what a window shows from its label: the main window gets App, a window labelled compose-and-a-draft-id gets the composer alone, and thread-and-a-message-id a conversation alone. App.tsx is one large component that lays out the sidebar, the message list, the reading pane, the composer and the settings. It reaches the daemon only through small typed API files, one per area: 22 of them call Tauri's invoke, accounts.ts alone 46 times. Each function is named for what it does, takes plain arguments and returns a typed promise of what the Tauri command returns. Data lives in hooks such as useMail and useFeed in mail.ts. Each one loads once, then calls useChanges with its refresh: changes.ts listens for the shell's changes event and waits 100 milliseconds after the last one, so a sync that touches hundreds of messages causes one refresh, not hundreds. The page never patches its copy from an event, because the daemon owns the state, as ADR-0007 decides: an event only says something changed, and the screen asks again.</aside>
+</section>

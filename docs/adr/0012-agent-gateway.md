@@ -30,6 +30,7 @@ AI agents (Claude Code, Codex, Cursor and others) are first-class users of our c
    | Send | Triage + send, schedule and unschedule, calendar replies (iTIP) |
 
    Only the `ui` principal can change levels. Errors name the setting to change.
+   - **Asking for access** (added 2026-12): an agent that finds no account open, or not the one it needs, may ask for a level (`regards request-access`, method `access.ask`), naming an account and saying why. The person is notified and answers in the app: they open the accounts they choose, at the level they choose (never lowering one), or decline. The agent's answer is the same whether or not the account it named exists, so a closed account stays invisible. One request waits per level and account; after a decline, the same is not put to the person again for a day; at most three wait at once; undecided, a request expires after a day.
 3. **Holds.** Policy per level and intent class:
    - **Send-tier intents** default to *require approval*. Configurable: *execute with an N-second undo window*.
    - **Bulk or destructive intents** (more than X targets, permanent delete) always require approval.

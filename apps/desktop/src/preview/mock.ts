@@ -11,10 +11,12 @@ import type { Identity } from "../identities";
 import type { Note } from "../notes";
 import type { Signature } from "../signatures";
 import type { Template } from "../templates";
+import type { Rule } from "../rules";
 import type { Invitation, InvitationAnswer } from "../invitations";
-import type { AgentAccess, AgentActivity, Hold } from "../agents";
+import type { AccessRequest, AgentAccess, AgentActivity, Hold } from "../agents";
 import { type Explanation, type Policy, type Screening, SECTIONS, type Section } from "../smart";
 import { type FixtureAccount, type FixtureMessage, ME, PERSONAL, WORK, addedAccount, fixtureMessages } from "./fixtures";
+import { forwardSubject, replySubject } from "./subject";
 
 type Args = Record<string, unknown>;
 
@@ -35,10 +37,18 @@ if (params.get("gmail") === "1" && accounts[0]) {
     if (message) labels.set(message.id, new Set(ids));
   };
   label("Re: Garden plot schedule", "Projects/Garden");
-  label("Your tickets: Zürich → Lugano, Sat 24 Oct", "Travel", "Receipts");
+  label("Your tickets: Zürich → Lugano, Sat 24 Oct", "Travel", "Receipts", "Projects/Garden");
   label("Your October statement is ready", "Receipts");
 }
 const drafts: Draft[] = [];
+/** The automatic copies a draft got and refused, as the store keeps them. */
+type MockAutoCopy = { kind: "cc" | "bcc"; address: string };
+type MockAutoCopyState = { added?: MockAutoCopy; declined: MockAutoCopy[] };
+const draftAutoCopy = new Map<number, MockAutoCopyState>();
+const sameCopy = (a: MockAutoCopy, b: MockAutoCopy) =>
+  a.kind === b.kind && a.address.toLowerCase() === b.address.toLowerCase();
+const copyStillThere = (mark: MockAutoCopy, draft: Draft) =>
+  draft[mark.kind].some((p) => p.address?.toLowerCase() === mark.address.toLowerCase());
 /** Images in drafts' text, by Content-ID. */
 const draftImages = new Map<string, { mime: string; data: string }>();
 const outbox: OutboxEntry[] = [];
@@ -102,7 +112,7 @@ if (params.get("sendfail") === "1" && accounts[0]) {
   };
   outbox.push(entry);
   window.setTimeout(() => {
-    Object.assign(entry, { state: "failed", last_error: "the server refused tomas@herrera-tiles.example (no such mailbox)" });
+    Object.assign(entry, { state: "failed", last_error: "the server refused the recipient tomas@herrera-tiles.example: the server said 550 5.1.1 no such mailbox" });
     changed();
   }, 2500);
 }
@@ -135,7 +145,7 @@ if (params.get("signin") === "1" && accounts[0]) {
       send_at: null,
       next_attempt_at: Date.now() + 60_000,
       attempts: 1,
-      last_error: "Microsoft needs you to sign in again",
+      last_error: "the sign-in with Microsoft has expired or was withdrawn; sign in again",
       executor: "device",
       needs_this_computer: true,
       waiting_for_sign_in: true,
@@ -160,6 +170,53 @@ const invitation: Invitation = {
   answered: null,
 };
 let invitationAnswer: InvitationAnswer | null = null;
+
+// Folder rules (Settings › Rules), on the first account. `?rules=gone`: the
+// last one's folder is gone, as after a rename in webmail.
+let rules: Rule[] | null = null;
+function rulesNow(): Rule[] {
+  if (rules) return rules;
+  const first = accounts[0];
+  if (!first) return (rules = []);
+  const folder = (name: string) => first.mailboxes.find((m) => m.name === name)?.id ?? null;
+  const rule = (id: number, fields: Omit<Rule, "id" | "account_id" | "position" | "updated_at">): Rule => ({
+    id,
+    account_id: first.account.id,
+    position: id,
+    updated_at: 0,
+    ...fields,
+  });
+  rules = [
+    rule(1, {
+      name: "Statements and receipts",
+      enabled: true,
+      match_mode: "any",
+      conditions: [
+        { field: "subject", op: "contains", value: "statement" },
+        { field: "subject", op: "contains", value: "receipt" },
+      ],
+      target_mailbox_id: folder("Receipts"),
+      mark_read: false,
+    }),
+    rule(2, {
+      name: "Train tickets",
+      enabled: true,
+      match_mode: "all",
+      conditions: [{ field: "from", op: "ends_with", value: "@northline.example" }],
+      target_mailbox_id: folder("Travel"),
+      mark_read: true,
+    }),
+    rule(3, {
+      name: "Renovation quotes",
+      enabled: false,
+      match_mode: "all",
+      conditions: [{ field: "subject", op: "contains", value: "quote" }],
+      target_mailbox_id: params.get("rules") === "gone" ? null : folder("Projects"),
+      mark_read: false,
+    }),
+  ];
+  return rules;
+}
 
 // Two sample templates; the daemon keeps them by name.
 const templates: Template[] = [
@@ -207,6 +264,10 @@ const imagesFrom = (accountId: string, address: string | null | undefined) => {
   return allowed.has(lower) || allowed.has(`@${lower.split("@")[1]}`);
 };
 const choiceKey = (accountId: string, address: string) => `${accountId} ${address.toLowerCase()}`;
+// `?blocked=@prizes.example`: a sender (or domain) the first account blocked already.
+if (params.get("blocked") && accounts[0]) {
+  choices.set(choiceKey(accounts[0].account.id, params.get("blocked") ?? ""), { policy: null, priority: false, blocked: true });
+}
 // People the sample accounts have written to, besides what is in Sent.
 const KNOWN = new Set([
   "marco@example.com",
@@ -243,6 +304,7 @@ function explanationOf(message: FixtureMessage): Explanation {
   const written =
     KNOWN.has(address) ||
     messages.some((m) => m.mailboxId === sent && [...m.to, ...m.cc].some((p) => p.address?.toLowerCase() === address));
+  const fromThem = messages.filter((m) => m.from.address?.toLowerCase() === address).map((m) => m.received_at);
   const sender = {
     address,
     policy: choice?.policy ?? null,
@@ -250,6 +312,8 @@ function explanationOf(message: FixtureMessage): Explanation {
     written_to: written,
     blocked: choice?.blocked ?? false,
     quiet: choice?.quiet ?? false,
+    first_at: fromThem.length > 0 ? Math.min(...fromThem) : null,
+    received: fromThem.length,
   };
   const local = address.split("@")[0];
   const placed = (section: Section, reason: Explanation["reason"]): Explanation => ({ section, reason, sender, domain });
@@ -355,6 +419,33 @@ function searchSamples(query: string, accountId: string | null, server = false) 
 }
 
 /** Sample agent sessions: the command line two hours ago, an assistant just now (one request refused), and a script during it. */
+/**
+ * `?access=1`: Claude Code asks for Triage on the first account, with its
+ * reason; answered here as the daemon would, opening never lowering one.
+ */
+const accessAnswers = new Map<number, "granted" | "declined">();
+function sampleAccessRequests(): AccessRequest[] {
+  const owner = accounts[0];
+  if (!owner || !params.get("access")) return [];
+  const started = Date.now() - 4 * 60_000;
+  return [
+    {
+      id: 1,
+      created_at: started,
+      expires_at: started + 24 * 3_600_000,
+      client: "mcp",
+      app: "Claude Code",
+      level: "triage",
+      address: owner.account.email,
+      account_id: owner.account.id,
+      reason: "Write five drafts for the newsletter, for you to check before anything goes.",
+      status: accessAnswers.has(1) ? (accessAnswers.get(1) as "granted" | "declined") : "pending",
+      decided_at: null,
+      granted: [],
+    },
+  ];
+}
+
 /** What an assistant asked for and waits for the person: a send (its draft is made here) and a bulk archive. */
 const holdDecisions = new Map<number, "approved" | "rejected">();
 let heldDraft: number | null = null;
@@ -387,7 +478,11 @@ function sampleHolds(): Hold[] {
   });
   const email = owner.account.email;
   return [
-    hold(2, 1, "sending", "draft.send", "Send “Re: Garden plot schedule” to Lena Okafor", heldDraft),
+    {
+      ...hold(2, 1, "sending", "draft.send", "Send “Re: Garden plot schedule” to Lena Okafor", heldDraft),
+      // The agent asked for the same message a few minutes before, and it was approved.
+      repeats: { asked_at: started - 6 * 60_000, hold_id: 0, status: "approved" },
+    },
     {
       ...hold(3, 4, "voice", "voice.suggest", `Change your voice for ${email}`, null),
       params: {
@@ -459,6 +554,9 @@ function agentActivity(): AgentActivity[] {
     before,
     undo_id: undo,
     undoable: undo !== null && !agentUndone.has(undo),
+    // What an agent did can be undone for a day.
+    undo_until: undo !== null && !agentUndone.has(undo) ? at(minutesAgo) + 24 * 60 * 60_000 : null,
+    undo_state: undo === null ? null : agentUndone.has(undo) ? "used" : "open",
   });
   // A script on the command line ran while the assistant was connected: their requests interleave.
   return [
@@ -718,6 +816,7 @@ function summary(message: FixtureMessage, listedAt = message.received_at): Messa
     has_attachments: message.attachments.length > 0,
     thread_size: messages.filter((m) => m.thread === message.thread).length,
     section: mailboxOf(message.mailboxId)?.role === "inbox" ? explanationOf(message).section : null,
+    blocked: explanationOf(message).sender?.blocked ?? false,
   };
 }
 
@@ -776,9 +875,14 @@ function newDraftFor(accountId: string, fields: Partial<Draft>): Draft {
     ...fields,
   };
   // The account's automatic copy, unless that address is already a recipient.
-  const copy = (owner.account as { auto_copy?: { kind: "cc" | "bcc"; address: string } }).auto_copy;
-  const present = [...draft.to, ...draft.cc, ...draft.bcc].some((p) => p.address?.toLowerCase() === copy?.address.toLowerCase());
-  if (copy && !present) draft[copy.kind] = [...draft[copy.kind], { name: null, address: copy.address }];
+  const copy = (owner.account as { auto_copy?: MockAutoCopy }).auto_copy;
+  const state: MockAutoCopyState = { declined: [] };
+  const present = copy ? [...draft.to, ...draft.cc, ...draft.bcc].some((p) => p.address?.toLowerCase() === copy.address.toLowerCase()) : false;
+  if (copy && !present) {
+    draft[copy.kind] = [...draft[copy.kind], { name: null, address: copy.address }];
+    state.added = copy;
+  }
+  draftAutoCopy.set(draft.id, state);
   drafts.unshift(draft);
   changed();
   return draft;
@@ -795,6 +899,61 @@ const draftById = (id: number) => {
   if (!draft) throw new Error("That draft is gone.");
   return draft;
 };
+
+// Contacts (ADR-0022): one server, connected with ?contacts=on (or "needs":
+// it refused the password; "both": a server and a file).
+const DEMO_BOOKS = [
+  { url: "https://dav.example.org/ab/me/contacts/", name: "Contacts", suggested: true },
+  { url: "https://dav.example.org/ab/me/z-server-generated--system/", name: "Users", suggested: false },
+];
+let contactsSource: {
+  account_id: string;
+  url: string;
+  username: string;
+  own_password: boolean;
+  books: { url: string; name?: string; used: boolean; count: number }[];
+  last_sync_at?: number;
+  last_error?: string;
+  needs_password: boolean;
+  syncing: boolean;
+} | null =
+  ["on", "needs", "both"].includes(params.get("contacts") ?? "") && accounts.length > 0
+    ? {
+        account_id: accounts[0].account.id,
+        url: "https://dav.example.org/",
+        username: accounts[0].account.email,
+        own_password: false,
+        books: [
+          { url: DEMO_BOOKS[0].url, name: "Contacts", used: true, count: 3 },
+          { url: DEMO_BOOKS[1].url, name: "Users", used: false, count: 0 },
+        ],
+        last_sync_at: Date.now() - (params.get("contacts") === "needs" ? 26 * 3_600_000 : 4 * 60_000),
+        needs_password: params.get("contacts") === "needs",
+        syncing: false,
+      }
+    : null;
+
+/**
+ * Who is in the preview's address book, once there is one (a server or a
+ * file): the people the account wrote to. Others are strangers: grey in the
+ * list, their address after their name.
+ */
+function knownContacts(): Set<string> {
+  const known = new Set<string>();
+  if (!contactsSource && contactsImported.length === 0) return known;
+  for (const message of messages) {
+    const owner = accountOfMailbox(message.mailboxId);
+    if (owner?.mailboxes.find((m) => m.id === message.mailboxId)?.role !== "sent") continue;
+    for (const person of [...message.to, ...message.cc]) if (person.address) known.add(person.address.toLowerCase());
+  }
+  return known;
+}
+
+// A .vcf file imported, with ?contacts=file or "both"; one more each time one is imported.
+let contactsImported: { account_id: string; url: string; name: string; count: number; imported_at: number }[] =
+  ["file", "both"].includes(params.get("contacts") ?? "") && accounts.length > 0
+    ? [{ account_id: accounts[0].account.id, url: "file:Outlook.vcf", name: "Outlook.vcf", count: 38, imported_at: Date.now() - 3 * 86_400_000 }]
+    : [];
 
 let detailedLogs = false;
 let connectionLog = false;
@@ -1015,6 +1174,7 @@ function handle(cmd: string, args: Args): unknown {
     case "open_url":
     case "open_in_agent":
     case "add_to_cursor":
+    case "add_to_lm_studio":
       return null;
     case "account_set_auto_copy": {
       const owner = accounts.find((a) => a.account.id === args.accountId);
@@ -1077,7 +1237,11 @@ function handle(cmd: string, args: Args): unknown {
         })
         .sort((a, b) => b.wrote - a.wrote || b.got - a.got)
         .slice(0, Math.min(Number(args.limit ?? 8), 50))
-        .map(({ person }) => person);
+        .map(({ person }) => {
+          const contact = knownContacts().has(person.address?.toLowerCase() ?? "");
+          const book = contactsSource ? "Contacts" : contactsImported[0]?.name;
+          return contact ? { ...person, contact: true, book, organization: "Garden Club" } : person;
+        });
       return { people };
     }
     // A message's own window: a tab here, with the composer alone.
@@ -1119,6 +1283,19 @@ function handle(cmd: string, args: Args): unknown {
       assistant = { kind: choice.kind, base_url, model, has_key };
       return assistant;
     }
+    case "assistant_local_servers":
+      // `?local=none`: no model server runs on this computer.
+      return params.get("local") === "none"
+        ? []
+        : [{ app: "ollama", base_url: "http://localhost:11434/v1", models: ["llama3.1:8b", "qwen3:14b", "mistral-small"] }];
+    case "assistant_check":
+      if (!assistant.kind) throw new Error("the assistant is off; choose a provider in Settings to use it");
+      return {
+        destination: (assistant.base_url ?? "").replace(/^https?:\/\//, "").split("/")[0],
+        model: assistant.model,
+        problem: null,
+        detail: null,
+      };
     case "assistant_preview":
     case "assistant_run": {
       if (!assistant.kind) throw new Error("the assistant is off; choose a provider in Settings to use it");
@@ -1149,7 +1326,7 @@ function handle(cmd: string, args: Args): unknown {
       const owner = accountOfMailbox(message.mailboxId);
       const draft = newDraftFor(owner?.account.id ?? "", {
         to: [message.from],
-        subject: message.subject.startsWith("Re:") ? message.subject : `Re: ${message.subject}`,
+        subject: replySubject(message.subject),
         body: `${text}${quote(message)}`,
         replying_to: message.id,
       });
@@ -1170,6 +1347,8 @@ function handle(cmd: string, args: Args): unknown {
       return null;
     case "badge_settings":
       return badgeChoices;
+    case "window_keep":
+      return null;
     case "set_badge_settings":
       badgeChoices = args.settings as typeof badgeChoices;
       return null;
@@ -1189,7 +1368,7 @@ function handle(cmd: string, args: Args): unknown {
       notificationChoices = args.settings as typeof notificationChoices;
       return null;
     case "update_status":
-      return { checks: updateChecks, current: "0.1.0", available: updateFound, checked_at: updateCheckedAt };
+      return { checks: updateChecks, current: "0.1.0", available: updateFound, checked_at: updateCheckedAt, can_install: params.get("install") !== "no" };
     case "update_set_checks":
       updateChecks = Boolean(args.on);
       return null;
@@ -1203,6 +1382,9 @@ function handle(cmd: string, args: Args): unknown {
       return updateFound;
     case "update_open":
       return null;
+    case "update_install":
+      // The real one ends the app. Here it fails, so the download is offered (`?install=no`: never offered).
+      throw "could not install the update: this is the preview";
     case "account_oauth_providers":
       return { providers: ["microsoft", "google"] };
     case "account_oauth_start":
@@ -1313,6 +1495,25 @@ function handle(cmd: string, args: Args): unknown {
       draft.attachments = [...draft.attachments, { id: nextId++, name: "Garden-rota.pdf", mime: "application/pdf", size: 48_000 }];
       changed();
       return { draft, refused: [] };
+    }
+    case "access_requests":
+      return { requests: sampleAccessRequests().filter((request) => request.status === "pending") };
+    case "access_grant":
+    case "access_decline": {
+      const request = sampleAccessRequests().find((one) => one.id === args.id);
+      if (!request || request.status !== "pending") throw new Error("this request is not waiting any more: it was answered, or expired");
+      const granting = cmd === "access_grant";
+      const ids = granting ? (args.accountIds as string[]) : [];
+      const rank: Record<AgentAccess, number> = { off: 0, read: 1, triage: 2, send: 3 };
+      for (const entry of accounts) {
+        const level = args.level as AgentAccess;
+        if (ids.includes(entry.account.id) && rank[entry.account.agent_access ?? "off"] < rank[level]) {
+          entry.account = { ...entry.account, agent_access: level };
+        }
+      }
+      accessAnswers.set(request.id, granting ? "granted" : "declined");
+      changed();
+      return { ...request, status: granting ? "granted" : "declined", decided_at: Date.now(), granted: ids };
     }
     case "hold_list":
       return { holds: sampleHolds().filter((hold) => !args.pending || hold.status === "pending") };
@@ -1670,7 +1871,7 @@ function handle(cmd: string, args: Args): unknown {
         if (agentUndone.has(args.id as number)) throw new Error("It is too late to undo that.");
         agentUndone.add(args.id as number);
         changed();
-        return { undone: args.id === 9001 ? 2 : 1 };
+        return { undone: args.id === 9001 ? 2 : 1, skipped: 0 };
       }
       const undo = undos.get(args.id as number);
       if (!undo) throw new Error("It is too late to undo that.");
@@ -1696,7 +1897,7 @@ function handle(cmd: string, args: Args): unknown {
       const others: Person[] = args.all ? [...message.to, ...message.cc].filter((p) => p.address !== owner?.account.email) : [];
       return newDraftFor(owner?.account.id ?? "", {
         to: [message.from, ...others.slice(0, 3)],
-        subject: message.subject.startsWith("Re:") ? message.subject : `Re: ${message.subject}`,
+        subject: replySubject(message.subject),
         body: quote(message),
         replying_to: message.id,
       });
@@ -1704,7 +1905,7 @@ function handle(cmd: string, args: Args): unknown {
     case "draft_forward": {
       const message = byId(args.messageId as number);
       return newDraftFor(accountOfMailbox(message.mailboxId)?.account.id ?? "", {
-        subject: `Fwd: ${message.subject}`,
+        subject: forwardSubject(message.subject),
         body: `\n\n---------- Forwarded message ----------\nFrom: ${message.from.name} <${message.from.address}>\nSubject: ${message.subject}\n\n${message.text}`,
       });
     }
@@ -1725,12 +1926,21 @@ function handle(cmd: string, args: Args): unknown {
       const update = args.draft as Partial<Draft> & { id: number };
       const draft = draftById(update.id);
       Object.assign(draft, update, { updated_at: Date.now() });
+      const state = draftAutoCopy.get(draft.id) ?? { declined: [] };
+      // Taken out by hand, or moved to the other field: remember which copy,
+      // so no later account change adds it back in silence.
+      if (state.added && !copyStillThere(state.added, draft)) {
+        if (!state.declined.some((copy) => sameCopy(copy, state.added!))) state.declined.push(state.added);
+        state.added = undefined;
+      }
+      draftAutoCopy.set(draft.id, state);
       changed();
       return draft;
     }
     case "draft_delete": {
       const index = drafts.findIndex((d) => d.id === args.id);
       if (index !== -1) drafts.splice(index, 1);
+      draftAutoCopy.delete(args.id as number);
       changed();
       // As the daemon answers (#212); the preview keeps no way back.
       return { deleted: index !== -1, undo: null };
@@ -1887,6 +2097,16 @@ function handle(cmd: string, args: Args): unknown {
       // Another account's address moves the draft there, as the daemon does.
       const next = identities.find((i) => i.id === args.identityId);
       if (!next) throw new Error("There is no such address.");
+      // The automatic copy follows the account: only the one this draft got
+      // from the old setting goes. A real Cc with the same address stays.
+      const copyOf = (accountId: string) =>
+        (accounts.find((a) => a.account.id === accountId)?.account as { auto_copy?: MockAutoCopy } | undefined)?.auto_copy;
+      const state = draftAutoCopy.get(draft.id) ?? { declined: [] };
+      if (state.added) {
+        const had = state.added;
+        draft[had.kind] = draft[had.kind].filter((p) => p.address?.toLowerCase() !== had.address.toLowerCase());
+        state.added = undefined;
+      }
       draft.account_id = next.account_id;
       const block = (signature: string) => (signature ? `\n\n${signature}` : "");
       const body =
@@ -1894,6 +2114,17 @@ function handle(cmd: string, args: Args): unknown {
           ? draft.body.replace(block(old.signature), block(next.signature))
           : `${draft.body}${block(next.signature)}`;
       Object.assign(draft, { identity_id: next.id, from: { name: next.name, address: next.email }, body, updated_at: Date.now() });
+      // Declining one account's copy does not decide for another's: the new
+      // account's copy goes in unless it is one the person refused by hand.
+      const has = copyOf(next.account_id);
+      if (has && !state.declined.some((copy) => sameCopy(copy, has))) {
+        const present = [...draft.to, ...draft.cc, ...draft.bcc].some((p) => p.address?.toLowerCase() === has.address.toLowerCase());
+        if (!present) {
+          draft[has.kind] = [...draft[has.kind], { name: null, address: has.address }];
+          state.added = has;
+        }
+      }
+      draftAutoCopy.set(draft.id, state);
       changed();
       return draft;
     }
@@ -2042,6 +2273,35 @@ function handle(cmd: string, args: Args): unknown {
     case "draft_use_template":
       // The preview's templates keep no files.
       return drafts.find((d) => d.id === args.draftId);
+    case "rule_list":
+      return { rules: rulesNow().filter((r) => !args.accountId || r.account_id === args.accountId) };
+    case "rule_save": {
+      const given = args.rule as Omit<Rule, "id" | "position" | "updated_at"> & { id?: number };
+      if (!given.name.trim()) throw new Error("give the rule a name");
+      const all = rulesNow();
+      const index = all.findIndex((r) => r.id === given.id);
+      const saved: Rule = {
+        ...given,
+        id: given.id ?? nextId++,
+        position: index === -1 ? all.length : all[index].position,
+        updated_at: Date.now(),
+      };
+      if (index === -1) all.push(saved);
+      else all[index] = saved;
+      return saved;
+    }
+    case "rule_reorder": {
+      const order = args.ids as number[];
+      rulesNow().sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+      rulesNow().forEach((r, position) => (r.position = position));
+      return { reordered: true };
+    }
+    case "rule_remove":
+      rules = rulesNow().filter((r) => r.id !== args.id);
+      return { removed: true };
+    case "rule_run":
+      // The preview sorts nothing: its inbox is the tour's.
+      return { matched: 0, moved: 0, undo: null };
     case "template_list":
       return { templates: [...templates].sort((a, b) => a.name.localeCompare(b.name)) };
     case "template_save": {
@@ -2091,6 +2351,96 @@ function handle(cmd: string, args: Args): unknown {
       if (index !== -1) outbox.splice(index, 1);
       changed();
       return { dismissed: index !== -1, undo: failed ? { id: 9101, description: "Discarded a message that was not sent" } : null };
+    }
+    case "contacts_status":
+      return { sources: contactsSource ? [contactsSource] : [], imported: contactsImported };
+    case "contacts_import": {
+      const name = contactsImported.some((book) => book.name === "contacts.vcf") ? "Outlook.vcf" : "contacts.vcf";
+      const book = { account_id: String(args.accountId), url: `file:${name}`, name, count: name === "contacts.vcf" ? 214 : 38, imported_at: Date.now() };
+      contactsImported = [...contactsImported.filter((one) => one.url !== book.url || one.account_id !== book.account_id), book];
+      return { book, skipped: name === "contacts.vcf" ? 0 : 2 };
+    }
+    case "contacts_remove_import": {
+      const before = contactsImported.length;
+      contactsImported = contactsImported.filter((one) => one.url !== args.url || one.account_id !== args.accountId);
+      return { removed: contactsImported.length < before };
+    }
+    case "contacts_discover":
+      if (args.password === "wrong") throw new Error("the contacts server refused the user name or password");
+      if (String(args.url ?? "").includes("nowhere")) throw new Error("no contacts server was found for this account: enter its address");
+      return { url: String(args.url ?? "") || "https://dav.example.org/", books: DEMO_BOOKS };
+    case "contacts_connect": {
+      if (args.password === "wrong") throw new Error("the contacts server refused the user name or password");
+      const chosen = (args.books as string[] | null) ?? DEMO_BOOKS.filter((b) => b.suggested).map((b) => b.url);
+      const account = accounts.find((a) => a.account.id === args.accountId)?.account;
+      contactsSource = {
+        account_id: String(args.accountId),
+        url: String(args.url ?? "") || "https://dav.example.org/",
+        username: String(args.username ?? "") || account?.email || "",
+        own_password: Boolean(args.password),
+        books: DEMO_BOOKS.map((b) => ({ url: b.url, name: b.name, used: chosen.includes(b.url), count: chosen.includes(b.url) ? 3 : 0 })),
+        last_sync_at: Date.now(),
+        needs_password: false,
+        syncing: false,
+      };
+      changed();
+      return contactsSource;
+    }
+    case "contacts_refresh_books": {
+      if (!contactsSource) throw new Error("this account has no contacts server");
+      const shared = "https://dav.example.org/ab/me/shared/";
+      if (!contactsSource.books.some((b) => b.url === shared)) contactsSource.books.push({ url: shared, name: "Shared", used: false, count: 0 });
+      changed();
+      return contactsSource;
+    }
+    case "contacts_set_books":
+      if (!contactsSource) throw new Error("this account has no contacts server");
+      contactsSource.books = contactsSource.books.map((b) => {
+        const used = (args.books as string[]).includes(b.url);
+        return { ...b, used, count: used ? 3 : 0 };
+      });
+      changed();
+      return contactsSource;
+    case "contacts_disconnect": {
+      const removed = contactsSource !== null;
+      contactsSource = null;
+      changed();
+      return { removed };
+    }
+    case "contacts_sync":
+      if (contactsSource) contactsSource.last_sync_at = Date.now();
+      changed();
+      return null;
+    case "contact_save":
+      return "C:\\Users\\sam\\Downloads\\contact.vcf";
+    case "contacts_lookup": {
+      const address = String(args.address).trim().toLowerCase();
+      const book = contactsSource ? "Contacts" : contactsImported[0]?.name;
+      const person = book && knownContacts().has(address)
+        ? messages.map((m) => m.from).find((from) => from.address?.toLowerCase() === address)
+        : undefined;
+      return {
+        contacts: person
+          ? [
+              {
+                account_id: contactsSource?.account_id ?? contactsImported[0]?.account_id,
+                book,
+                name: person.name,
+                organization: "Garden Club",
+                title: "Treasurer",
+                emails: [{ value: address, label: "work" }],
+                phones: [{ value: "+41 22 000 00 00", label: "cell" }],
+                addresses: [{ value: "Rue du Jardin 3, 1201 Genève", label: "home" }],
+                categories: [],
+                has_photo: false,
+              },
+            ]
+          : [],
+      };
+    }
+    case "contacts_photos": {
+      const known = knownContacts();
+      return { photos: [], known: (args.addresses as string[]).map((one) => one.trim().toLowerCase()).filter((one) => known.has(one)) };
     }
   }
   throw new Error(`The preview does not know "${cmd}".`);

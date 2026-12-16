@@ -1069,6 +1069,202 @@ async fn live_older_mail_is_fetched_in_the_background() {
     handle.abort();
 }
 
+/// How many messages of `mailbox` on the server are read and unread, once they are `want`.
+async fn server_seen_becomes(seed: &mut Session, mailbox: &[u8], want: (usize, usize)) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        seed.select(mailbox).await.unwrap();
+        let flags = seed.fetch_flags("1:*", None).await.unwrap().items;
+        let seen = flags.iter().filter(|f| f.flags.seen).count();
+        if (seen, flags.len() - seen) == want {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "read and unread never became {want:?}: {flags:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs a real IMAP server (REGARDS_TEST_IMAP, REGARDS_TEST_IMAP_CA)"]
+async fn live_rules_sort_new_mail_and_what_is_put_back_stays() {
+    use regards_ipc::protocol::{
+        RuleCondition, RuleField, RuleMatchMode, RuleOperator, RuleRunParams, RuleRunResult, RuleSaveParams, RuleView,
+    };
+    let live = live();
+    let mut seed = Session::login(&live.server, &live.user, &live.password, &live.tls)
+        .await
+        .unwrap();
+    seed.create_mailbox(b"Receipts").await.unwrap();
+    seed.append(b"INBOX", &[], &message(1, "Hello", "ada@example.test"))
+        .await
+        .unwrap();
+    let (_temp, mut desktop, account, _inbox, handle) = daemon_with_account(&live).await;
+    let receipts = folders(&mut desktop, &account.id)
+        .await
+        .mailboxes
+        .iter()
+        .find(|m| m.name == "Receipts")
+        .unwrap()
+        .id;
+    let rule = |enabled: bool, id: Option<i64>| RuleSaveParams {
+        id,
+        account_id: account.id.clone(),
+        name: "Invoices".into(),
+        enabled,
+        match_mode: RuleMatchMode::All,
+        conditions: vec![RuleCondition {
+            field: RuleField::Subject,
+            op: RuleOperator::Contains,
+            value: "invoice".into(),
+        }],
+        target_mailbox_id: receipts,
+        mark_read: true,
+    };
+    let saved: RuleView = desktop.call(methods::RULE_SAVE, rule(true, None)).await.unwrap();
+
+    // New mail that matches goes to Receipts, read, on the server too.
+    seed.append(b"INBOX", &[], &message(2, "May invoice", "billing@shop.example"))
+        .await
+        .unwrap();
+    seed.append(b"INBOX", &[], &message(3, "Lunch?", "bob@example.test"))
+        .await
+        .unwrap();
+    sync(&mut desktop, &account.id).await;
+    server_count_becomes(&mut seed, b"Receipts", 1).await;
+    server_count_becomes(&mut seed, b"INBOX", 2).await;
+    server_seen_becomes(&mut seed, b"Receipts", (1, 0)).await;
+
+    // Put back in the inbox by another client: it stays there.
+    seed.select(b"Receipts").await.unwrap();
+    seed.move_messages("1:*", b"INBOX").await.unwrap();
+    sync(&mut desktop, &account.id).await;
+    sync(&mut desktop, &account.id).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    server_count_becomes(&mut seed, b"INBOX", 3).await;
+    server_count_becomes(&mut seed, b"Receipts", 0).await;
+
+    // Run by hand, then undone: what it marked read is unread again on the
+    // server (the flags go back before the move does).
+    let _: RuleView = desktop
+        .call(methods::RULE_SAVE, rule(false, Some(saved.id)))
+        .await
+        .unwrap();
+    seed.append(b"INBOX", &[], &message(4, "June invoice", "billing@shop.example"))
+        .await
+        .unwrap();
+    sync(&mut desktop, &account.id).await;
+    server_seen_becomes(&mut seed, b"INBOX", (1, 3)).await;
+    let ran: RuleRunResult = desktop
+        .call(
+            methods::RULE_RUN,
+            RuleRunParams {
+                account_id: account.id.clone(),
+                rule_id: Some(saved.id),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(ran.moved, 2);
+    server_seen_becomes(&mut seed, b"Receipts", (2, 0)).await;
+    let undone: UndoResult = desktop
+        .call(
+            methods::UNDO_APPLY,
+            UndoParams {
+                id: ran.undo.unwrap().id,
+            },
+        )
+        .await
+        .unwrap();
+    assert!(undone.undone >= 2);
+    server_count_becomes(&mut seed, b"Receipts", 0).await;
+    // Hello and Lunch? unread, May invoice read (as it was), June invoice unread again.
+    server_seen_becomes(&mut seed, b"INBOX", (1, 3)).await;
+
+    seed.logout().await;
+    handle.abort();
+}
+
+#[tokio::test]
+#[ignore = "needs a real IMAP server (REGARDS_TEST_IMAP, REGARDS_TEST_IMAP_CA)"]
+async fn live_mail_an_earlier_sync_skipped_is_fetched_again() {
+    let live = live();
+    let mut seed = Session::login(&live.server, &live.user, &live.password, &live.tls)
+        .await
+        .unwrap();
+    for n in 1..=5 {
+        seed.append(b"INBOX", &[], &message(n, &format!("Skipped {n}"), "ada@example.test"))
+            .await
+            .unwrap();
+    }
+    // One vault for both daemon runs below, as the system keychain would be.
+    let vault = Vault::in_memory();
+    let smtp = ServerSettings {
+        host: live.server.host.clone(),
+        port: 587,
+        security: ConnectionSecurity::Starttls,
+    };
+    let ((temp, mut desktop, _account, inbox, first), _endpoint) = daemon_reachable(&live, smtp, live.tls.clone(), {
+        let vault = vault.clone();
+        move |daemon| daemon.with_vault(vault)
+    })
+    .await;
+    assert_eq!(messages(&mut desktop, inbox).await.messages.len(), 5);
+    desktop.shutdown().await.unwrap();
+    first.await.unwrap();
+
+    // As if that run had found two responses unreadable (QQ Mail's dates on
+    // the 1st to the 9th): one in the middle, and the newest.
+    let uids = server_uids(&mut seed, b"INBOX").await;
+    let db = rusqlite::Connection::open(DataDirs::at(temp.path()).mail_db()).unwrap();
+    let gone = db
+        .execute(
+            "DELETE FROM messages WHERE mailbox_id = ?1 AND uid IN (?2, ?3)",
+            rusqlite::params![inbox, uids[2], uids[4]],
+        )
+        .unwrap();
+    assert_eq!(gone, 2);
+    drop(db);
+
+    // The next run looks for what is missing on its first sync, though
+    // Dovecot has QRESYNC, which skips the deletion check.
+    let token = UiToken::generate().unwrap();
+    let daemon = Daemon::bind(DataDirs::at(temp.path()))
+        .await
+        .unwrap()
+        .with_ui_token(token.clone())
+        .with_vault(vault)
+        .with_tls(live.tls.clone());
+    let endpoint = daemon.endpoint().clone();
+    let second = tokio::spawn(daemon.serve(std::future::pending()));
+    let mut desktop = Client::connect_with(&endpoint, ClientKind::Desktop, Some(&token))
+        .await
+        .unwrap();
+    let all: std::collections::BTreeSet<String> = (1..=5).map(|n| format!("Skipped {n}")).collect();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let subjects: std::collections::BTreeSet<String> = messages(&mut desktop, inbox)
+            .await
+            .messages
+            .into_iter()
+            .map(|m| m.subject)
+            .collect();
+        if subjects == all {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the skipped mail never came back: {subjects:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    seed.logout().await;
+    second.abort();
+}
+
 /// Wait until the account's push connection is (or is no longer) up.
 async fn push_becomes(desktop: &mut Client, account_id: &str, active: bool) {
     let deadline = Instant::now() + Duration::from_secs(15);
@@ -1323,6 +1519,30 @@ async fn live_a_label_is_a_copy_in_the_labels_folder() {
     assert_eq!(listed.messages[0].labels, [garden.id], "now from the synced copy");
     assert_eq!(messages(&mut desktop, garden.id).await.messages.len(), 1);
 
+    // Undone: the label goes again, here and on the server.
+    let undo = added.undo.expect("labelling can be undone");
+    assert_eq!(undo.description, "Labelled 1 message");
+    let undone: UndoResult = desktop
+        .call(methods::UNDO_APPLY, UndoParams { id: undo.id })
+        .await
+        .unwrap();
+    assert_eq!(undone.undone, 1);
+    let listed: LabelsResult = desktop
+        .call(methods::MESSAGE_LABELS, MessageIds { ids: vec![row.id] })
+        .await
+        .unwrap();
+    assert!(listed.messages[0].labels.is_empty(), "{listed:?}");
+    server_count_becomes(&mut seed, b"Garden", 0).await;
+    server_count_becomes(&mut seed, b"INBOX", 1).await;
+
+    // Labelled again, for what follows.
+    let _: SetLabelsResult = desktop
+        .call(methods::MESSAGE_SET_LABELS, set(vec![garden.id], vec![]))
+        .await
+        .unwrap();
+    server_count_becomes(&mut seed, b"Garden", 1).await;
+    sync(&mut desktop, &account.id).await;
+
     // Removed: the copy goes, the message stays where it was.
     let removed: SetLabelsResult = desktop
         .call(methods::MESSAGE_SET_LABELS, set(vec![], vec![garden.id]))
@@ -1332,6 +1552,28 @@ async fn live_a_label_is_a_copy_in_the_labels_folder() {
     assert_eq!(removed.gone.len(), 1, "the copy in Garden");
     server_count_becomes(&mut seed, b"Garden", 0).await;
     server_count_becomes(&mut seed, b"INBOX", 1).await;
+
+    // Undone: the label is back, copied from the message that stayed.
+    let undo = removed.undo.expect("removing a label can be undone");
+    assert_eq!(undo.description, "Removed a label from 1 message");
+    let undone: UndoResult = desktop
+        .call(methods::UNDO_APPLY, UndoParams { id: undo.id })
+        .await
+        .unwrap();
+    assert_eq!(undone.undone, 1);
+    let listed: LabelsResult = desktop
+        .call(methods::MESSAGE_LABELS, MessageIds { ids: vec![row.id] })
+        .await
+        .unwrap();
+    assert_eq!(listed.messages[0].labels, [garden.id]);
+    server_count_becomes(&mut seed, b"Garden", 1).await;
+
+    // Nothing changed: nothing to undo.
+    let same: SetLabelsResult = desktop
+        .call(methods::MESSAGE_SET_LABELS, set(vec![garden.id], vec![]))
+        .await
+        .unwrap();
+    assert!(same.undo.is_none());
 
     // The inbox is not a label.
     match desktop
@@ -2180,7 +2422,8 @@ async fn live_a_forward_carries_the_original_files() {
         .await
         .unwrap();
     let report = b"From: Ada <ada@example.test>\r\nTo: Bob <bob@example.test>\r\nSubject: Report\r\n\
-        Date: Sun, 18 Oct 2026 11:00:00 +0000\r\nMIME-Version: 1.0\r\n\
+        Date: Sun, 18 Oct 2026 11:00:00 +0000\r\nMessage-ID: <report-1@example.test>\r\n\
+        References: <plan-0@example.test>\r\nMIME-Version: 1.0\r\n\
         Content-Type: multipart/mixed; boundary=\"b\"\r\n\r\n\
         --b\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nPlease find the report attached.\r\n\
         --b\r\nContent-Type: application/pdf; name=\"report.pdf\"\r\n\
@@ -2234,10 +2477,54 @@ async fn live_a_forward_carries_the_original_files() {
     let delivered = tokio::time::timeout(Duration::from_secs(20), sent.next())
         .await
         .expect("the forward reached the SMTP server");
-    let files = regards_core::body::files(&delivered.data.unwrap());
+    let data = delivered.data.unwrap();
+    let files = regards_core::body::files(&data);
     assert_eq!(files.len(), 1);
     assert_eq!(files[0].name, "report.pdf");
     assert_eq!(files[0].data, b"%PDF-1.4\n");
+    // In the original's conversation (#348): its Message-ID in References (not
+    // the rest of its conversation), and no In-Reply-To, as it is no reply.
+    let headers = regards_core::headers::parse(&data);
+    assert_eq!(headers.references, ["report-1@example.test"]);
+    assert!(headers.in_reply_to.is_empty(), "{:?}", headers.in_reply_to);
+
+    // Given another subject, a forward starts a conversation of its own.
+    let renamed: DraftView = desktop
+        .call(methods::DRAFT_FORWARD, MessageRef { id: original })
+        .await
+        .unwrap();
+    let _: DraftView = desktop
+        .call(
+            methods::DRAFT_UPDATE,
+            DraftUpdateParams {
+                id: renamed.id,
+                to: vec![person("carol@example.test")],
+                cc: vec![],
+                bcc: vec![],
+                subject: "The report, for you".into(),
+                body: renamed.body.clone(),
+                html: None,
+            },
+        )
+        .await
+        .unwrap();
+    let _: DraftSendResult = desktop
+        .call(
+            methods::DRAFT_SEND,
+            DraftSendParams {
+                id: renamed.id,
+                undo_seconds: Some(0),
+                send_at: None,
+                remind_at: None,
+            },
+        )
+        .await
+        .unwrap();
+    let delivered = tokio::time::timeout(Duration::from_secs(20), sent.next())
+        .await
+        .expect("the renamed forward reached the SMTP server");
+    let renamed = regards_core::headers::parse(&delivered.data.unwrap());
+    assert!(renamed.references.is_empty(), "{:?}", renamed.references);
 
     seed.logout().await;
     handle.abort();
@@ -3057,7 +3344,19 @@ async fn live_new_senders_can_be_held_accepted_or_blocked() {
         .unwrap();
     sync(&mut desktop, &account.id).await;
     assert!(!subjects(messages(&mut desktop, inbox).await).contains(&"You won again".to_owned()));
-    assert!(subjects(messages(&mut desktop, junk).await).contains(&"You won again".to_owned()));
+    let in_junk = messages(&mut desktop, junk).await.messages;
+    assert!(in_junk.iter().any(|m| m.subject == "You won again"));
+    assert!(
+        in_junk
+            .iter()
+            .filter(|m| m.subject.starts_with("You won"))
+            .all(|m| m.blocked),
+        "the list dims a blocked sender's rows"
+    );
+    assert!(
+        messages(&mut desktop, inbox).await.messages.iter().all(|m| !m.blocked),
+        "the others are not dimmed"
+    );
 
     // Undo: the first comes back, and the domain is no longer blocked.
     let _: UndoResult = desktop
@@ -3069,14 +3368,17 @@ async fn live_new_senders_can_be_held_accepted_or_blocked() {
         )
         .await
         .unwrap();
-    let id = messages(&mut desktop, junk)
+    let again = messages(&mut desktop, junk)
         .await
         .messages
         .into_iter()
         .find(|m| m.subject == "You won again")
-        .unwrap()
-        .id;
-    let why: ExplainResult = desktop.call(methods::MESSAGE_EXPLAIN, MessageRef { id }).await.unwrap();
+        .unwrap();
+    assert!(!again.blocked, "no longer dimmed once unblocked");
+    let why: ExplainResult = desktop
+        .call(methods::MESSAGE_EXPLAIN, MessageRef { id: again.id })
+        .await
+        .unwrap();
     assert!(!why.sender.unwrap().blocked);
 
     seed.logout().await;
@@ -3549,6 +3851,30 @@ async fn live_agents_organise_mail_and_the_app_undoes_it() {
         .unwrap();
     assert_eq!(marked.undo.as_ref().unwrap().description, "Flagged 1 message");
     assert_eq!(subjects(messages(&mut desktop, inbox).await), ["Invoice"]);
+
+    // Labels are Gmail's. On another server the copy in a folder may be the
+    // only one, so an agent files mail there with a move.
+    {
+        use regards_ipc::ClientError;
+        use regards_ipc::protocol::{SetLabelsParams, codes};
+        let labelled = agent
+            .call::<_, Value>(
+                methods::MESSAGE_SET_LABELS,
+                SetLabelsParams {
+                    ids: vec![id("Invoice")],
+                    add: vec![inbox],
+                    remove: vec![],
+                },
+            )
+            .await;
+        match labelled {
+            Err(ClientError::Rpc(error)) => {
+                assert_eq!(error.code, codes::CONFLICT);
+                assert!(error.message.contains("only Gmail accounts"), "{}", error.message);
+            }
+            other => panic!("expected a refusal, got {other:?}"),
+        }
+    }
 
     // The app sees what it did, how things stood, and undoes the archiving.
     let activity: AgentActivityResult = desktop
@@ -4429,6 +4755,119 @@ async fn live_attachments_can_be_shown_saved_and_opened() {
         desktop.call(methods::ATTACHMENT_OPEN, at(9)).await,
         regards_ipc::protocol::codes::NOT_FOUND,
     );
+
+    seed.logout().await;
+    handle.abort();
+}
+
+#[tokio::test]
+#[ignore = "needs a real IMAP server (REGARDS_TEST_IMAP, REGARDS_TEST_IMAP_CA)"]
+async fn live_an_agent_learns_what_the_server_has_and_what_it_refused() {
+    use regards_ipc::protocol::{
+        MailboxCreateParams, MailboxSummary, MoveParams, ServerChange, ServerStatusParams, ServerStatusResult,
+    };
+    let live = live();
+    let mut seed = Session::login(&live.server, &live.user, &live.password, &live.tls)
+        .await
+        .unwrap();
+    seed.create_mailbox(b"Archive").await.unwrap();
+    for (n, subject, from) in [(1, "Invoice", "billing@shop.example"), (2, "Lunch", "ann@example.test")] {
+        seed.append(b"INBOX", &[], &message(n, subject, from)).await.unwrap();
+    }
+    let smtp = ServerSettings {
+        host: live.server.host.clone(),
+        port: 587,
+        security: ConnectionSecurity::Starttls,
+    };
+    let ((_temp, mut desktop, account, inbox, handle), endpoint) =
+        daemon_reachable(&live, smtp, live.tls.clone(), |daemon| daemon).await;
+    let garden: MailboxSummary = desktop
+        .call(
+            methods::MAILBOX_CREATE,
+            MailboxCreateParams {
+                account_id: account.id.clone(),
+                parent_id: None,
+                name: "Garden".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let _: Value = desktop
+        .call(
+            methods::ACCOUNT_SET_AGENT_ACCESS,
+            AgentAccessParams {
+                account_id: account.id.clone(),
+                access: AgentAccess::Triage,
+            },
+        )
+        .await
+        .unwrap();
+    let mut agent = Client::connect(&endpoint, ClientKind::Mcp).await.unwrap();
+    let listed = messages(&mut desktop, inbox).await;
+    let id = |subject: &str| listed.messages.iter().find(|m| m.subject == subject).unwrap().id;
+
+    /// What the agent is told, once `check` holds.
+    async fn status_becomes(agent: &mut Client, check: impl Fn(&ServerStatusResult) -> bool) -> ServerStatusResult {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let status: ServerStatusResult = agent
+                .call(methods::SERVER_STATUS, ServerStatusParams::default())
+                .await
+                .unwrap();
+            if check(&status) {
+                return status;
+            }
+            assert!(Instant::now() < deadline, "the server's state stayed {status:?}");
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+    }
+
+    // Archived here at once; once the server has it, nothing waits and nothing was refused.
+    let _: MoveResult = agent
+        .call(methods::MESSAGE_ARCHIVE, MessageIds { ids: vec![id("Lunch")] })
+        .await
+        .unwrap();
+    server_count_becomes(&mut seed, b"Archive", 1).await;
+    let status = status_becomes(&mut agent, |status| status.waiting.is_empty()).await;
+    assert!(status.refused.is_empty(), "{status:?}");
+
+    // The folder goes on the server, unknown to Regards: a move there shows
+    // here at once, the server refuses it, and the agent is told which
+    // message it was. The message is back where the server has it.
+    seed.delete_mailbox(b"Garden").await.unwrap();
+    let _: MoveResult = agent
+        .call(
+            methods::MESSAGE_MOVE,
+            MoveParams {
+                ids: vec![id("Invoice")],
+                mailbox_id: garden.id,
+            },
+        )
+        .await
+        .unwrap();
+    let status = status_becomes(&mut agent, |status| !status.refused.is_empty()).await;
+    assert!(
+        status.waiting.is_empty(),
+        "a refused change is not tried again: {status:?}"
+    );
+    let refused = &status.refused[0];
+    assert_eq!(
+        (
+            refused.change,
+            refused.message_ids.as_slice(),
+            refused.account_id.as_str()
+        ),
+        (ServerChange::Move, &[id("Invoice")][..], account.id.as_str())
+    );
+    assert!(!refused.reason.is_empty());
+    let shown: Vec<String> = messages(&mut desktop, inbox)
+        .await
+        .messages
+        .into_iter()
+        .map(|m| m.subject)
+        .collect();
+    assert_eq!(shown, ["Invoice"]);
+    server_count_becomes(&mut seed, b"INBOX", 1).await;
 
     seed.logout().await;
     handle.abort();

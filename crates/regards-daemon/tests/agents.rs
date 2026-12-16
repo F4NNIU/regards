@@ -103,8 +103,20 @@ async fn agents_see_and_read_only_what_an_account_allows() {
     assert_eq!(refusal(opened).code, codes::FORBIDDEN);
     assert_eq!(accounts(&mut desktop).await[0].agent_access, AgentAccess::Off);
 
+    // What the server has of its changes is as closed as the account.
+    let status = |account_id: Option<&str>| regards_ipc::protocol::ServerStatusParams {
+        account_id: account_id.map(str::to_owned),
+    };
+    let closed = agent
+        .call::<_, Value>(methods::SERVER_STATUS, status(Some(&account.id)))
+        .await;
+    assert_eq!(refusal(closed).code, codes::FORBIDDEN);
+
     // Read: listed, its folders, views and search; mail they name must exist.
     set(&mut desktop, &account.id, AgentAccess::Read).await;
+    let nothing: regards_ipc::protocol::ServerStatusResult =
+        agent.call(methods::SERVER_STATUS, status(None)).await.unwrap();
+    assert!(nothing.waiting.is_empty() && nothing.refused.is_empty(), "{nothing:?}");
     let listed = accounts(&mut agent).await;
     assert_eq!((listed.len(), listed[0].agent_access), (1, AgentAccess::Read));
     let _: MailboxListResult = agent.call(methods::MAILBOX_LIST, mine()).await.unwrap();
@@ -170,6 +182,53 @@ async fn agents_see_and_read_only_what_an_account_allows() {
         )
         .await;
     assert_eq!(refusal(unknown).code, codes::NOT_FOUND);
+    handle.abort();
+}
+
+#[tokio::test]
+async fn a_key_serde_json_keeps_for_itself_is_refused_and_never_kept() {
+    let world = World::new(DEFAULT_LATE_SEND_GRACE).await;
+    let Running {
+        endpoint,
+        mut desktop,
+        handle,
+    } = world.start().await;
+    let account = world.add_account(&mut desktop).await;
+    set(&mut desktop, &account.id, AgentAccess::Read).await;
+    let mut agent = Client::connect(&endpoint, ClientKind::Cli).await.unwrap();
+
+    // Nested inside an otherwise ordinary request.
+    let asked = agent
+        .call::<_, Value>(
+            methods::MAILBOX_LIST,
+            serde_json::json!({
+                "account_id": account.id,
+                "extra": [{ "deeper": { "$serde_json::private::RawValue": "[[[1]]]" } }],
+            }),
+        )
+        .await;
+    // The daemon is built without serde_json's raw_value, and refuses the key.
+    // Where these tests share one build with the window (`cargo test
+    // --workspace`), raw_value is on and serde_json reads the key itself on
+    // the way in: it never reaches the daemon as a key. Kept, it is not, either way.
+    let raw_value_on =
+        serde_json::from_str::<Value>(r#"{"$serde_json::private::RawValue":"1"}"#).is_ok_and(|value| value.is_number());
+    if raw_value_on {
+        assert!(asked.is_ok(), "{asked:?}");
+    } else {
+        assert_eq!(refusal(asked).code, codes::INVALID_PARAMS);
+    }
+
+    let activity: Value = desktop
+        .call(methods::AGENT_ACTIVITY, AgentActivityParams::default())
+        .await
+        .unwrap();
+    let kept = activity.to_string();
+    assert!(!kept.contains("$serde_json::private::RawValue"), "{kept}");
+    assert!(
+        kept.contains(methods::MAILBOX_LIST),
+        "the attempt is still shown: {kept}"
+    );
     handle.abort();
 }
 
@@ -365,6 +424,23 @@ async fn at_triage_agents_write_drafts_and_sort_senders() {
     );
     assert_eq!(
         (unknown.code, unknown.message.as_str()),
+        (codes::NOT_FOUND, "no such message: 999")
+    );
+    // Labels are open to triage: the daemon looks for the message, it does not send the agent away.
+    let labelled = refusal(
+        agent
+            .call::<_, Value>(
+                methods::MESSAGE_SET_LABELS,
+                regards_ipc::protocol::SetLabelsParams {
+                    ids: vec![999],
+                    add: vec![1],
+                    remove: vec![],
+                },
+            )
+            .await,
+    );
+    assert_eq!(
+        (labelled.code, labelled.message.as_str()),
         (codes::NOT_FOUND, "no such message: 999")
     );
     let bulk = refusal(

@@ -23,8 +23,12 @@ export interface Prefs {
   density: "comfortable" | "compact";
   /** Where people's pictures show. */
   avatars: "everywhere" | "reader" | "list" | "nowhere";
+  /** Where the photos from the person's contacts replace the initials (ADR-0022). */
+  photos: "everywhere" | "cards" | "nowhere";
   /** Lines of the message's start under each row, beside the reader. */
   previewLines: 0 | 1 | 2;
+  /** How unread mail stands out in the list: on a green band, or by its dot and bold text alone. */
+  unreadLook: "band" | "plain";
   /** Each account in its own colour, around pictures and in the sidebar. */
   colourCoding: boolean;
   accountColours: Record<string, string>;
@@ -69,12 +73,20 @@ export interface Prefs {
   language: Language;
   /** The unread counts beside the folders. */
   sidebarCounts: boolean;
+  /**
+   * Where each account's folders show in the sidebar: under its row in a list
+   * of accounts, alone once its picture is picked at the top, or under the
+   * inbox's chevron.
+   */
+  sidebarAccounts: "section" | "switcher" | "inbox";
   /** The Agents button at the foot of the sidebar: recipes and the agents on this computer. */
   agentsButton: boolean;
   /** The quick choices of each time picker: shown or not, and at what time. */
   snoozePresets: PresetPrefs;
   sendPresets: PresetPrefs;
   reminderPresets: PresetPrefs;
+  /** "Make Regards your default mail app?" was answered (MailAppAsk.tsx): never asked again. */
+  mailAppAsked: boolean;
 }
 
 /**
@@ -83,8 +95,8 @@ export interface Prefs {
  * The others: those of another mail app, for people used to it (keysets.ts).
  */
 export type KeySet = "standard" | "classic" | "gmail" | "apple" | "superhuman";
-/** "system": French on a French system, English otherwise. */
-export type Language = "system" | "en" | "fr";
+/** "system": French on a French system, Simplified Chinese on a Simplified Chinese one, English otherwise. */
+export type Language = "system" | "en" | "fr" | "zh";
 
 export type MarkRead = "now" | "2s" | "5s" | "never";
 
@@ -106,7 +118,9 @@ export const DEFAULT_PREFS: Prefs = {
   remoteImages: false,
   density: "comfortable",
   avatars: "everywhere",
+  photos: "everywhere",
   previewLines: 1,
+  unreadLook: "band",
   colourCoding: false,
   accountColours: {},
   accountTitles: {},
@@ -124,13 +138,15 @@ export const DEFAULT_PREFS: Prefs = {
   singleKeys: true,
   keySet: "standard",
   myKeys: {},
-  // French on a French system, English otherwise, until one is chosen.
+  // The system's language when it is French or Simplified Chinese, English otherwise, until one is chosen.
   language: "system",
   sidebarCounts: true,
+  sidebarAccounts: "section",
   agentsButton: true,
   snoozePresets: {},
   sendPresets: {},
   reminderPresets: {},
+  mailAppAsked: false,
 };
 
 /** The zoom steps offered in Settings and by Ctrl + / Ctrl −. */

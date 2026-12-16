@@ -1,0 +1,32 @@
+<section id="mcp-code">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 7: Agents and the app</p>
+<h2>Each MCP tool call becomes one agent IPC request</h2>
+<div class="split" style="grid-template-columns:720px 1fr; gap:56px">
+<!-- N1 0,0,720,100  N2 0,196,720,140  N3 0,432,720,140 ; arrows at x 110 -->
+<div class="host" style="width:720px; height:572px">
+<div class="node" style="left:0px; top:0px; width:720px; height:100px"><p><b>An agent app</b></p><p class="sub">Claude Code, Codex, Cursor, LM Studio …</p></div>
+<div class="node n-core" style="left:0px; top:196px; width:720px; height:140px"><p><b><span class="mono">regards mcp</span>: <span class="mono">mcp::Server</span></b></p><p class="sub"><span class="mono">tools/call</span> → <span class="mono">tools::find</span> → <span class="mono">tools::run</span>, whose <span class="mono">tools::request</span> builds the params</p></div>
+<div class="node n-core" style="left:0px; top:432px; width:720px; height:140px"><p><b>The daemon: <span class="mono">Session::handle</span></b></p><p class="sub"><span class="mono">Limits::take</span>, then <span class="mono">dispatch</span>: an <span class="mono">allow_*</span> check, a hold or the handler; then <span class="mono">audit::record</span></p></div>
+<x-connector class="ln" x1="110" y1="100" x2="110" y2="196" head="both"></x-connector>
+<x-connector class="ln-g" x1="110" y1="336" x2="110" y2="432" head="both"></x-connector>
+<p class="lbl" style="left:140px; top:114px; width:580px">stdin and stdout: one JSON-RPC message per line</p>
+<p class="lbl lbl-g" style="left:140px; top:350px; width:580px"><span class="mono">hello</span> as <span class="mono">ClientKind::Mcp</span>, no <span class="mono">ui_token</span>: <span class="mono">Principal::Agent</span></p>
+</div>
+<div class="col" style="gap:20px">
+<p class="small"><span class="mono ink">tools::TOOLS</span>: 37 tools, and the CLI’s 37 mail commands.</p>
+<pre class="code">Tool {
+    name: <span class="cs">"archive"</span>,
+    description: <span class="cs">"Archive messages. …"</span>,
+    access: <span class="cb">Access::Triage</span>,
+    method: <span class="cs">"message.archive"</span>,
+    params: &amp;[MESSAGES],
+    links: Links::None,
+    read_only: <span class="ck">false</span>,
+},</pre>
+<div class="note why"><p class="tag">Why in-house, not an SDK</p><p>MCP over stdio needs four methods: <span class="mono">initialize</span>, <span class="mono">ping</span>, <span class="mono">tools/list</span>, <span class="mono">tools/call</span>. The daemon already speaks JSON-RPC, so an SDK would be larger than the code it saves (ADR-0012 §1).</p></div>
+</div>
+</div>
+<p class="files"><b>Files</b>crates/regards-cli/src/mcp.rs, crates/regards-cli/src/tools.rs, crates/regards-daemon/src/session.rs</p>
+<aside>regards mcp is the MCP server an agent app starts, for example after claude mcp add --scope user regards -- regards mcp. It lives in the CLI crate, in mcp.rs, and speaks newline-delimited JSON-RPC 2.0 on stdin and stdout, with four methods: initialize, ping, tools/list and tools/call. It is in-house rather than an SDK, as decided in the Phase 5 spike and written in ADR-0012 section 1. The tools come from one list, tools::TOOLS in tools.rs: 37 entries, each naming a daemon method, the agent access it needs and whether it only reads. The same list makes the CLI's subcommands, so regards archive 42 and the archive tool are one thing. A call is one daemon request. The server connects with ClientKind::Mcp and no UI token, so the daemon treats it as an agent: it rate-limits the connection, checks the account's access, may hold the request for the person, and records it in the activity log. The answer comes back as an Outcome: Done, Held or Failed. A held request is a result, not an error, so the agent is told to follow it with the hold tool. From protocol 2025-06-18 on, results also carry structuredContent.</aside>
+</section>

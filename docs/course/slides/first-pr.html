@@ -1,0 +1,27 @@
+<section id="first-pr">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 8: Ship and contribute</p>
+<h2>A first pull request: one fix, one test, signed</h2>
+<div class="split" style="grid-template-columns:1fr 760px; gap:48px">
+<div class="col" style="gap:12px">
+<p class="small muted">As an outside contributor’s PR #357 went, from a fork:</p>
+<ol style="font-size:26px; line-height:1.4">
+<li><b class="ink">Read</b> CONTRIBUTING.md. Fork, and branch: <span class="mono">fix/thread-opened-copy</span>.</li>
+<li><b class="ink">Fix, with a test beside it</b>: <span class="mono">standing_in</span> and its test, in the <span class="mono">mod tests</span> of regards-daemon’s mail.rs.</li>
+<li><b class="ink">Run what CI runs</b>: <span class="mono">cargo fmt --all</span>, <span class="mono">cargo clippy --workspace --all-targets -- -D warnings</span>, <span class="mono">cargo test --workspace</span>; <span class="mono">npm test</span> for apps/desktop.</li>
+<li><b class="ink">Commit, signed</b>: <span class="mono">git commit -s</span>. The message says what changed and why.</li>
+<li><b class="ink">Open it on <span class="mono">main</span></b>: CI runs Rust ×3, Live IMAP, Desktop frontend, Licences and advisories.</li>
+<li><b class="ink">Review, then merge</b>: one change was made, below.</li>
+</ol>
+</div>
+<div class="col" style="gap:20px">
+<p class="small muted">The review’s commit: “Clippy: the rows are a slice”</p>
+<pre class="code"><span class="cm">-fn standing_in(rows: &amp;mut Vec&lt;Message&gt;, …) {</span>
+<span class="ck">+fn standing_in(rows: &amp;mut [Message], …) {</span></pre>
+<div class="note why"><p class="tag">Why run Clippy first</p><p>CI runs it with <span class="mono">-D warnings</span> on three systems, so a lint stops a pull request as a failing test does. A <span class="mono">&amp;mut Vec</span> that is never grown is one.</p></div>
+<div class="card c-core" style="padding:20px 26px; gap:6px"><p class="kicker">The test it added</p><p class="mono" style="font-size:24px; overflow-wrap:anywhere">the_opened_message_stands_in_for_the_twin_the_dedupe_kept</p></div>
+</div>
+</div>
+<p class="files"><b>Files</b>CONTRIBUTING.md, crates/regards-daemon/src/mail.rs, .github/workflows/ci.yml</p>
+<aside>Here is a first contribution from start to merge, as pull request 357 went: it came from a fork, by someone outside the project. They read CONTRIBUTING first, for the clean room and the sign-off, forked the repository and made a branch named for the change. The bug: opening a conversation could collapse it to the one message clicked, when the same message was stored in two folders. The fix is a small function, standing_in, in the daemon's mail.rs, where mail::thread builds the conversation, and a unit test beside it in the module's tests, with three cases. Before pushing, run what CI runs: cargo fmt, Clippy with warnings as errors, and the workspace tests; and npm test if you changed the app. Commit with git commit -s, so the commit carries the Signed-off-by line, and write a message that says what changed and why; this one explains the dedupe by Message-ID. Open the pull request against main, and CI runs the Rust job on three systems, the live IMAP job, the frontend and cargo-deny. Here, review added one commit: Clippy prefers a slice to a mutable Vec that is never grown, so the signature became &mut [Message]. Then it was merged.</aside>
+</section>

@@ -1,16 +1,19 @@
 import { type Editor, Extension } from "@tiptap/core";
+import { Icon } from "./icons";
 import Image from "@tiptap/extension-image";
 import { Table, TableCell, TableHeader, TableRow } from "@tiptap/extension-table";
 import { TextStyle } from "@tiptap/extension-text-style";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { IMAGE_TYPES } from "./images";
-import { commandOf } from "./shortcuts";
+import { commandOf, pressedNames } from "./shortcuts";
 // ProseMirror's base styles as files: the app's CSP allows no injected <style>.
 import "prosemirror-view/style/prosemirror.css";
 import "prosemirror-gapcursor/style/gapcursor.css";
 import { t } from "./i18n";
+import { composing } from "./ime";
+import { Select } from "./SettingsControls";
 
 /** An image in the text, shown from its bytes, marked with its Content-ID (images.ts). */
 const InlineImage = Image.extend({
@@ -109,11 +112,60 @@ const Indent = Extension.create({
   },
 });
 
+/** How long the system has to paste after Cmd/Ctrl+Shift+V before the editor does it itself. */
+export const PLAIN_PASTE_WAIT_MS = 50;
+
+/**
+ * Cmd/Ctrl+Shift+V pastes as plain text: the words take the message's own
+ * style, not the fonts and colours of where they were copied (#349). Where
+ * the system pastes on those keys (Windows), the editor already takes the
+ * text alone while Shift is held, so it is left to do so. Where nothing
+ * comes (macOS), the clipboard's text is read and pasted the same way.
+ */
+function pasteAsPlainText(view: Editor["view"], pasted: { current: boolean }) {
+  pasted.current = false;
+  window.setTimeout(() => {
+    if (pasted.current || view.isDestroyed) return;
+    navigator.clipboard
+      ?.readText()
+      .then((text) => {
+        // The system's own paste may have come while the clipboard was read.
+        if (text && !pasted.current && !view.isDestroyed) view.pasteText(text);
+      })
+      .catch(() => {});
+  }, PLAIN_PASTE_WAIT_MS);
+}
+
+/**
+ * The quoted message under a reply keeps its `type="cite"`: it marks quoted
+ * history, which readers fold (here, Apple Mail, Thunderbird). The editor's
+ * quote had no such attribute, so the mark was gone once the text was
+ * changed. A quote made with the Quote button has none, as before.
+ */
+export const Cited = Extension.create({
+  name: "cited",
+  addGlobalAttributes() {
+    return [
+      {
+        types: ["blockquote"],
+        attributes: {
+          cite: {
+            default: false,
+            parseHTML: (element: HTMLElement) => element.getAttribute("type")?.toLowerCase() === "cite",
+            renderHTML: (attributes: Record<string, unknown>) => (attributes.cite ? { type: "cite" } : {}),
+          },
+        },
+      },
+    ];
+  },
+});
+
 /** Fonts and sizes offered, as the daemon lets them through (`sanitize_outgoing`); none is the reader's own. */
 const FONTS = [
-  { value: "sans", label: t("Sans serif") },
-  { value: "serif", label: t("Serif") },
-  { value: "mono", label: t("Fixed width") },
+  // The families are the ones styles.css gives each font in the message (`[data-font]`).
+  { value: "sans", label: t("Sans serif"), family: "Arial, Helvetica, sans-serif" },
+  { value: "serif", label: t("Serif"), family: 'Georgia, "Times New Roman", serif' },
+  { value: "mono", label: t("Fixed width"), family: '"Courier New", Courier, monospace' },
 ];
 const SIZES = [
   { value: "small", label: t("Small") },
@@ -171,6 +223,8 @@ export function RichEditor({
   send.current = onSend;
   const images = useRef(onImages);
   images.current = onImages;
+  // Whether the system pasted since Cmd/Ctrl+Shift+V was pressed (see pasteAsPlainText).
+  const pasted = useRef(false);
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
@@ -186,6 +240,7 @@ export function RichEditor({
       InlineImage,
       Colours,
       Indent,
+      Cited,
       // Simple tables: a header row, then rows; columns keep their own widths.
       Table.configure({ resizable: false }),
       TableRow,
@@ -199,7 +254,11 @@ export function RichEditor({
     editorProps: {
       // Send's keys (Cmd/Ctrl+Enter, with Shift and Done, unless changed) before the
       // editor's own: a line break would otherwise take Cmd/Ctrl+Enter.
-      handleKeyDown: (_view, event) => {
+      handleKeyDown: (view, event) => {
+        if (pressedNames(event).includes("Mod+Shift+V")) {
+          pasteAsPlainText(view, pasted);
+          return false;
+        }
         const command = commandOf(event, ["send", "sendDone"]);
         if (command === null) return false;
         send.current(command === "sendDone");
@@ -208,6 +267,7 @@ export function RichEditor({
       attributes: { class: "compose-body", "aria-label": t("Message"), role: "textbox", "aria-multiline": "true" },
       // Pasted images are stored first: the editor shows them once they are.
       handlePaste: (_view, event) => {
+        pasted.current = true;
         const files = [...(event.clipboardData?.files ?? [])].filter((file) => IMAGE_TYPES.includes(file.type));
         if (files.length === 0 || !images.current) return false;
         images.current(files);
@@ -245,7 +305,7 @@ export function RichEditor({
 
   if (!editor) return null;
   const chain = () => editor.chain().focus();
-  const button = (label: string, pressed: boolean, run: () => void, title: string) => (
+  const button = (label: ReactNode, pressed: boolean, run: () => void, title: string) => (
     <button type="button" aria-pressed={pressed} aria-label={title} title={title} onClick={run} disabled={disabled}>
       {label}
     </button>
@@ -263,57 +323,47 @@ export function RichEditor({
   return (
     <div className="rich-editor">
       <div className="format-bar small" role="toolbar" aria-label={t("Formatting")}>
-        <select
+        <Select
           className="text-style"
-          aria-label={t("Text style")}
+          label={t("Text style")}
           title={t("Text style")}
           disabled={disabled}
           value={active?.heading ?? 0}
-          onChange={(event) => {
-            const level = Number(event.target.value);
+          options={[
+            { id: 0, label: t("Text") },
+            { id: 1, label: t("Title") },
+            { id: 2, label: t("Heading") },
+            { id: 3, label: t("Subheading") },
+          ]}
+          onChange={(level) => {
             if (level === 1 || level === 2 || level === 3) chain().setHeading({ level }).run();
             else chain().setParagraph().run();
           }}
-        >
-          <option value={0}>{t("Text")}</option>
-          <option value={1}>{t("Title")}</option>
-          <option value={2}>{t("Heading")}</option>
-          <option value={3}>{t("Subheading")}</option>
-        </select>
-        <select
+        />
+        <Select
           className="text-font"
-          aria-label={t("Font")}
+          label={t("Font")}
           title={t("Font")}
           disabled={disabled}
           value={active?.font ?? ""}
-          onChange={(event) => chain().setMark("textStyle", { font: event.target.value || null }).removeEmptyTextStyle().run()}
-        >
-          <option value="">{t("Font")}</option>
-          {FONTS.map((font) => (
-            <option key={font.value} value={font.value}>
-              {font.label}
-            </option>
-          ))}
-        </select>
-        <select
+          options={[{ id: "", label: t("Font") }, ...FONTS.map((font) => ({ id: font.value, label: font.label, font: font.family }))]}
+          onChange={(font) => chain().setMark("textStyle", { font: font || null }).removeEmptyTextStyle().run()}
+        />
+        <Select
           className="text-size"
-          aria-label={t("Text size")}
+          label={t("Text size")}
           title={t("Text size")}
           disabled={disabled}
           value={active?.size ?? ""}
-          onChange={(event) => chain().setMark("textStyle", { size: event.target.value || null }).removeEmptyTextStyle().run()}
-        >
-          <option value="">{t("Normal")}</option>
-          {SIZES.map((size) => (
-            <option key={size.value} value={size.value}>
-              {size.label}
-            </option>
-          ))}
-        </select>
+          options={[{ id: "", label: t("Normal") }, ...SIZES.map((size) => ({ id: size.value, label: size.label }))]}
+          onChange={(size) => chain().setMark("textStyle", { size: size || null }).removeEmptyTextStyle().run()}
+        />
+        <span className="format-sep" />
         {button("B", active?.bold ?? false, () => chain().toggleBold().run(), t("Bold"))}
         {button("I", active?.italic ?? false, () => chain().toggleItalic().run(), t("Italic"))}
         {button("U", active?.underline ?? false, () => chain().toggleUnderline().run(), t("Underline"))}
         {button("S", active?.strike ?? false, () => chain().toggleStrike().run(), t("Strikethrough"))}
+        <span className="format-sep" />
         <button
           type="button"
           className="colour-button"
@@ -378,19 +428,21 @@ export function RichEditor({
             </button>
           </span>
         )}
+        <span className="format-sep" />
         {button(
-          t("Link"),
+          <Icon name="link" size={16} />,
           active?.link ?? false,
           () => setLinking(editor.getAttributes("link").href ?? ""),
           t("Add or change a link"),
         )}
-        {button(t("• List"), active?.bullets ?? false, () => chain().toggleBulletList().run(), t("Bulleted list"))}
-        {button(t("1. List"), active?.numbers ?? false, () => chain().toggleOrderedList().run(), t("Numbered list"))}
-        {button(t("Quote"), active?.quote ?? false, () => chain().toggleBlockquote().run(), t("Quote"))}
-        {button("⇤", false, () => (active?.listItem ? chain().liftListItem("listItem").run() : chain().outdent().run()), t("Indent less"))}
-        {button("⇥", false, () => (active?.listItem ? chain().sinkListItem("listItem").run() : chain().indent().run()), t("Indent more"))}
-        {button(t("Table"), active?.table ?? false, () => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(), t("Insert a table"))}
-        {button(t("Clear"), false, () => chain().unsetAllMarks().clearNodes().run(), t("Clear formatting"))}
+        {button(<Icon name="bullets" size={16} />, active?.bullets ?? false, () => chain().toggleBulletList().run(), t("Bulleted list"))}
+        {button(<Icon name="numbers" size={16} />, active?.numbers ?? false, () => chain().toggleOrderedList().run(), t("Numbered list"))}
+        {button(<Icon name="quote" size={16} />, active?.quote ?? false, () => chain().toggleBlockquote().run(), t("Quote"))}
+        <span className="format-sep" />
+        {button(<Icon name="indentLess" size={16} />, false, () => (active?.listItem ? chain().liftListItem("listItem").run() : chain().outdent().run()), t("Indent less"))}
+        {button(<Icon name="indentMore" size={16} />, false, () => (active?.listItem ? chain().sinkListItem("listItem").run() : chain().indent().run()), t("Indent more"))}
+        {button(<Icon name="table" size={16} />, active?.table ?? false, () => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(), t("Insert a table"))}
+        {button(<Icon name="clearFormat" size={16} />, false, () => chain().unsetAllMarks().clearNodes().run(), t("Clear formatting"))}
         {active?.table && (
           <span className="table-tools" role="group" aria-label={t("Table")}>
             {button(t("+ Row"), false, () => chain().addRowAfter().run(), t("Add a row below"))}
@@ -409,6 +461,7 @@ export function RichEditor({
               aria-label={t("Link address")}
               onChange={(event) => setLinking(event.target.value)}
               onKeyDown={(event) => {
+                if (composing(event)) return;
                 if (event.key === "Enter") {
                   event.preventDefault();
                   applyLink();

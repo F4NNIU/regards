@@ -21,6 +21,7 @@ import {
   addAccount,
   checkServer,
   discoverAccount,
+  listAccounts,
   oauthProviders,
   updateAccount,
 } from "./accounts";
@@ -30,11 +31,20 @@ import { Icon } from "./icons";
 import { OauthWaiting, PROVIDERS, useOauth } from "./OauthSignIn";
 import { useShortcuts } from "./shortcuts";
 import { t } from "./i18n";
+import { composing } from "./ime";
+import { PortInput, SecretInput } from "./Fields";
+import { Choice as Radios } from "./SettingsControls";
 
 /** An address worth looking up: something@domain.tld. */
 const COMPLETE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 /** How long typing pauses before the address is looked up. */
 const LOOKUP_PAUSE_MS = 700;
+/**
+ * The pace of the screen. "Looking up…" stays this long at least, so that
+ * what was found is seen to arrive: most lookups answer from the provider
+ * list on this computer, in no time. Tests set it to 0.
+ */
+export const pace = { lookupShownMs: 700 };
 
 /** Why adding failed: the server's own words, and what it refused (none when no server was asked). */
 interface Failure {
@@ -99,6 +109,8 @@ export function AddAccount({
   const [found, setFound] = useState<Discovered | null>(null);
   const [looking, setLooking] = useState(false);
   const [providers, setProviders] = useState<Provider[]>([]);
+  // The addresses of the accounts already here, in lower case.
+  const [have, setHave] = useState<string[]>([]);
   const [input, setInput] = useState<AccountInput>(blank(""));
   // Server fields the person typed: the lookup leaves them alone.
   const typed = useRef(new Set<keyof AccountInput>());
@@ -110,6 +122,16 @@ export function AddAccount({
   useEffect(() => {
     oauthProviders().then(setProviders, () => setProviders([]));
   }, []);
+
+  // Asked again on each return to the address, as one may just have been added.
+  const atAddress = step.kind === "address";
+  useEffect(() => {
+    if (!atAddress) return;
+    listAccounts().then(
+      (accounts) => setHave(accounts.map((account) => account.email.toLowerCase())),
+      () => setHave([]),
+    );
+  }, [atAddress]);
 
   const oauth = useOauth((account) => {
     setHistory([]);
@@ -197,10 +219,13 @@ export function AddAccount({
   const provider = offered(known);
   // No way in: the provider's own sign-in only, which this version lacks, or no mail app at all.
   const shut = (result: Discovered) => (result.oauth_only && !offered(result)) || Boolean(result.no_imap);
-  const blocked = known !== null && shut(known);
+  // Already one of the accounts here: the daemon would refuse it at the last step.
+  const taken = have.includes(email.trim().toLowerCase());
+  const blocked = taken || (known !== null && shut(known));
 
   const proceed = async () => {
     const clean = email.trim();
+    if (taken) return;
     const result = known ?? (await lookUp(clean));
     if (!result || shut(result)) return;
     setInput((now) => ({ ...now, email: clean }));
@@ -266,7 +291,7 @@ export function AddAccount({
               onBlur={(event) => void lookUp(event.target.value)}
             />
           </label>
-          <Found email={email.trim()} found={known} looking={looking} provider={provider} blocked={blocked} />
+          <Found email={email.trim()} found={known} looking={looking} provider={provider} blocked={blocked} taken={taken} />
           {onClose ? (
             <>
               <div className="signup-buttons">
@@ -481,7 +506,7 @@ export function AddAccount({
   const close =
     onClose && step.kind !== "checking" ? (step.kind === "ready" ? () => onDone(step.account) : onClose) : undefined;
   const escape = (event: KeyboardEvent) => {
-    if (event.key !== "Escape" || event.defaultPrevented || !onClose) return;
+    if (event.key !== "Escape" || event.defaultPrevented || composing(event) || !onClose) return;
     event.preventDefault();
     close?.();
   };
@@ -514,7 +539,10 @@ export function AddAccount({
           <Icon name="close" size={17} />
         </button>
       )}
-      {body}
+      {/* Each step comes in afresh. */}
+      <div key={step.kind} className="signup-step">
+        {body}
+      </div>
     </section>
   );
 }
@@ -607,17 +635,29 @@ function Found({
   looking,
   provider,
   blocked,
+  taken,
 }: {
   email: string;
   found: Discovered | null;
   looking: boolean;
   provider: Provider | null;
   blocked: boolean;
+  /** The address is an account here already. */
+  taken: boolean;
 }) {
   const domain = email.split("@")[1] ?? "";
-  if (looking) {
+  const held = useHeld(looking, pace.lookupShownMs);
+  if (taken) {
     return (
-      <p className="signup-found" role="status">
+      <p key="taken" className="signup-found bad" role="alert">
+        <Icon name="alert" size={15} />
+        {t("This address is already one of your accounts here.")}
+      </p>
+    );
+  }
+  if (looking || (held && found)) {
+    return (
+      <p key="looking" className="signup-found" role="status">
         <span className="spinner small" aria-hidden="true" />
         {t("Looking up {domain}…", { domain })}
       </p>
@@ -626,7 +666,7 @@ function Found({
   if (!found) return null;
   if (found.no_imap) {
     return (
-      <p className="signup-found bad" role="alert">
+      <p key="found" className="signup-found bad" role="alert">
         <Icon name="alert" size={15} />
         {found.no_imap}
       </p>
@@ -634,7 +674,7 @@ function Found({
   }
   if (blocked) {
     return (
-      <p className="signup-found bad" role="alert">
+      <p key="found" className="signup-found bad" role="alert">
         <Icon name="alert" size={15} />
         {t("This address signs in with")} {PROVIDERS[found.oauth ?? "microsoft"].label} {t("only, which this version of Regards can't do yet.")}
       </p>
@@ -657,37 +697,32 @@ function Found({
             : // Listed, from the domain's own settings file, its MX or DNS records.
               ["good", t("Settings found for {domain}", { domain })];
   return (
-    <p className={`signup-found ${tone}`} role="status">
+    <p key="found" className={`signup-found ${tone}`} role="status">
       <Icon name={tone === "good" ? "check" : "info"} size={15} />
       <span>{text}</span>
     </p>
   );
 }
 
+/** `on`, kept true for `ms` at least from the moment it starts. */
+function useHeld(on: boolean, ms: number): boolean {
+  const [held, setHeld] = useState(false);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (!on || ms <= 0) return;
+    setHeld(true);
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setHeld(false), ms);
+  }, [on, ms]);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  return on || held;
+}
+
 function PasswordField({ value, autoFocus, onChange }: { value: string; autoFocus: boolean; onChange: (value: string) => void }) {
-  const [shown, setShown] = useState(false);
   return (
     <label className="signup-field">
       {t("Password")}
-      <span className="signup-secret">
-        <input
-          className="input big"
-          type={shown ? "text" : "password"}
-          value={value}
-          autoFocus={autoFocus}
-          autoComplete="current-password"
-          onChange={(event) => onChange(event.target.value)}
-        />
-        <button
-          type="button"
-          className="icon-btn"
-          aria-label={shown ? t("Hide the password") : t("Show the password")}
-          aria-pressed={shown}
-          onClick={() => setShown(!shown)}
-        >
-          <Icon name={shown ? "eyeOff" : "eye"} size={17} />
-        </button>
-      </span>
+      <SecretInput className="input big" value={value} autoFocus={autoFocus} autoComplete="current-password" onChange={onChange} />
     </label>
   );
 }
@@ -830,12 +865,7 @@ function ServersForm({
           </label>
           <label className="signup-field port">
             {t("Port")}
-            <input
-              className="input"
-              inputMode="numeric"
-              value={input.imapPort}
-              onChange={(event) => field("imapPort", Number(event.target.value) || 0)}
-            />
+            <PortInput value={input.imapPort} onChange={(port) => field("imapPort", port)} />
           </label>
         </div>
         <CheckLine server="imap" settings={settings.imap} found={imap.found} />
@@ -858,28 +888,19 @@ function ServersForm({
           </label>
           <label className="signup-field port">
             {t("Port")}
-            <input
-              className="input"
-              inputMode="numeric"
-              value={input.smtpPort}
-              onChange={(event) => field("smtpPort", Number(event.target.value) || 0)}
-            />
+            <PortInput value={input.smtpPort} onChange={(port) => field("smtpPort", port)} />
           </label>
         </div>
-        <div className="signup-segmented" role="radiogroup" aria-label={t("Encryption for sending")}>
-          {(["starttls", "tls"] as const).map((security) => (
-            <button
-              key={security}
-              type="button"
-              role="radio"
-              aria-checked={input.smtpSecurity === security}
-              onClick={() => onSecurity(security)}
-            >
-              <strong>{security === "tls" ? t("TLS") : t("STARTTLS")}</strong>
-              <span className="muted">{t("· port")} {security === "tls" ? 465 : 587}</span>
-            </button>
-          ))}
-        </div>
+        <Radios<ConnectionSecurity>
+          wide
+          label={t("Encryption for sending")}
+          value={input.smtpSecurity}
+          options={[
+            { id: "starttls", label: t("STARTTLS"), detail: `${t("· port")} 587` },
+            { id: "tls", label: t("TLS"), detail: `${t("· port")} 465` },
+          ]}
+          onChange={onSecurity}
+        />
         <CheckLine
           server="smtp"
           settings={settings.smtp}
@@ -943,7 +964,9 @@ function CheckLine({
   const what =
     found.reason === "tls"
       ? t("No secure connection on port {port}", { port })
-      : found.reason === "not_imap"
+      : found.reason === "no_common_encryption"
+        ? t("The server on port {port} offers only encryption Regards doesn't support", { port })
+        : found.reason === "not_imap"
         ? server === "imap"
           ? t("What answers on port {port} isn't a server for receiving mail", { port })
           : t("What answers on port {port} isn't a server for sending mail", { port })
@@ -1091,6 +1114,20 @@ function Recover({
       choices = (
         <>
           <Choice main icon="settings" title={t("Check the servers")} detail={sending ? t("Try the other encryption setting.") : t("A name or port may be off.")} onClick={() => onServers(check.server)} />
+          <Choice icon="refresh" title={t("Try again")} detail={t("On a public network, a second try may work.")} onClick={onRetry} />
+        </>
+      );
+      break;
+    case "no_common_encryption":
+      // Not the certificate: the server offers only kinds Regards does not use (TLS 1.2 with DHE, or
+      // older). A network in the way can end the handshake the same way, before any key is agreed.
+      title = sending
+        ? t("The sending server uses a kind of encryption Regards doesn't support")
+        : t("{where} uses a kind of encryption Regards doesn't support", { where });
+      lead = t("The server offered only older kinds of encryption, which Regards doesn't use, or something on the network blocked the secure connection. Your provider may have another server name for mail apps.");
+      choices = (
+        <>
+          <Choice main icon="settings" title={t("Check the servers")} detail={t("Another server name or port may work.")} onClick={() => onServers(check.server)} />
           <Choice icon="refresh" title={t("Try again")} detail={t("On a public network, a second try may work.")} onClick={onRetry} />
         </>
       );

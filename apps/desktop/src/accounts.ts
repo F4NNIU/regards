@@ -65,6 +65,7 @@ export interface AccountInput {
 export type AccountCheckFailure =
   | "connect"
   | "tls"
+  | "no_common_encryption"
   | "timeout"
   | "not_imap"
   | "auth_failed"
@@ -445,6 +446,8 @@ export interface MessageSummary {
   thread_size?: number;
   /** Its Smart Inbox section, once sorted (inbox mail). */
   section?: Section | null;
+  /** Its sender is blocked in its account (address or domain): the list dims it. */
+  blocked?: boolean;
 }
 
 export interface MessageListResult {
@@ -652,8 +655,13 @@ export function messageLabels(ids: number[]): Promise<MessageLabels[]> {
  * Add and remove Gmail labels on messages: each label added is a copy in its
  * folder, each removed is that copy deleted (the mail stays in All Mail).
  * `gone`: copies deleted, any of `ids` among them (it left that folder).
+ * `undo`: set when a label changed; undoing puts the labels back as they were.
  */
-export function setLabels(ids: number[], add: number[], remove: number[]): Promise<{ messages: MessageLabels[]; gone: number[] }> {
+export function setLabels(
+  ids: number[],
+  add: number[],
+  remove: number[],
+): Promise<{ messages: MessageLabels[]; gone: number[]; undo: UndoInfo | null }> {
   return invoke("message_set_labels", { ids, add, remove });
 }
 
@@ -697,7 +705,11 @@ export function copyMessages(ids: number[], mailboxId: number): Promise<{ copied
 }
 
 /** Reverse a recent action. Each undo id works once, for a few minutes. */
-export function applyUndo(id: number): Promise<{ undone: number }> {
+/**
+ * `undone` counts what was put back; `skipped` what could not be (gone
+ * from the server, or changed again since), when the daemon says.
+ */
+export function applyUndo(id: number): Promise<{ undone: number; skipped?: number }> {
   return invoke("undo_apply", { id });
 }
 

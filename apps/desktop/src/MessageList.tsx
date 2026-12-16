@@ -12,6 +12,7 @@ import {
 import type { Person } from "./accounts";
 import { type Action, actionTitle, choose } from "./actions";
 import { Avatar } from "./Avatar";
+import { useKnownContact } from "./contacts";
 import { dateSection, laterDate, listDate, peopleShort, personName } from "./format";
 import { Icon, type IconName } from "./icons";
 import type { ListItem, MessageFeed } from "./mail";
@@ -22,12 +23,16 @@ import { SEARCH_CHIPS, hasTerm, toggleTerm } from "./search";
 import { useShortcuts, withKey } from "./shortcuts";
 import { DRAG_TYPE, type DragPayload } from "./Sidebar";
 import { t, tn } from "./i18n";
+import { composing } from "./ime";
+import { Select } from "./SettingsControls";
 
 /** "Someday" in the daemon: no time to come back (regards_store::marks::SOMEDAY). */
 const SOMEDAY = 32_503_680_000_000;
 
 /** When the list is this close to its end, the next page is fetched. */
 const PREFETCH_PX = 800;
+/** Gmail labels a row trails its text with; more are counted ("+2"), named on hover. */
+const ROW_LABELS = 2;
 
 /** The top of a list: its name on two lines (with a menu when it has one), and buttons on the right. */
 export function ListHeader({
@@ -118,6 +123,20 @@ export interface SearchControls {
   onSave?: () => void;
 }
 
+/**
+ * The end of a list that has more to fetch. It keeps its height, so the list
+ * does not jump, but the spinner is there only while a page is being fetched:
+ * an animation left running out of sight keeps the window drawing, and
+ * Regards then never rests.
+ */
+export function ListEnd({ loading }: { loading: boolean }) {
+  return (
+    <div className="row-more" aria-hidden="true">
+      {loading && <span className="spinner" />}
+    </div>
+  );
+}
+
 export interface ServerSearch {
   state: "idle" | "loading" | "done" | "failed";
   /** Matches the search here had not found. */
@@ -195,6 +214,7 @@ function rowState(item: ListItem, snoozedUntil: number | null): string {
     item.reminded ? t("no reply yet") : item.remind_at !== null ? t("reminder set") : null,
     item.thread_size !== undefined && item.thread_size > 1 ? tn(item.thread_size, "1 message", "{count} messages") : null,
     snoozedUntil !== null ? t("snoozed until {when}", { when: laterDate(snoozedUntil) }) : null,
+    item.blocked ? t("blocked sender") : null,
   ].filter(Boolean);
   return marks.length > 0 ? `${marks.join(", ")}: ` : "";
 }
@@ -221,6 +241,7 @@ export function MessageList({
   onPalette,
   empty,
   onSplit,
+  footer,
   own,
   smart,
   cards,
@@ -259,6 +280,8 @@ export function MessageList({
   empty: { title: string; body: string; arriving?: boolean };
   /** Show the reading pane beside the list (the handle on the list's edge). */
   onSplit?: () => void;
+  /** A strip under the list, always in view: it never covers a message. */
+  footer?: ReactNode;
   /** The person's own addresses, lowercase: their mail reads "to Lena". */
   own: ReadonlySet<string>;
   /** The inbox as the Smart Inbox: cards and groups around the People list. */
@@ -456,6 +479,31 @@ export function MessageList({
     const isPicked = picked.has(item.id);
     const actions = actionsFor([item]);
     const snoozedUntil = item.snoozed_until !== null && item.snoozed_until < SOMEDAY ? item.snoozed_until : null;
+    const labels = labelsOf?.(item) ?? [];
+    // The labels trail the text they belong to: the preview beside the
+    // reader, else the subject. They never stand before it.
+    const labelsInSubject = mode !== "split" || prefs.previewLines === 0;
+    const chips =
+      labels.length > 0 ? (
+        <span className="label-chips">
+          {labels.slice(0, ROW_LABELS).map((label) => (
+            <span key={label.id} className="label-chip" title={label.name}>
+              {label.name}
+            </span>
+          ))}
+          {labels.length > ROW_LABELS && (
+            <span
+              className="label-chip more"
+              title={labels
+                .slice(ROW_LABELS)
+                .map((label) => label.name)
+                .join(", ")}
+            >
+              +{labels.length - ROW_LABELS}
+            </span>
+          )}
+        </span>
+      ) : null;
     const button = (action: Action, size: number, className: string) => (
       <button
         key={action.id}
@@ -479,6 +527,7 @@ export function MessageList({
           isPicked ? "picked" : "",
           item.done ? "done-row" : "",
           screen ? "screening" : "",
+          item.blocked ? "blocked" : "",
         ].join(" ")}
         onMouseEnter={() => {
           hovered.current = item.id;
@@ -513,23 +562,24 @@ export function MessageList({
         >
           <span className="sr-only">{rowState(item, snoozedUntil)}</span>
           <span className="dot" aria-hidden="true" />
-          <span className="row-avatar">
-            <Avatar person={correspondent(item, own)} size="sm" colour={accountColour(prefs, item.accountId)} />
-          </span>
-          <span className="from">{who(item, own)}</span>
-          <span className="subject">
+          <RowAvatar person={correspondent(item, own)} colour={accountColour(prefs, item.accountId)} blocked={item.blocked} />
+          <RowFrom person={correspondent(item, own)} text={who(item, own)} />
+          <span className={labels.length > 0 && labelsInSubject ? "subject with-labels" : "subject"}>
             {item.pinned && <Icon name="pinFilled" size={13} className="pinned" />}
             {item.muted && (
               <span className="muted-mark" title={t("Muted: new mail here tells of nothing")}>
                 <Icon name="bellOff" size={13} />
               </span>
             )}
-            {labelsOf?.(item).map((label) => (
-              <span key={label.id} className="label-chip">
-                {label.name}
-              </span>
-            ))}
-            {item.subject || t("(no subject)")}
+            {labels.length > 0 && labelsInSubject ? (
+              <>
+                {/* The subject stands first, and the labels give way to it. */}
+                <span className="subject-text">{item.subject || t("(no subject)")}</span>
+                {chips}
+              </>
+            ) : (
+              item.subject || t("(no subject)")
+            )}
           </span>
           <span className="marks">
             {item.thread_size !== undefined && item.thread_size > 1 && (
@@ -557,18 +607,24 @@ export function MessageList({
           ) : (
             <span className="date">{listDate(item.received_at)}</span>
           )}
-          {mode === "split" && item.preview && !screen && <span className="preview">{item.preview}</span>}
+          {mode === "split" && !screen && (item.preview || labels.length > 0) && (
+            // The labels trail the preview: its text yields first, they stay.
+            <span className="preview">
+              {item.preview && <span className="preview-text">{item.preview}</span>}
+              {chips}
+            </span>
+          )}
         </button>
         {screen && screener && (
           // A new sender: let them in (People), or block them (their mail goes to Junk).
           <span className="screen-actions">
             <button type="button" className="screen-btn accept" title={t("Accept: their mail goes to People")} onClick={() => screener.accept(item)}>
               <Icon name="thumbUp" size={14} />
-              {t("Accept")}
+              <span className="screen-label">{t("Accept")}</span>
             </button>
             <button type="button" className="screen-btn block" title={t("Block: their mail goes to Junk")} onClick={() => screener.block(item)}>
               <Icon name="thumbDown" size={14} />
-              {t("Block")}
+              <span className="screen-label">{t("Block")}</span>
             </button>
           </span>
         )}
@@ -881,14 +937,11 @@ export function MessageList({
                 </button>
               </div>
             )}
-            {feed.more && !query && (
-              <div className="row-more" aria-hidden="true">
-                <span className="spinner" />
-              </div>
-            )}
+            {feed.more && !query && <ListEnd loading={feed.loadingMore} />}
           </div>
         )}
       </div>
+      {footer}
       {onSplit && (
         <button type="button" className="split-handle" title={t("Show messages beside the list")} aria-label={t("Split view")} onClick={onSplit}>
           <Icon name="chevronLeft" size={14} />
@@ -1029,6 +1082,7 @@ function SearchBar({
           spellCheck={false}
           onChange={(event) => onQuery(event.target.value)}
           onKeyDown={(event) => {
+            if (composing(event)) return;
             if (event.key === "Escape") {
               event.preventDefault();
               event.stopPropagation();
@@ -1043,19 +1097,13 @@ function SearchBar({
           }}
         />
         {scope && (
-          <select
+          <Select
             className="search-scope"
-            aria-label={t("Which accounts to search")}
+            label={t("Which accounts to search")}
             value={scope.accountId ?? ""}
-            onChange={(event) => scope.onScope(event.target.value || null)}
-          >
-            <option value="">{t("All accounts")}</option>
-            {scope.accounts.map((account) => (
-              <option key={account.id} value={account.id}>
-                {account.label}
-              </option>
-            ))}
-          </select>
+            options={[{ id: "", label: t("All accounts") }, ...scope.accounts.map((account) => ({ id: account.id, label: account.label }))]}
+            onChange={(id) => scope.onScope(id || null)}
+          />
         )}
         <button
           type="button"
@@ -1260,6 +1308,39 @@ function Skeleton({ mode }: { mode: "single" | "split" }) {
   );
 }
 
+/**
+ * The row's picture: a contact's photo or coloured initials; a grey monogram
+ * for someone not in the person's contacts, once they have some.
+ */
+function RowAvatar({ person, colour, blocked }: { person: Person | null; colour: string | null; blocked?: boolean }) {
+  const known = useKnownContact(person?.address);
+  return (
+    <span className="row-avatar">
+      {blocked ? (
+        // A blocked sender: a struck circle in place of their face, and the row dimmed.
+        <span className="avatar sm plain avatar-blocked" title={t("Blocked sender")} aria-hidden="true">
+          <Icon name="junk" size={14} />
+        </span>
+      ) : (
+        <Avatar person={person} size="sm" colour={colour} plain={known === false} />
+      )}
+    </span>
+  );
+}
+
+/** The row's name; for someone not in the contacts, their address after it, so a stranger reads as one. */
+function RowFrom({ person, text }: { person: Person | null; text: string }) {
+  const known = useKnownContact(person?.address);
+  const address = person?.address ?? "";
+  const stranger = known === false && Boolean(person?.name) && text !== address;
+  return (
+    <span className="from">
+      {text}
+      {stranger && <span className="from-address">{address}</span>}
+    </span>
+  );
+}
+
 /** Mail the person sent: from the Sent folder, or from one of their addresses. */
 function mine(item: ListItem, own: ReadonlySet<string>): boolean {
   const from = item.from?.address?.toLowerCase();
@@ -1274,6 +1355,6 @@ function correspondent(item: ListItem, own: ReadonlySet<string>) {
 /** "Lena Okafor", or for mail one sent, "to Lena Okafor, Bob" (summaries carry the first three). */
 function who(item: ListItem, own: ReadonlySet<string>): string {
   if (!mine(item, own) || item.to.length === 0) return personName(item.from);
-  const named = peopleShort(item.to.slice(0, 2));
-  return `to ${named}${item.to.length > 2 ? " and others" : ""}`;
+  const people = peopleShort(item.to.slice(0, 2));
+  return item.to.length > 2 ? t("to {people} and others", { people }) : t("to {people}", { people });
 }

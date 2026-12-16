@@ -1,0 +1,109 @@
+name: Advisories
+
+# Known vulnerabilities and withdrawn (yanked) versions in what Regards depends
+# on. The answer depends on the day, not on the code: a new advisory used to
+# turn every open pull request red, whatever it changed. So this runs
+# - every day on main: a failure opens an issue (label "advisories"), and the
+#   issue closes by itself when the check passes again;
+# - on a pull request that changes the dependencies or the policy, where it
+#   must pass like any other check.
+# What to do about a failure: CONTRIBUTING.md, "Advisories". Actions are pinned
+# as in ci.yml.
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - Cargo.lock
+      - deny.toml
+      - apps/desktop/package-lock.json
+      - .github/workflows/advisories.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  crates:
+    name: Rust crates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Nothing here pushes with git: do not leave the token in its config.
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
+        with:
+          command: check
+          command-arguments: advisories
+
+  packages:
+    name: Web packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Nothing here pushes with git: do not leave the token in its config.
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      # From the lock file alone: nothing is installed.
+      - name: Known vulnerabilities in the web packages
+        working-directory: apps/desktop
+        run: npm audit --package-lock-only --audit-level=moderate
+
+  # One issue for as long as main fails the check, not one red run on every
+  # pull request. Not for a pull request, nor for a run started by hand on
+  # another branch: the issue is about main.
+  issue:
+    name: Issue for main
+    needs: [crates, packages]
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open it, or close it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CRATES: ${{ needs.crates.result }}
+          PACKAGES: ${{ needs.packages.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          open="$(gh issue list --state open --label advisories --json number --jq '.[0].number // empty')"
+          if [ "$CRATES" = success ] && [ "$PACKAGES" = success ]; then
+            if [ -n "$open" ]; then
+              gh issue close "$open" --comment "The check passes again: $RUN_URL"
+            fi
+            exit 0
+          fi
+          if [ "$CRATES" != failure ] && [ "$PACKAGES" != failure ]; then
+            echo "A check gave no answer ($CRATES, $PACKAGES): nothing to say."
+            exit 0
+          fi
+          if [ -n "$open" ]; then
+            echo "Issue #$open is open already."
+            exit 0
+          fi
+          gh label create advisories --color B60205 \
+            --description "A known vulnerability or a withdrawn version in a dependency" 2>/dev/null || true
+          gh issue create --label advisories \
+            --title "A dependency has an advisory, or its version was withdrawn" \
+            --body "The daily check of what Regards depends on failed on \`main\`:
+
+          - Rust crates (\`cargo deny check advisories\`): **$CRATES**
+          - Web packages (\`npm audit\`): **$PACKAGES**
+
+          The run names the advisory or the withdrawn version: $RUN_URL
+
+          What to do is in [CONTRIBUTING.md](https://github.com/$GH_REPO/blob/main/CONTRIBUTING.md#7-advisories). Pull requests are not held up by this: they are checked only when they change the dependencies. This issue closes by itself when the check passes again."

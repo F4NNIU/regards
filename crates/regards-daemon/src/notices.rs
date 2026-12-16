@@ -107,6 +107,7 @@ fn view(notice: Notice) -> NoticeView {
             Kind::SendHeld => NoticeKind::SendHeld,
             Kind::AgentAsks => NoticeKind::AgentAsks,
             Kind::AgentSending => NoticeKind::AgentSending,
+            Kind::AgentWantsAccess => NoticeKind::AgentWantsAccess,
             Kind::SendFailed => NoticeKind::SendFailed,
             Kind::SendUncertain => NoticeKind::SendUncertain,
         },

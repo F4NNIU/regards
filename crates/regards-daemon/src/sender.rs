@@ -213,7 +213,7 @@ async fn send_one(state: &Arc<State>, entry: &Entry) -> Result<(), StoreError> {
 /// A notice about an outbox entry: its recipients and subject.
 fn notice_about(entry: &Entry, kind: Kind) -> NewNotice {
     NewNotice {
-        account_id: entry.account_id.clone(),
+        account_id: Some(entry.account_id.clone()),
         kind,
         message_id: None,
         outbox_id: Some(entry.id),

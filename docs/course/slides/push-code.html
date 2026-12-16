@@ -1,0 +1,31 @@
+<section id="push-code">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 5: Sync</p>
+<h2>Push idles on the inbox and polls the rest</h2>
+<!-- A 0,0,330,130  B 410,0,360,130  C 850,0,400,130  S 1330,0,334,130  G 0,300,330,130  E 850,300,300,130  F 1330,300,334,130 -->
+<div class="host" style="height:430px">
+<div class="node n-core" style="left:0px; top:0px; width:330px; height:130px"><p class="mono"><b>sync::login</b></p><p class="sub">then <span class="mono">retry_now</span>: queue and outbox</p></div>
+<div class="node n-core" style="left:410px; top:0px; width:360px; height:130px"><p class="mono"><b>sync_mailbox(inbox)</b></p><p class="sub">catch up before IDLE</p></div>
+<div class="node n-core" style="left:850px; top:0px; width:400px; height:130px"><p class="mono"><b>session.idle(wait, stop)</b></p><p class="sub">at most 25 min (<span class="mono">IDLE_REFRESH</span>)</p></div>
+<div class="node n-net" style="left:1330px; top:0px; width:334px; height:130px"><p class="mono"><b>imap.alice.example</b></p><p class="sub">IDLE, then DONE</p></div>
+<div class="node" style="left:0px; top:300px; width:330px; height:130px"><p><b>Back off</b></p><p class="sub">1 s, doubling, at most 5 min (<span class="mono">MAX_BACKOFF</span>)</p></div>
+<div class="node n-core" style="left:850px; top:300px; width:300px; height:130px"><p class="mono"><b>sync_mailbox(inbox)</b></p><p class="sub">then IDLE again</p></div>
+<div class="node n-core" style="left:1330px; top:300px; width:334px; height:130px"><p class="mono"><b>sync_other_folders</b></p><p class="sub">every 5 min (<span class="mono">folders_every</span>)</p></div>
+<x-connector class="ln" x1="330" y1="65" x2="410" y2="65"></x-connector>
+<x-connector class="ln" x1="770" y1="65" x2="850" y2="65"></x-connector>
+<x-connector class="ln-a" x1="1250" y1="65" x2="1330" y2="65" head="both"></x-connector>
+<x-connector class="ln-g" x1="1000" y1="130" x2="1000" y2="300"></x-connector>
+<x-connector class="ln-g" x1="1200" y1="130" x2="1330" y2="365" route="vh"></x-connector>
+<x-connector class="ln-d" x1="590" y1="130" x2="330" y2="365" route="vh"></x-connector>
+<x-connector class="ln" x1="165" y1="300" x2="165" y2="130"></x-connector>
+<p class="lbl lbl-g" style="left:872px; top:196px; width:116px; text-align:right">Changed</p>
+<p class="lbl" style="left:380px; top:378px; width:200px">any error</p>
+<p class="lbl" style="left:178px; top:196px; width:190px">sign in again</p>
+</div>
+<div class="split" style="grid-template-columns:1fr 1fr; gap:28px; margin-top:30px">
+<p class="small">Three failures in a row (<span class="mono">FAILURES_SHOWN</span>) put the reason in <span class="mono">SyncState.push_error</span>; it clears once IDLE waits again. A server without IDLE gets <span class="mono">sync_account</span> every 5 min (<span class="mono">POLL_INTERVAL</span>).</p>
+<div class="note why"><p class="tag">Why catch up first</p><p>IDLE reports only what changes after it starts: mail that came while reconnecting would wait for the next change.</p></div>
+</div>
+<p class="files"><b>Files</b>crates/regards-daemon/src/push.rs, crates/regards-imap/src/conn.rs, crates/regards-daemon/src/sync.rs</p>
+<aside>Once an account's first sync succeeds, spawn_one starts a watcher for it: push.rs, one task and one long-lived connection per account. watch_once signs in, then sends at once anything the operation queue and the outbox were holding for a retry, since the server clearly answers. It syncs the inbox to catch up, because IDLE only reports what changes after it starts, and sets push_active. idle_loop then waits in session.idle. It ends when the server reports new, changed or removed mail, then the inbox is synced and IDLE starts again; after 25 minutes, IDLE_REFRESH, since servers may drop an idle session after 30; or when the watcher is stopped. Every five minutes, SyncLimits::folders_every, it syncs the other folders on the same connection, so Sent from a phone or folders filled by server rules show up, then reselects the inbox. Any error ends the connection: run waits 1 second, doubling up to 5 minutes, and tries again. After three failures in a row the reason shows as push_error. Pressing Check for mail calls account.sync, which also calls reconnect_now to cut a wait short.</aside>
+</section>

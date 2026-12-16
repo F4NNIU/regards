@@ -31,8 +31,10 @@ import {
 } from "./accounts";
 import { type Action, type ActionHost, type Target, choose, messageActions, newSendersOf } from "./actions";
 import { AddAccountDialog } from "./AddAccount";
+import { accessAsker, usePendingAccessRequests } from "./AccessRequests";
 import { HoldsDialog, usePendingHolds } from "./AgentHolds";
 import { AskUpdates, useUpdateStatus } from "./UpdateCheck";
+import { AskMailApp } from "./MailAppAsk";
 import { Avatar } from "./Avatar";
 import { Composer } from "./Composer";
 import {
@@ -136,6 +138,7 @@ import {
 import { Welcome } from "./Welcome";
 import { Launch } from "./AppMark";
 import { t, tn } from "./i18n";
+import { serviceError } from "./i18n-daemon";
 
 /** How long an error notice stays. */
 const NOTICE_MS = 8000;
@@ -158,7 +161,7 @@ interface ServerFound {
 }
 
 /** While the first results of a search are on their way. */
-const SEARCHING: MessageFeed = { items: [], loading: true, error: null, more: false, loadMore: () => {} };
+const SEARCHING: MessageFeed = { items: [], loading: true, error: null, more: false, loadingMore: false, loadMore: () => {} };
 
 /** Where a part of the Smart Inbox leads back to: the inbox it was opened from. */
 const inboxOf = (view: Extract<View, { kind: "section" }>): View =>
@@ -298,6 +301,9 @@ export function App() {
   const [chooser, setChooser] = useState<Anchor | null>(null);
   // What agents asked for and is waiting for the person (Settings › Agents).
   const holds = usePendingHolds();
+  // Agents asking for access wait for the person too.
+  const accessRequests = usePendingAccessRequests();
+  const agentsWaiting = holds.length + accessRequests.length;
   // What agents wait for, decided over the mail (the "Agents are waiting" bubble).
   const [holdsOpen, setHoldsOpen] = useState(false);
   // Checking for updates: asked once, and a newer version shown when one is found.
@@ -1132,7 +1138,11 @@ export function App() {
   const busy = syncing || accounts.some((entry) => entry.sync?.running);
   const syncProblem =
     accounts
-      .map((entry) => entry.error ?? entry.sync?.last_error ?? (entry.sync?.push_error && t("Live updates stopped: {problem}", { problem: entry.sync.push_error })))
+      .map(
+        (entry) =>
+          serviceError(entry.error ?? entry.sync?.last_error) ??
+          (entry.sync?.push_error && t("Live updates stopped: {problem}", { problem: serviceError(entry.sync.push_error) })),
+      )
       .find(Boolean) ?? null;
   const syncNow = () => {
     setSyncing(true);
@@ -2102,6 +2112,24 @@ export function App() {
         onDoneAll={role === "inbox" || view.kind === "section" ? doneWith : undefined}
         onPalette={(actions, paletteTitle, about) => palette(actions, paletteTitle, about ? [senderEntry(about)] : [])}
         empty={empty}
+        footer={
+          inInbox && aside.length > 0 ? (
+            <button
+              type="button"
+              className="list-footer"
+              title={t("Set aside (Shift+A to add)")}
+              onClick={() => changeView({ kind: "marked", mark: "aside" })}
+            >
+              <span className="faces">
+                {aside.slice(0, 3).map((message) => (
+                  <Avatar key={message.id} person={message.from} size="xs" />
+                ))}
+              </span>
+              <span className="list-footer-text">{t("{count} set aside", { count: aside.length })}</span>
+              <Icon name="chevronRight" size={15} />
+            </button>
+          ) : undefined
+        }
         onSplit={layout.mode === "single" && layout.handle ? () => setLayout({ mode: "split" }) : undefined}
         own={ownAddresses}
         smart={smart}
@@ -2235,8 +2263,6 @@ export function App() {
     );
   }
 
-  const showBubble = inInbox && aside.length > 0 && !openItem && composer?.mode !== "full";
-  const asideFaces = aside.slice(0, 3);
   const framed = PLATFORM !== "linux";
   const sidebarProps = {
     mail,
@@ -2256,6 +2282,7 @@ export function App() {
       setOverlay(false);
       setAgentsMenu(anchor);
     },
+    agentsWaiting,
     onSync: syncNow,
     syncing: busy,
     syncProblem,
@@ -2288,6 +2315,7 @@ export function App() {
         `avatars-${appPrefs.avatars}`,
         `density-${appPrefs.density}`,
         `preview-${appPrefs.previewLines}`,
+        `unread-${appPrefs.unreadLook}`,
         appPrefs.sidebarCounts ? "" : "no-counts",
       ].join(" ")}
     >
@@ -2370,7 +2398,7 @@ export function App() {
                 {unsentNow.state === "uncertain"
                   ? t("“{subject}” may not have been sent. Check before sending it again.", { subject: unsentNow.subject || t("(no subject)") })
                   : unsentNow.last_error
-                    ? t("“{subject}” was not sent: {problem}", { subject: unsentNow.subject || t("(no subject)"), problem: unsentNow.last_error })
+                    ? t("“{subject}” was not sent: {problem}", { subject: unsentNow.subject || t("(no subject)"), problem: serviceError(unsentNow.last_error) })
                     : t("“{subject}” was not sent.", { subject: unsentNow.subject || t("(no subject)") })}
               </span>
               <button
@@ -2439,6 +2467,10 @@ export function App() {
               onAnswer={(on) => updates.status && updates.setStatus({ ...updates.status, checks: on })}
             />
           )}
+          {/* One question at a time: once updates are answered. */}
+          {updates.status?.checks != null && accounts.length > 0 && (
+            <AskMailApp hidden={composer?.mode === "full"} />
+          )}
           {updates.status?.available && composer?.mode !== "full" && (
             <button type="button" className="aside-bubble update" onClick={() => setSettings("support")}>
               <Icon name="refresh" size={15} />
@@ -2458,30 +2490,16 @@ export function App() {
                 : t("{count} accounts need you to sign in again", { count: signedOut.length })}
             </button>
           )}
-          {holds.length > 0 && composer?.mode !== "full" && (
+          {/* Without the sidebar's Agents button, which carries the count, a pill says so. */}
+          {agentsWaiting > 0 && !appPrefs.agentsButton && composer?.mode !== "full" && (
             <button
               type="button"
               className="aside-bubble agent-waiting"
-              title={holds.map((hold) => hold.description).join("\n")}
+              title={[...accessRequests.map(accessAsker), ...holds.map((hold) => hold.description)].join("\n")}
               onClick={() => setHoldsOpen(true)}
             >
               <Icon name="agent" size={15} />
-              {holds.length === 1 ? t("An agent is waiting for you") : t("Agents are waiting for you: {count}", { count: holds.length })}
-            </button>
-          )}
-          {showBubble && (
-            <button
-              type="button"
-              className="aside-bubble"
-              title={t("Set aside (Shift+A to add)")}
-              onClick={() => changeView({ kind: "marked", mark: "aside" })}
-            >
-              <span className="faces">
-                {asideFaces.map((message) => (
-                  <Avatar key={message.id} person={message.from} size="xs" />
-                ))}
-              </span>
-              {t("{count} set aside", { count: aside.length })}
+              {agentsWaiting === 1 ? t("An agent is waiting for you") : t("Agents are waiting for you: {count}", { count: agentsWaiting })}
             </button>
           )}
         </div>
@@ -2507,6 +2525,8 @@ export function App() {
       {agentsMenu && (
         <AgentsMenu
           anchor={agentsMenu}
+          waiting={agentsWaiting}
+          onWaiting={() => setHoldsOpen(true)}
           onSettings={() => setSettings("agents")}
           onConnect={setConnecting}
           onClose={() => setAgentsMenu(null)}
@@ -2612,7 +2632,8 @@ export function App() {
       )}
       {holdsOpen && (
         <HoldsDialog
-          accounts={accounts.map(({ account }) => ({ id: account.id, email: account.email }))}
+          accounts={accounts.map(({ account }) => ({ id: account.id, email: account.email, agent_access: account.agent_access ?? "off" }))}
+          confirm={confirm}
           onSettings={() => {
             setHoldsOpen(false);
             setSettings("agents");

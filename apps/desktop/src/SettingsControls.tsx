@@ -1,5 +1,7 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Icon, type IconName } from "./icons";
+import { Menu, type MenuRequest, anchorOf } from "./Menu";
 import { radioKeys, radioTab } from "./radios";
 import { t } from "./i18n";
 
@@ -29,20 +31,23 @@ export function Option({
   );
 }
 
-/** A few choices side by side. */
+/** A few choices side by side. `wide`: across the whole width, each choice the same size. */
 export function Choice<T extends string>({
   value,
   options,
   onChange,
   label,
+  wide,
 }: {
   value: T;
-  options: { id: T; label: string }[];
+  /** `detail`: a few quieter words after the label. */
+  options: { id: T; label: string; detail?: string }[];
   onChange: (value: T) => void;
   label: string;
+  wide?: boolean;
 }) {
   return (
-    <span className="choice" role="radiogroup" aria-label={label} onKeyDown={(event) => radioKeys(event)}>
+    <span className={wide ? "choice wide" : "choice"} role="radiogroup" aria-label={label} onKeyDown={(event) => radioKeys(event)}>
       {options.map((option, index) => (
         <button
           key={option.id}
@@ -54,6 +59,7 @@ export function Choice<T extends string>({
           onClick={() => onChange(option.id)}
         >
           {option.label}
+          {option.detail && <span className="muted">{option.detail}</span>}
         </button>
       ))}
     </span>
@@ -69,34 +75,93 @@ export function Toggle({ on, onChange, label }: { on: boolean; onChange: (on: bo
   );
 }
 
-/** One of several choices, in a dropdown. */
+/** A list this long gets a field to find an entry by typing. */
+const FILTER_FROM = 9;
+
+/**
+ * One of several choices, in a dropdown: a button that opens the app's own menu, with a check on the choice made.
+ * `className` gives the button its look where it is not a Settings row (a toolbar, a card, a form).
+ */
 export function Select<T extends string | number>({
   value,
   options,
   onChange,
   label,
+  className = "settings-select",
+  disabled,
+  placeholder,
+  title,
 }: {
   value: T;
-  options: { id: T; label: string }[];
+  /** `font`: a typeface to show the entry in (the composer's fonts). */
+  options: { id: T; label: string; font?: string }[];
   onChange: (value: T) => void;
   label: string;
+  className?: string;
+  disabled?: boolean;
+  /** What the button says while none of the options is the value. */
+  placeholder?: string;
+  title?: string;
 }) {
+  const [menu, setMenu] = useState<MenuRequest | null>(null);
+  const chosen = options.find((option) => option.id === value);
+  const button = useRef<HTMLButtonElement>(null);
+  const open = () => {
+    const element = button.current;
+    if (!element) return;
+    setMenu({
+      anchor: anchorOf(element),
+      label,
+      minWidth: element.offsetWidth,
+      filter: options.length >= FILTER_FROM ? t("Find in the list") : undefined,
+      entries: options.map((option) => ({
+        label: option.label,
+        font: option.font,
+        selected: option.id === value,
+        onSelect: () => onChange(option.id),
+      })),
+    });
+  };
   return (
-    <select
-      className="settings-select"
-      aria-label={label}
-      value={String(value)}
-      onChange={(event) => {
-        const chosen = options.find((option) => String(option.id) === event.target.value);
-        if (chosen) onChange(chosen.id);
-      }}
-    >
-      {options.map((option) => (
-        <option key={String(option.id)} value={String(option.id)}>
-          {option.label}
-        </option>
-      ))}
-    </select>
+    <>
+      <button
+        ref={button}
+        type="button"
+        className={`${className} select-button`}
+        title={title}
+        disabled={disabled}
+        role="combobox"
+        aria-haspopup="listbox"
+        aria-expanded={menu !== null}
+        aria-label={label}
+        onClick={open}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            open();
+          }
+        }}
+      >
+        {chosen ? (
+          <span className="select-value">{chosen.label}</span>
+        ) : (
+          <span className="select-value muted">{placeholder}</span>
+        )}
+        <Icon name="chevronDown" size={14} />
+      </button>
+      {/* Outside whatever holds the button: a label around it would take a click beside the list as a click on the button. */}
+      {menu &&
+        createPortal(
+          <Menu
+            request={menu}
+            onClose={() => {
+              setMenu(null);
+              button.current?.focus();
+            }}
+          />,
+          document.body,
+        )}
+    </>
   );
 }
 

@@ -80,13 +80,14 @@ describe("agent access", () => {
 describe("agent activity", () => {
   it("is reading, sorting or sending, by what was asked", () => {
     const kinds = Object.fromEntries(
-      ["message.get", "search.query", "draft.get", "message.archive", "sender.block", "draft.reply", "draft.send", "hold.get", "account.set_agent_access"].map(
+      ["message.get", "search.query", "contacts.search", "draft.get", "message.archive", "sender.block", "draft.reply", "draft.send", "hold.get", "account.set_agent_access"].map(
         (method) => [method, activityKind(method)],
       ),
     );
     expect(kinds).toEqual({
       "message.get": "reading",
       "search.query": "reading",
+      "contacts.search": "reading",
       "draft.get": "reading",
       "message.archive": "sorting",
       "sender.block": "sorting",

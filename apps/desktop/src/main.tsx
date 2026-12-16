@@ -3,17 +3,22 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { composerWindowDraft } from "./compose";
+import { refreshPhotos } from "./contacts";
 import { ComposerWindow } from "./ComposerWindow";
 import { ThreadWindow } from "./ThreadWindow";
 import { threadWindowMessage } from "./thread-window";
 import { applyTheme, savedTheme } from "./theme";
 import "./styles.css";
-import { spoken } from "./i18n";
+import { spoken, spokenTag } from "./i18n";
+import { installTooltips } from "./tooltips";
 
 applyTheme(savedTheme());
+installTooltips();
+// Avatars show photos from the person's contacts, when a contacts server is connected.
+void refreshPhotos();
 
 // Screen readers and spelling follow the app's language.
-document.documentElement.lang = spoken();
+document.documentElement.lang = spokenTag();
 const root = document.getElementById("root");
 if (!root) {
   throw new Error("missing #root element");

@@ -12,13 +12,16 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod agent_apps;
+mod applog;
 mod background;
 mod badge;
 mod command_line;
 mod compose_window;
+mod dev;
 mod drops;
 mod lang;
 mod links;
+mod mail_app;
 mod mail_frame;
 mod notify;
 mod snap;
@@ -31,10 +34,11 @@ use regards_core::paths::DataDirs;
 use regards_core::secret::Secret;
 use regards_ipc::launcher::{self, Connected, LaunchError, Launcher};
 use regards_ipc::protocol::{
-    AccountAddParams, AccountLoginParams, AccountRef, AccountRemoveParams, AccountSummary, AccountUpdateParams,
-    AgentAccess, AgentAccessParams, AgentActivityParams, AgentActivityResult, AgentSendParams, AsideParams,
-    AttachmentFiles, AttachmentPreview, AttachmentRef, AttachmentSaveAllParams, AttachmentSaveParams, CheckedServer,
-    ClientKind, ConnectionSecurity, ConversationIdsResult, CopyResult, DeleteResult, DiscoverParams, DiscoverResult,
+    AccessGrantParams, AccessRequestListResult, AccessRequestRef, AccessRequestView, AccountAddParams,
+    AccountLoginParams, AccountRef, AccountRemoveParams, AccountSummary, AccountUpdateParams, AgentAccess,
+    AgentAccessParams, AgentActivityParams, AgentActivityResult, AgentSendParams, AsideParams, AttachmentFiles,
+    AttachmentPreview, AttachmentRef, AttachmentSaveAllParams, AttachmentSaveParams, CheckedServer, ClientKind,
+    ConnectionSecurity, ConversationIdsResult, CopyResult, DeleteResult, DiscoverParams, DiscoverResult,
     DraftAttachFileParams, DraftAttachImageParams, DraftCreateParams, DraftDetachParams, DraftForwardParams,
     DraftImageAttached, DraftImagesResult, DraftListParams, DraftListResult, DraftRef, DraftReplyParams,
     DraftSendParams, DraftSendResult, DraftSetFromParams, DraftUpdateParams, DraftUseTemplateParams, DraftView,
@@ -46,14 +50,15 @@ use regards_ipc::protocol::{
     MuteParams, NoteAddParams, NoteAddResult, NoteListParams, NoteListResult, NoteRef, NoteRemoved,
     NoteSetEnabledParams, NoteSettings, NoteUpdateParams, NoteView, NotesForgotten, OauthFlowRef, OauthProvidersResult,
     OauthStartParams, OauthStartResult, OutboxListResult, OutboxRef, OutboxRescheduleParams, OutboxUndoResult,
-    PinParams, Principal, PriorityParams, RemindParams, SavedSearchListResult, SavedSearchOrderParams, SavedSearchRef,
-    SavedSearchSaveParams, SavedSearchView, Screening, ScreeningParams, SearchParams, SearchResult, Section,
-    SenderBlockParams, SenderBlockedResult, SenderImagesParams, SenderImagesResult, SenderQuietParams, SenderSetParams,
-    SenderSetResult, ServerCheckParams, ServerCheckResult, ServerSearchResult, ServerSettings, SetFlagsParams,
-    SetFlagsResult, SetLabelsParams, SetLabelsResult, SignatureListResult, SignatureRef, SignatureSaveParams,
-    SignatureView, SmartOverviewResult, SnoozeParams, SyncResult, TemplateListResult, TemplateRef, TemplateSaveParams,
-    TemplateView, ThreadView, UndoParams, UndoResult, UnsubscribeParams, UnsubscribeResult, View, ViewParams, codes,
-    methods,
+    PinParams, Principal, PriorityParams, RemindParams, RouteAddParams, RouteListResult, RouteRef, RuleListParams,
+    RuleListResult, RuleRef, RuleReorderParams, RuleRunParams, RuleRunResult, RuleSaveParams, RuleView,
+    SavedSearchListResult, SavedSearchOrderParams, SavedSearchRef, SavedSearchSaveParams, SavedSearchView, Screening,
+    ScreeningParams, SearchParams, SearchResult, Section, SenderBlockParams, SenderBlockedResult, SenderImagesParams,
+    SenderImagesResult, SenderQuietParams, SenderSetParams, SenderSetResult, ServerCheckParams, ServerCheckResult,
+    ServerSearchResult, ServerSettings, SetFlagsParams, SetFlagsResult, SetLabelsParams, SetLabelsResult,
+    SignatureListResult, SignatureRef, SignatureSaveParams, SignatureView, SmartOverviewResult, SnoozeParams,
+    SyncResult, TemplateListResult, TemplateRef, TemplateSaveParams, TemplateView, ThreadView, UndoParams, UndoResult,
+    UnsubscribeParams, UnsubscribeResult, View, ViewParams, codes, methods,
 };
 use regards_ipc::{Client, ClientError, UiToken};
 use serde::{Deserialize, Serialize};
@@ -399,6 +404,40 @@ async fn hold_reject(bridge: State<'_, Bridge>, id: i64) -> Result<HoldView, Str
         .map_err(describe)
 }
 
+/// What agents asked access for, still waiting (ADR-0012 §2).
+#[tauri::command]
+async fn access_requests(bridge: State<'_, Bridge>) -> Result<AccessRequestListResult, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(methods::ACCESS_REQUESTS, Value::Null)
+        .await
+        .map_err(describe)
+}
+
+/// Open these accounts to agents at `level`, as a request asked; none is lowered.
+#[tauri::command]
+async fn access_grant(
+    bridge: State<'_, Bridge>,
+    id: i64,
+    account_ids: Vec<String>,
+    level: AgentAccess,
+) -> Result<AccessRequestView, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(methods::ACCESS_GRANT, AccessGrantParams { id, account_ids, level })
+        .await
+        .map_err(describe)
+}
+
+#[tauri::command]
+async fn access_decline(bridge: State<'_, Bridge>, id: i64) -> Result<AccessRequestView, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(methods::ACCESS_DECLINE, AccessRequestRef { id })
+        .await
+        .map_err(describe)
+}
+
 #[tauri::command]
 async fn account_remove(bridge: State<'_, Bridge>, id: String) -> Result<(), String> {
     let mut client = bridge.connect().await?.client;
@@ -500,6 +539,242 @@ async fn people_forget(
         .map_err(describe)
 }
 
+/// Where an account's contacts server and its address books are, for a login (ADR-0022). Saves nothing.
+#[tauri::command]
+async fn contacts_discover(
+    bridge: State<'_, Bridge>,
+    account_id: String,
+    url: Option<String>,
+    username: Option<String>,
+    password: Option<Secret>,
+    mail_password: bool,
+) -> Result<regards_ipc::protocol::ContactsDiscoverResult, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(
+            methods::CONTACTS_DISCOVER,
+            regards_ipc::protocol::ContactsLoginParams {
+                account_id,
+                url,
+                username,
+                password,
+                mail_password,
+            },
+        )
+        .await
+        .map_err(describe)
+}
+
+/// Connect an account's contacts server, read-only, with these books (`None`: the suggested ones).
+#[tauri::command]
+async fn contacts_connect(
+    bridge: State<'_, Bridge>,
+    account_id: String,
+    url: Option<String>,
+    username: Option<String>,
+    password: Option<Secret>,
+    mail_password: bool,
+    books: Option<Vec<String>>,
+) -> Result<regards_ipc::protocol::ContactsSource, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(
+            methods::CONTACTS_CONNECT,
+            regards_ipc::protocol::ContactsConnectParams {
+                account_id,
+                url,
+                username,
+                password,
+                mail_password,
+                books,
+            },
+        )
+        .await
+        .map_err(describe)
+}
+
+/// Use these books of the account's contacts server, and not the others.
+#[tauri::command]
+async fn contacts_set_books(
+    bridge: State<'_, Bridge>,
+    account_id: String,
+    books: Vec<String>,
+) -> Result<regards_ipc::protocol::ContactsSource, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(
+            methods::CONTACTS_SET_BOOKS,
+            regards_ipc::protocol::ContactsBooksParams { account_id, books },
+        )
+        .await
+        .map_err(describe)
+}
+
+/// Forget an account's contacts server, its contacts and its password.
+#[tauri::command]
+async fn contacts_disconnect(bridge: State<'_, Bridge>, account_id: String) -> Result<Value, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(methods::CONTACTS_DISCONNECT, AccountRef { account_id })
+        .await
+        .map_err(describe)
+}
+
+/// Ask the account's contacts server for its address books again.
+#[tauri::command]
+async fn contacts_refresh_books(
+    bridge: State<'_, Bridge>,
+    account_id: String,
+) -> Result<regards_ipc::protocol::ContactsSource, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(methods::CONTACTS_REFRESH_BOOKS, AccountRef { account_id })
+        .await
+        .map_err(describe)
+}
+
+/// Sync the contacts now: one account's server, or every one.
+#[tauri::command]
+async fn contacts_sync(bridge: State<'_, Bridge>, account_id: Option<String>) -> Result<Value, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(
+            methods::CONTACTS_SYNC,
+            regards_ipc::protocol::ContactsSyncParams { account_id },
+        )
+        .await
+        .map_err(describe)
+}
+
+/// Pick a `.vcf` file with the system's file dialog and import it as one of
+/// the account's address books. The WebView never sees a path: the dialog
+/// runs here and the daemon reads the file. `None` if the person cancelled.
+#[tauri::command]
+async fn contacts_import(
+    app: AppHandle,
+    bridge: State<'_, Bridge>,
+    account_id: String,
+) -> Result<Option<regards_ipc::protocol::ContactsImportResult>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let picker = app
+        .dialog()
+        .file()
+        .set_title(lang::tr("Import contacts"))
+        .add_filter(lang::tr("Contacts (vCard)"), &["vcf", "vcard"]);
+    let picked = tauri::async_runtime::spawn_blocking(move || picker.blocking_pick_file())
+        .await
+        .map_err(|error| error.to_string())?;
+    let Some(path) = picked else { return Ok(None) };
+    let path = path.into_path().map_err(|error| error.to_string())?;
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(
+            methods::CONTACTS_IMPORT,
+            regards_ipc::protocol::ContactsImportParams {
+                account_id,
+                path: path.to_string_lossy().into_owned(),
+            },
+        )
+        .await
+        .map(Some)
+        .map_err(describe)
+}
+
+/// Hand a sender to the contacts app as a `.vcf` file. Regards never writes
+/// to the contacts server (ADR-0022), so the card is saved for the person to
+/// add where they keep their contacts. The path saved to, or None if they
+/// cancelled.
+#[tauri::command]
+async fn contact_save(app: AppHandle, name: String, address: String) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let address = address.trim();
+    let shown = if name.trim().is_empty() { address } else { name.trim() };
+    // A vCard's text values escape backslashes, semicolons, commas and line breaks.
+    let escaped = |text: &str| {
+        text.replace('\\', "\\\\")
+            .replace(';', "\\;")
+            .replace(',', "\\,")
+            .replace(['\r', '\n'], " ")
+    };
+    let card = format!(
+        "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:{}\r\nN:;{};;;\r\nEMAIL;TYPE=INTERNET:{}\r\nEND:VCARD\r\n",
+        escaped(shown),
+        escaped(shown),
+        address
+    );
+    let mut dialog = app
+        .dialog()
+        .file()
+        .set_title(lang::tr("Save contact"))
+        .set_file_name(regards_core::attachment::file_name(Some(&format!("{shown}.vcf")), ""))
+        .add_filter(lang::tr("Contacts (vCard)"), &["vcf"]);
+    if let Ok(downloads) = app.path().download_dir() {
+        dialog = dialog.set_directory(downloads);
+    }
+    let picked = tauri::async_runtime::spawn_blocking(move || dialog.blocking_save_file())
+        .await
+        .map_err(|error| error.to_string())?;
+    let Some(path) = picked else { return Ok(None) };
+    let path = path.into_path().map_err(|error| error.to_string())?;
+    std::fs::write(&path, card).map_err(|error| format!("could not save the contact: {error}"))?;
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+
+/// Remove a book imported from a file, with its contacts.
+#[tauri::command]
+async fn contacts_remove_import(bridge: State<'_, Bridge>, account_id: String, url: String) -> Result<Value, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(
+            methods::CONTACTS_REMOVE_IMPORT,
+            regards_ipc::protocol::ContactsBookRef { account_id, url },
+        )
+        .await
+        .map_err(describe)
+}
+
+/// Every account's contacts server, and the books imported from files.
+#[tauri::command]
+async fn contacts_status(bridge: State<'_, Bridge>) -> Result<regards_ipc::protocol::ContactsStatusResult, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(methods::CONTACTS_STATUS, Value::Null)
+        .await
+        .map_err(describe)
+}
+
+/// The contacts with an address, for the sender's card.
+#[tauri::command]
+async fn contacts_lookup(
+    bridge: State<'_, Bridge>,
+    address: String,
+) -> Result<regards_ipc::protocol::ContactsResult, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(
+            methods::CONTACTS_LOOKUP,
+            regards_ipc::protocol::ContactsLookupParams { address },
+        )
+        .await
+        .map_err(describe)
+}
+
+/// The photos of these addresses in the person's contacts, for avatars.
+#[tauri::command]
+async fn contacts_photos(
+    bridge: State<'_, Bridge>,
+    addresses: Vec<String>,
+) -> Result<regards_ipc::protocol::ContactsPhotosResult, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(
+            methods::CONTACTS_PHOTOS,
+            regards_ipc::protocol::ContactsPhotosParams { addresses },
+        )
+        .await
+        .map_err(describe)
+}
+
 /// How messages are shown (links without their tracking parameters …).
 #[tauri::command]
 async fn reading_settings(bridge: State<'_, Bridge>) -> Result<regards_ipc::protocol::ReadingSettings, String> {
@@ -585,6 +860,29 @@ async fn assistant_run(
                 all: all.unwrap_or(false),
             },
         )
+        .await
+        .map_err(describe)
+}
+
+/// The model servers answering on this computer, and the models each lists.
+#[tauri::command]
+async fn assistant_local_servers(
+    bridge: State<'_, Bridge>,
+) -> Result<Vec<regards_ipc::protocol::LocalModelServer>, String> {
+    let mut client = bridge.connect().await?.client;
+    let found: regards_ipc::protocol::AssistantLocalServers = client
+        .call(methods::ASSISTANT_LOCAL_SERVERS, Value::Null)
+        .await
+        .map_err(describe)?;
+    Ok(found.servers)
+}
+
+/// One word asked of the chosen model, with no mail: does it answer?
+#[tauri::command]
+async fn assistant_check(bridge: State<'_, Bridge>) -> Result<regards_ipc::protocol::AssistantCheck, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(methods::ASSISTANT_CHECK, Value::Null)
         .await
         .map_err(describe)
 }
@@ -1638,6 +1936,53 @@ async fn saved_search_remove(bridge: State<'_, Bridge>, id: i64) -> Result<(), S
     Ok(())
 }
 
+/// Folder rules: sort incoming inbox mail into folders automatically.
+#[tauri::command]
+async fn rule_list(bridge: State<'_, Bridge>, account_id: Option<String>) -> Result<RuleListResult, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(methods::RULE_LIST, RuleListParams { account_id })
+        .await
+        .map_err(describe)
+}
+
+#[tauri::command]
+async fn rule_save(bridge: State<'_, Bridge>, rule: RuleSaveParams) -> Result<RuleView, String> {
+    let mut client = bridge.connect().await?.client;
+    client.call(methods::RULE_SAVE, rule).await.map_err(describe)
+}
+
+#[tauri::command]
+async fn rule_reorder(bridge: State<'_, Bridge>, account_id: String, ids: Vec<i64>) -> Result<Value, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(methods::RULE_REORDER, RuleReorderParams { account_id, ids })
+        .await
+        .map_err(describe)
+}
+
+#[tauri::command]
+async fn rule_remove(bridge: State<'_, Bridge>, id: i64) -> Result<Value, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(methods::RULE_REMOVE, RuleRef { id })
+        .await
+        .map_err(describe)
+}
+
+#[tauri::command]
+async fn rule_run(
+    bridge: State<'_, Bridge>,
+    account_id: String,
+    rule_id: Option<i64>,
+) -> Result<RuleRunResult, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(methods::RULE_RUN, RuleRunParams { account_id, rule_id })
+        .await
+        .map_err(describe)
+}
+
 /// Templates: text to start a message with, by name.
 #[tauri::command]
 async fn template_list(bridge: State<'_, Bridge>) -> Result<TemplateListResult, String> {
@@ -1687,6 +2032,45 @@ async fn identity_list(bridge: State<'_, Bridge>, account_id: String) -> Result<
 async fn identity_save(bridge: State<'_, Bridge>, identity: IdentitySaveParams) -> Result<IdentityView, String> {
     let mut client = bridge.connect().await?.client;
     client.call(methods::IDENTITY_SAVE, identity).await.map_err(describe)
+}
+
+/// An account's declared routes: mail written to another account's identity
+/// arrives here and goes out from that identity without asking. `ui` only on
+/// the daemon side; an agent never sees or changes them.
+#[tauri::command]
+async fn route_list(bridge: State<'_, Bridge>, account_id: String) -> Result<RouteListResult, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(methods::ROUTE_LIST, AccountRef { account_id })
+        .await
+        .map_err(describe)
+}
+
+/// Declare a route: mail written to the identity lands in the account's
+/// mailbox, and is answered and forwarded from that identity.
+#[tauri::command]
+async fn route_add(bridge: State<'_, Bridge>, account_id: String, identity_id: i64) -> Result<Value, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(
+            methods::ROUTE_ADD,
+            RouteAddParams {
+                account_id,
+                identity_id,
+            },
+        )
+        .await
+        .map_err(describe)
+}
+
+/// Forget a declared route.
+#[tauri::command]
+async fn route_remove(bridge: State<'_, Bridge>, id: i64) -> Result<Value, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(methods::ROUTE_REMOVE, RouteRef { id })
+        .await
+        .map_err(describe)
 }
 
 /// Signatures (ADR-0021): a list for every account.
@@ -1927,7 +2311,7 @@ async fn forward_changes(app: AppHandle) {
                     app.state::<badge::Badge>().poke();
                 }
             }
-            Err(error) => eprintln!("change feed unavailable: {error}"),
+            Err(error) => applog::app_log!("change feed unavailable: {error}"),
         }
         tokio::time::sleep(backoff).await;
         backoff = (backoff * 2).min(Duration::from_secs(30));
@@ -1999,25 +2383,10 @@ fn unlocked(lock: &std::path::Path) -> bool {
     }
 }
 
-/// Everything in the data directory but the erase marker; whether all went.
+/// Everything in the data directory but the erase marker (and, on Windows,
+/// the programs installed in that same folder); whether all went.
 fn remove_all_but_marker(dirs: &DataDirs) -> bool {
-    let Ok(entries) = std::fs::read_dir(dirs.data()) else {
-        return true;
-    };
-    let mut all = true;
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path == dirs.erase_marker() {
-            continue;
-        }
-        let removed = if path.is_dir() {
-            std::fs::remove_dir_all(&path)
-        } else {
-            std::fs::remove_file(&path)
-        };
-        all &= removed.is_ok();
-    }
-    all
+    dirs.remove_kept(&[dirs.erase_marker()]) == 0
 }
 
 /// Quit Regards fully, as the tray's Quit does: the app's own daemon stops
@@ -2077,6 +2446,10 @@ fn notifications_set(background: State<'_, background::Background>, on: bool) ->
 }
 
 fn main() {
+    applog::start(DataDirs::resolve().ok().as_ref());
+    // A development build is its own app, beside the installed one.
+    let mut context = tauri::generate_context!();
+    dev::separate(&mut context);
     let app = tauri::Builder::default()
         // Must come first: a second app instance would replace this one's daemon.
         .plugin(tauri_plugin_dialog::init())
@@ -2094,6 +2467,9 @@ fn main() {
         ))
         // Used from Rust only, as above.
         .plugin(tauri_plugin_notification::init())
+        // Installs a later version when the person asks (updates.rs). Used from
+        // Rust only, as above; it asks nothing of the network by itself.
+        .plugin(tauri_plugin_updater::Builder::new().build())
         // The main window's size, place and maximised state, put back when it is
         // first shown (background::show). Composer windows are not kept.
         .plugin(
@@ -2118,9 +2494,11 @@ fn main() {
             tauri::async_runtime::spawn(updates::run(app.handle().clone()));
             tauri::async_runtime::spawn(badge::run(app.handle().clone()));
             background::setup(app)?;
-            // Installers register the scheme; a development build does it itself.
-            #[cfg(all(debug_assertions, any(windows, target_os = "linux")))]
-            let _ = app.deep_link().register_all();
+            // Installers register the scheme; a development build does it
+            // itself, unless another program has it, such as the installed app.
+            if cfg!(debug_assertions) && dev::may_take_links("regards") {
+                let _ = app.deep_link().register_all();
+            }
             let handle = app.handle().clone();
             app.deep_link().on_open_url(move |event| {
                 links::open(&handle, event.urls().iter().map(ToString::to_string), false);
@@ -2152,6 +2530,7 @@ fn main() {
                 if window.state::<background::Background>().on() {
                     let _ = window.hide();
                     window.state::<background::Background>().hidden(window.app_handle());
+                    background::park_later(window.app_handle());
                 } else {
                     background::close_main(window.app_handle());
                 }
@@ -2165,6 +2544,7 @@ fn main() {
             drops::draft_attach_dropped,
             background_get,
             background_set,
+            background::window_keep,
             notifications_get,
             notifications_set,
             account_list,
@@ -2178,12 +2558,25 @@ fn main() {
             system::open_url,
             system::open_in_agent,
             system::add_to_cursor,
+            system::add_to_lm_studio,
             agent_apps::agent_apps_found,
             command_line::command_line,
             account_update,
             account_set_login,
             people_suggest,
             people_forget,
+            contacts_discover,
+            contacts_connect,
+            contacts_set_books,
+            contacts_refresh_books,
+            contacts_disconnect,
+            contacts_sync,
+            contacts_status,
+            contacts_import,
+            contacts_remove_import,
+            contact_save,
+            contacts_lookup,
+            contacts_photos,
             compose_window::composer_window,
             compose_window::composer_window_open,
             background::set_language,
@@ -2196,11 +2589,13 @@ fn main() {
             set_assistant_settings,
             assistant_preview,
             assistant_run,
+            assistant_local_servers,
+            assistant_check,
             prefetch_get,
             prefetch_set,
             account_set_auto_copy,
-            links::mail_app_status,
-            links::make_mail_app,
+            mail_app::mail_app_status,
+            mail_app::make_mail_app,
             badge::badge_settings,
             badge::set_badge_settings,
             support::support_settings,
@@ -2213,6 +2608,7 @@ fn main() {
             updates::update_set_checks,
             updates::update_check,
             updates::update_open,
+            updates::update_install,
             account_oauth_providers,
             account_oauth_start,
             account_oauth_finish,
@@ -2227,6 +2623,9 @@ fn main() {
             hold_list,
             hold_approve,
             hold_reject,
+            access_requests,
+            access_grant,
+            access_decline,
             account_sync,
             account_resync,
             mailbox_list,
@@ -2289,6 +2688,9 @@ fn main() {
             draft_update,
             draft_delete,
             draft_set_from,
+            route_list,
+            route_add,
+            route_remove,
             identity_list,
             draft_elsewhere,
             draft_adopt,
@@ -2296,6 +2698,11 @@ fn main() {
             saved_search_save,
             saved_search_reorder,
             saved_search_remove,
+            rule_list,
+            rule_save,
+            rule_reorder,
+            rule_remove,
+            rule_run,
             template_list,
             template_save,
             draft_use_template,
@@ -2322,7 +2729,7 @@ fn main() {
             outbox_send_again,
             outbox_dismiss
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("failed to start the Regards desktop app");
 
     app.run(|app, event| match event {
@@ -2333,9 +2740,14 @@ fn main() {
                 let _ = tokio::time::timeout(Duration::from_secs(3), bridge.stop_own_daemon()).await;
             });
         }
+        // The main window was let go in the tray, or not made at login: its
+        // message windows closing do not quit Regards.
+        RunEvent::ExitRequested { code: None, api, .. } if background::parked() => api.prevent_exit(),
         // The Dock icon, clicked while the window is hidden.
         #[cfg(target_os = "macos")]
-        RunEvent::Reopen { .. } => background::show(app),
+        RunEvent::Reopen { .. } => {
+            background::show(app);
+        }
         _ => {}
     });
 }

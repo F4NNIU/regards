@@ -32,6 +32,7 @@ import { type NewMail, type NotificationSettings, notificationSettings, setNotif
 import type { ServiceCheck } from "./mail";
 import { ACCOUNT_COLOURS, COLOUR_NAMES, type Prefs, ZOOMS, accountColour, accountLabel, setPrefs, usePrefs } from "./prefs";
 import { t } from "./i18n";
+import { composing } from "./ime";
 import { MOD_KEY, commandHint } from "./shortcuts";
 import { LinkRow, Option, Select, SubPageHead, Toggle } from "./SettingsControls";
 import { SignaturesPage } from "./SignaturesPage";
@@ -42,6 +43,7 @@ import { type Theme, applyTheme, savedTheme } from "./theme";
 import { AboutUpdates } from "./UpdateCheck";
 import { LicencesPage } from "./LicencesPage";
 import { EraseEverything } from "./EraseEverything";
+import { TimeInput } from "./TimePicker";
 
 /** Where the project lives, for help and reports. */
 const PROJECT_URL = "https://github.com/lucienPochon/regards";
@@ -76,7 +78,7 @@ export function GeneralPage({ accounts }: { accounts: AccountSummary[] }) {
     <>
       <h3>{t("General")}</h3>
       {error && <p className="error" role="alert">{error}</p>}
-      <Option icon="text" label={t("Language")} description={t("Regards in English or in French. Like this computer: French on a computer set to French, English otherwise.")}>
+      <Option icon="text" label={t("Language")} description={t("Regards in English, French or Simplified Chinese. Like this computer: the computer's language when it is one of these, English otherwise.")}>
         <Select
           label={t("Language")}
           value={prefs.language}
@@ -84,6 +86,7 @@ export function GeneralPage({ accounts }: { accounts: AccountSummary[] }) {
             { id: "system", label: t("Like this computer") },
             { id: "en", label: "English" },
             { id: "fr", label: "Français" },
+            { id: "zh", label: "简体中文" },
           ]}
           onChange={(language) => {
             setPrefs({ language });
@@ -245,9 +248,10 @@ export function GeneralPage({ accounts }: { accounts: AccountSummary[] }) {
 }
 
 /**
- * Regards as the mail app: email links (mailto:) on web pages and in other apps
- * open a new message here. Registered only when the person asks; on Windows the
- * system's Default apps then opens to confirm, and on macOS Mail's settings choose.
+ * Regards as the default mail app: email links (mailto:) on web pages and in
+ * other apps open a new message here. Only when the person asks (here, or once
+ * in the main window: MailAppAsk.tsx); on Windows the system's Default apps then
+ * opens to choose it, and on macOS Mail's settings choose.
  */
 function MailApp() {
   const [status, setStatus] = useState<MailAppStatus | null>(null);
@@ -262,6 +266,8 @@ function MailApp() {
   }, []);
   const make = () => {
     setError(null);
+    // Answered here: the main window does not ask as well.
+    setPrefs({ mailAppAsked: true });
     makeMailApp().then(
       () => {
         setAsked(true);
@@ -281,7 +287,7 @@ function MailApp() {
           ? t("Confirm it in Default apps, which just opened: choose Regards for MAILTO.")
           : t("Email links on web pages and in other apps would open a new message here.");
   return (
-    <Option icon="mail" label={t("Mail app")} description={description}>
+    <Option icon="mail" label={t("Default mail app")} description={description}>
       {status.registered ? (
         <span className="muted mail-app-yes">
           <Icon name="check" size={15} />
@@ -290,7 +296,7 @@ function MailApp() {
       ) : (
         status.can_register && (
           <button type="button" className="btn small" onClick={make}>
-            {t("Make Regards your mail app")}
+            {t("Make Regards your default mail app")}
           </button>
         )
       )}
@@ -424,6 +430,18 @@ export function AppearancePage({
           onChange={(value) => onLayout({ locked: value === "open" })}
         />
       </Option>
+      <Option icon="folder" label={t("Accounts in the sidebar")} description={t("Where each account's folders show.")}>
+        <Select
+          label={t("Accounts in the sidebar")}
+          value={prefs.sidebarAccounts}
+          options={[
+            { id: "section", label: t("A list of accounts") },
+            { id: "switcher", label: t("One account at a time") },
+            { id: "inbox", label: t("Under the inbox") },
+          ]}
+          onChange={(sidebarAccounts) => setPrefs({ sidebarAccounts })}
+        />
+      </Option>
       <Option icon="text" label={t("List density")} description={t("When the list fills the window.")}>
         <Select
           label={t("List density")}
@@ -448,6 +466,18 @@ export function AppearancePage({
           onChange={(avatars) => setPrefs({ avatars })}
         />
       </Option>
+      <Option icon="image" label={t("Photos from your contacts")} description={t("On the people in your address books, instead of their initials.")}>
+        <Select
+          label={t("Photos from your contacts")}
+          value={prefs.photos}
+          options={[
+            { id: "everywhere", label: t("In the list and on cards") },
+            { id: "cards", label: t("On cards only") },
+            { id: "nowhere", label: t("Nowhere") },
+          ]}
+          onChange={(photos) => setPrefs({ photos })}
+        />
+      </Option>
       <Option icon="text" label={t("Preview lines")} description={t("Lines of each message's start in the list, when it is beside the reader.")}>
         <Select
           label={t("Preview lines")}
@@ -458,6 +488,17 @@ export function AppearancePage({
             { id: 2, label: t("2 lines") },
           ]}
           onChange={(previewLines) => setPrefs({ previewLines: previewLines as Prefs["previewLines"] })}
+        />
+      </Option>
+      <Option icon="circleFilled" label={t("Unread mail")} description={t("How unread messages stand out in the list.")}>
+        <Select
+          label={t("Unread mail")}
+          value={prefs.unreadLook}
+          options={[
+            { id: "band", label: t("A green band") },
+            { id: "plain", label: t("A dot and bold only") },
+          ]}
+          onChange={(unreadLook) => setPrefs({ unreadLook })}
         />
       </Option>
       <LinkRow
@@ -779,13 +820,12 @@ function PresetsPage({ picker, onBack }: { picker: Picker; onBack: () => void })
               <span>{def.when}</span>
             </span>
             {def.time && (
-              <input
-                type="time"
-                className="settings-select preset-time"
-                aria-label={t("Time for {choice}", { choice: def.label })}
+              <TimeInput
+                className="preset-time"
+                label={t("Time for {choice}", { choice: def.label })}
                 value={current[def.id]?.time ?? def.time}
                 disabled={!on}
-                onChange={(event) => event.target.value && change(def.id, { time: event.target.value })}
+                onChange={(time) => change(def.id, { time })}
               />
             )}
             <Toggle label={`Offer ${def.label}`} on={on} onChange={(value) => change(def.id, { on: value })} />
@@ -1068,7 +1108,7 @@ function AutoCopyRow({ account, label }: { account: AccountSummary; label: strin
             }}
             onBlur={() => save(kind, address)}
             onKeyDown={(event) => {
-              if (event.key === "Enter") event.currentTarget.blur();
+              if (event.key === "Enter" && !composing(event)) event.currentTarget.blur();
             }}
           />
         )}

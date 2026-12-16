@@ -2,6 +2,8 @@
 
 Regards is a local-first, open-source email client for **Windows, macOS and Linux**. It offers a calm, sectioned inbox, done / pin / set aside, snooze, reminders, send later, undo everywhere, and a safe interface for AI agents. It is built with a Rust core, Tauri 2 and React.
 
+**Website:** [regards-two.vercel.app](https://regards-two.vercel.app) ([en français](https://regards-two.vercel.app/fr/))
+
 > **Status: pre-alpha.** It reads, sorts and sends mail every day, but has no signed installers or live tests on real providers yet. What works today:
 > - **Accounts:** any IMAP host with a password or app password (kept in the OS credential store), changed in place when it rotates; Microsoft and Google sign-in (OAuth) in builds made with their client ids ([docs/oauth-setup.md](docs/oauth-setup.md)).
 > - **Sync:** every folder, newest first and then older mail in the background. New inbox mail arrives by push (IMAP IDLE); the other folders follow within minutes.
@@ -24,6 +26,7 @@ Regards is a local-first, open-source email client for **Windows, macOS and Linu
 - **Regards 1.0 is fully local:** no Regards servers and no telemetry. Sending while the computer is off arrives in 1.1 ([ADR-0019](docs/adr/0019-send-while-off-in-1-1.md)).
 
 All architecture decisions are in [`docs/adr/`](docs/adr/README.md). Research is in [`docs/research/`](docs/research/README.md).
+A course in slides for contributors walks through the code itself, part by part: [`docs/course/`](docs/course/README.md).
 
 ## Build from source
 
@@ -45,6 +48,8 @@ Tests against a real IMAP server are opt-in. They run in CI against Dovecot in D
 REGARDS_TEST_IMAP=localhost:31993 REGARDS_TEST_IMAP_CA=/path/to/ca.pem \
   cargo test -p regards-imap -p regards-daemon -- --ignored live_
 ```
+
+The contacts test runs the same way against a real CardDAV server, Radicale in CI (see the `Radicale` step in [`ci.yml`](.github/workflows/ci.yml)): add `REGARDS_TEST_CARDDAV=https://localhost:35232/` and `REGARDS_TEST_CARDDAV_CA=/path/to/ca.pem`, and `REGARDS_TEST_CARDDAV_USER` and `REGARDS_TEST_CARDDAV_PASSWORD` if the user is not `ada` with the password `pass`.
 
 Desktop app (development mode with hot reload):
 
@@ -70,7 +75,7 @@ regards daemon stop
 regards version
 ```
 
-A daemon started in the background logs to `logs/daemon.log` in the data directory.
+A daemon started in the background logs to `logs/daemon.log` in the data directory. The desktop app logs what it could not do, and where it stopped if it ever does, to `logs/app.log` beside it. Neither holds mail, passwords, tokens or addresses, and Settings › Support › export puts both in a file you choose.
 
 ### Add a mail account
 
@@ -90,16 +95,22 @@ Release builds ignore `REGARDS_DEV_EXTRA_CA`.
 
 **The desktop app owns the daemon it uses.** Only a daemon the app started itself can give it desktop access ([ADR-0006](docs/adr/0006-local-ipc-and-security.md)). When the app finds a daemon started some other way, for example by `regards daemon run`, it replaces it with its own. Closing the window leaves Regards in the tray (background mode, on by default), so mail keeps arriving and scheduled mail goes out; Quit stops the app and its daemon.
 
-During development, point Regards at a throwaway data directory so it never touches real data:
+**A development build keeps its own data.** A debug build (`npm run tauri dev`, `cargo run`) uses `Regards-dev` beside the installed app's data directory: `%LOCALAPPDATA%\Regards-dev` on Windows, `~/Library/Application Support/Regards-dev` on macOS, `$XDG_DATA_HOME/Regards-dev` on Linux. So it never opens or migrates the installed app's mail. For a clean start, point it at a throwaway data directory instead:
 
 ```sh
 REGARDS_DATA_DIR=/tmp/regards-dev regards daemon run      # macOS / Linux
 $env:REGARDS_DATA_DIR="$env:TEMP\regards-dev"; regards daemon run   # Windows PowerShell
 ```
 
+**It runs beside the installed app.** A debug build of the desktop app is a second app, `app.regards.desktop.dev`, with its own WebView data, and it says "Regards (dev)" in its title and in the tray. It makes `regards://` links its own only while no other program has them, so the installed app keeps its links.
+
 Set `REGARDS_LOG=debug` for verbose daemon logs.
 
 `daemon status` exit codes: `0` running, `3` not running. `daemon run` exits with `4` when another daemon already owns the data directory.
+
+## Code signing policy
+
+The Windows installers are to be signed through the SignPath Foundation's free programme for open-source projects. What is signed, by whom and how: [Code signing policy](docs/code-signing.md).
 
 ## Contributing
 

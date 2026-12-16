@@ -1,6 +1,8 @@
 import { type FormEvent, useState } from "react";
 import { type AccountSummary, type ConnectionSecurity, type LoginInput, type ServerSettings, setLogin } from "./accounts";
 import { t } from "./i18n";
+import { Select } from "./SettingsControls";
+import { PortInput, SecretInput, portOk } from "./Fields";
 
 const SECURITY: Record<ConnectionSecurity, string> = { tls: "TLS", starttls: "STARTTLS" };
 
@@ -100,17 +102,15 @@ function LoginForm({
       setChecking(false);
     }
   };
-  const ready = servers ? input.imapHost.trim() !== "" : (input.password ?? "") !== "";
+  const ready = servers ? input.imapHost.trim() !== "" && portOk(input.imapPort) && portOk(input.smtpPort) : (input.password ?? "") !== "";
 
   return (
     <form className="account-form login-form" onSubmit={submit}>
       <label>
         {servers ? t("Password, if it changed") : t("New password")}
-        <input
-          className="input"
-          type="password"
+        <SecretInput
           value={input.password ?? ""}
-          onChange={(event) => set("password", event.target.value === "" ? null : event.target.value)}
+          onChange={(password) => set("password", password === "" ? null : password)}
           placeholder={servers ? t("Leave empty to keep the saved one") : t("The password for {account}", { account: account.email })}
           autoComplete="current-password"
           autoFocus={!servers}
@@ -136,14 +136,7 @@ function LoginForm({
             </label>
             <label className="port">
               {t("Port")}
-              <input
-                className="input"
-                type="number"
-                min={1}
-                max={65535}
-                value={input.imapPort}
-                onChange={(event) => set("imapPort", Number(event.target.value))}
-              />
+              <PortInput value={input.imapPort} onChange={(port) => set("imapPort", port)} />
             </label>
           </fieldset>
           <fieldset>
@@ -161,28 +154,22 @@ function LoginForm({
             </label>
             <label className="port">
               {t("Port")}
-              <input
-                className="input"
-                type="number"
-                min={1}
-                max={65535}
-                value={input.smtpPort}
-                onChange={(event) => set("smtpPort", Number(event.target.value))}
-              />
+              <PortInput value={input.smtpPort} onChange={(port) => set("smtpPort", port)} />
             </label>
             <label className="security">
               {t("Security")}
-              <select
+              <Select
                 className="input"
+                label={t("Security")}
                 value={input.smtpSecurity}
-                onChange={(event) => {
-                  const security = event.target.value as ConnectionSecurity;
-                  setInput((now) => ({ ...now, smtpSecurity: security, smtpPort: security === "tls" ? 465 : 587 }));
-                }}
-              >
-                <option value="starttls">{t("STARTTLS")}</option>
-                <option value="tls">{t("TLS")}</option>
-              </select>
+                options={[
+                  { id: "starttls", label: t("STARTTLS") },
+                  { id: "tls", label: t("TLS") },
+                ]}
+                onChange={(security: ConnectionSecurity) =>
+                  setInput((now) => ({ ...now, smtpSecurity: security, smtpPort: security === "tls" ? 465 : 587 }))
+                }
+              />
             </label>
           </fieldset>
           <label>

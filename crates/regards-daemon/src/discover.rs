@@ -259,7 +259,7 @@ async fn mx(resolver: &TokioResolver, domain: &str) -> Vec<String> {
         .collect()
 }
 
-async fn srv(resolver: &TokioResolver, name: &str) -> Vec<(u16, String, u16)> {
+pub(crate) async fn srv(resolver: &TokioResolver, name: &str) -> Vec<(u16, String, u16)> {
     let Ok(Ok(found)) = tokio::time::timeout(DNS_WAIT, resolver.srv_lookup(name)).await else {
         return Vec::new();
     };

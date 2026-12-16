@@ -2,13 +2,16 @@
 
 use crate::token::UiToken;
 pub use regards_core::agents::Access as AgentAccess;
-pub use regards_core::assistant::{Kind as AssistantKind, Task as AssistantTask};
+pub use regards_core::assistant::{Kind as AssistantKind, LocalApp as LocalModelApp, Task as AssistantTask};
 use regards_core::body::Attachment;
 pub use regards_core::compose::{AutoCopy, CopyKind, SendCheck};
 pub use regards_core::executor::Executor;
-use regards_core::headers::Person;
+pub use regards_core::headers::Person;
 use regards_core::mailbox::Role;
 pub use regards_core::oauth::Provider;
+pub use regards_core::rules::{
+    Condition as RuleCondition, Field as RuleField, MatchMode as RuleMatchMode, Operator as RuleOperator,
+};
 use regards_core::secret::Secret;
 pub use regards_core::smart::{Policy, Reason, Screening, Section};
 use serde::{Deserialize, Serialize};
@@ -129,11 +132,12 @@ pub mod methods {
     /// read) covers. `ui` only, as `thread.get`.
     pub const MESSAGE_CONVERSATION_IDS: &str = "message.conversation_ids";
     /// Each message's Gmail labels: the label folders holding a copy of it,
-    /// and labels added here not synced back yet. `ui` only for now.
+    /// and labels added here not synced back yet. Agents need `read`.
     pub const MESSAGE_LABELS: &str = "message.labels";
     /// Add and remove Gmail labels: a label added is a copy in its folder, one
     /// removed is that copy deleted. Applied at once, sent by the operation
-    /// queue. `ui` only.
+    /// queue, and undoable. Agents need `triage`, and only on a Gmail account:
+    /// elsewhere the copy in a folder may be the only one.
     pub const MESSAGE_SET_LABELS: &str = "message.set_labels";
     /// Mark messages read or unread, flagged or not. Applied at once, sent to the
     /// server by the operation queue (ADR-0010). `ui` only for now.
@@ -235,6 +239,15 @@ pub mod methods {
     pub const IDENTITY_MAKE_DEFAULT: &str = "identity.make_default";
     /// Set an identity's default signature, or none (ADR-0021). `ui` only.
     pub const IDENTITY_SET_SIGNATURE: &str = "identity.set_signature";
+    /// The account's declared routes: mail written to another account's
+    /// identity arrives in this account's mailbox, and is answered and
+    /// forwarded from that identity without asking. `ui` only.
+    pub const ROUTE_LIST: &str = "route.list";
+    /// Declare that mail written to another account's identity goes out
+    /// from it. `ui` only.
+    pub const ROUTE_ADD: &str = "route.add";
+    /// Take a declaration back. `ui` only.
+    pub const ROUTE_REMOVE: &str = "route.remove";
     /// Signatures (ADR-0021): a list for every account, each identity using
     /// one as its default. `ui` only, like the two below.
     pub const SIGNATURE_LIST: &str = "signature.list";
@@ -266,6 +279,10 @@ pub mod methods {
     /// What helps write to someone: the person's voice, and what the account
     /// knows of the other person ([`MemoryResult`](super::MemoryResult)). Agents: Read.
     pub const MEMORY_GET: &str = "memory.get";
+    /// What the server has not been told yet of the changes made here, and
+    /// what it refused lately ([`ServerStatusResult`](super::ServerStatusResult)):
+    /// a change is made on this device at once, then sent. Agents: Read.
+    pub const SERVER_STATUS: &str = "server.status";
     /// Drafts in the server's Drafts folders written elsewhere (another
     /// device, webmail), to pick up. `ui` only.
     pub const DRAFT_ELSEWHERE: &str = "draft.elsewhere";
@@ -280,6 +297,16 @@ pub mod methods {
     pub const SAVED_SEARCH_REORDER: &str = "saved_search.reorder";
     /// Forget a saved search; its mail stays. `ui` only.
     pub const SAVED_SEARCH_REMOVE: &str = "saved_search.remove";
+    /// Folder rules, in priority order. `ui` only.
+    pub const RULE_LIST: &str = "rule.list";
+    /// Add a folder rule (no `id`), or change one. `ui` only.
+    pub const RULE_SAVE: &str = "rule.save";
+    /// Put an account's folder rules in this order. `ui` only.
+    pub const RULE_REORDER: &str = "rule.reorder";
+    /// Remove a folder rule; mail already moved stays where it is. `ui` only.
+    pub const RULE_REMOVE: &str = "rule.remove";
+    /// Run an account's enabled rules (or one rule) on mail currently in its inbox. `ui` only.
+    pub const RULE_RUN: &str = "rule.run";
     pub const TEMPLATE_LIST: &str = "template.list";
     /// Add a template (without `id`) or change one.
     pub const TEMPLATE_SAVE: &str = "template.save";
@@ -324,6 +351,50 @@ pub mod methods {
     /// Stop suggesting someone (a mistyped address, say) until there is new
     /// mail with them ([`PeopleForgetResult`](super::PeopleForgetResult)). `ui` only.
     pub const PEOPLE_FORGET: &str = "people.forget";
+    /// Look for an account's contacts server (ADR-0022) with a login, saving
+    /// nothing: [`ContactsDiscoverResult`](super::ContactsDiscoverResult).
+    /// Takes [`ContactsLoginParams`](super::ContactsLoginParams). `ui` only,
+    /// like the five below.
+    pub const CONTACTS_DISCOVER: &str = "contacts.discover";
+    /// Connect an account's contacts server, read-only
+    /// ([`ContactsConnectParams`](super::ContactsConnectParams)): the login
+    /// is kept and the books chosen are synced. Returns its
+    /// [`ContactsSource`](super::ContactsSource).
+    pub const CONTACTS_CONNECT: &str = "contacts.connect";
+    /// Use these books of the server, and not the others
+    /// ([`ContactsBooksParams`](super::ContactsBooksParams)): its [`ContactsSource`](super::ContactsSource).
+    pub const CONTACTS_SET_BOOKS: &str = "contacts.set_books";
+    /// Ask the server for its address books again ([`AccountRef`](super::AccountRef)):
+    /// new ones are listed, not used; those gone leave. Its [`ContactsSource`](super::ContactsSource).
+    pub const CONTACTS_REFRESH_BOOKS: &str = "contacts.refresh_books";
+    /// Forget an account's contacts server, its contacts and its password
+    /// ([`AccountRef`](super::AccountRef)). `{ "removed": bool }`.
+    pub const CONTACTS_DISCONNECT: &str = "contacts.disconnect";
+    /// Sync the contacts now ([`ContactsSyncParams`](super::ContactsSyncParams)).
+    pub const CONTACTS_SYNC: &str = "contacts.sync";
+    /// Every account's contacts server, and the books imported from files:
+    /// [`ContactsStatusResult`](super::ContactsStatusResult).
+    pub const CONTACTS_STATUS: &str = "contacts.status";
+    /// Import a `.vcf` file as one of an account's address books
+    /// ([`ContactsImportParams`](super::ContactsImportParams)): the daemon
+    /// reads the file, and replaces a file of the same name imported before.
+    /// [`ContactsImportResult`](super::ContactsImportResult). `ui` only, like
+    /// the one below.
+    pub const CONTACTS_IMPORT: &str = "contacts.import";
+    /// Remove a book imported from a file, with its contacts
+    /// ([`ContactsBookRef`](super::ContactsBookRef)). `{ "removed": bool }`.
+    pub const CONTACTS_REMOVE_IMPORT: &str = "contacts.remove_import";
+    /// The contacts with an address ([`ContactsLookupParams`](super::ContactsLookupParams)):
+    /// [`ContactsResult`](super::ContactsResult). Agents: from the books of
+    /// accounts open to them (Read).
+    pub const CONTACTS_LOOKUP: &str = "contacts.lookup";
+    /// Contacts by name, organization or address
+    /// ([`ContactsSearchParams`](super::ContactsSearchParams)): [`ContactsResult`](super::ContactsResult).
+    /// Agents: as [`CONTACTS_LOOKUP`].
+    pub const CONTACTS_SEARCH: &str = "contacts.search";
+    /// The photos of addresses, for avatars ([`ContactsPhotosParams`](super::ContactsPhotosParams)):
+    /// [`ContactsPhotosResult`](super::ContactsPhotosResult). `ui` only.
+    pub const CONTACTS_PHOTOS: &str = "contacts.photos";
     /// How messages are shown: [`ReadingSettings`]. `ui` only.
     pub const READING_SETTINGS: &str = "reading.settings";
     /// Change [`ReadingSettings`]. `ui` only.
@@ -347,6 +418,14 @@ pub mod methods {
     pub const ASSISTANT_PREVIEW: &str = "assistant.preview";
     /// Do a task: a conversation's summary, or a reply drafted (never sent).
     pub const ASSISTANT_RUN: &str = "assistant.run";
+    /// The model servers answering on this computer (Ollama, LM Studio,
+    /// llama.cpp, at their usual ports) and the models each lists:
+    /// [`AssistantLocalServers`]. Only this computer is asked. `ui` only,
+    /// like the one below.
+    pub const ASSISTANT_LOCAL_SERVERS: &str = "assistant.local_servers";
+    /// Ask the chosen model for one word, with no mail, to show the server,
+    /// the model and the key work: [`AssistantCheck`].
+    pub const ASSISTANT_CHECK: &str = "assistant.check";
     /// New mail not told of yet (plan §5.12): what came into an inbox since
     /// sync last looked, still unread, oldest first. `ui` only.
     pub const MAIL_ARRIVED: &str = "mail.arrived";
@@ -378,6 +457,19 @@ pub mod methods {
     pub const HOLD_APPROVE: &str = "hold.approve";
     /// Reject a hold. `ui` only.
     pub const HOLD_REJECT: &str = "hold.reject";
+    /// An agent asks for access to accounts ([`AccessAskParams`]): the person
+    /// is told, and answers in the app. Agents only, even with no account open.
+    /// The answer ([`AccessAskResult`]) is the same whether or not the account
+    /// it named exists.
+    pub const ACCESS_ASK: &str = "access.ask";
+    /// The requests for access still waiting, oldest first:
+    /// [`AccessRequestListResult`]. `ui` only, like the two below.
+    pub const ACCESS_REQUESTS: &str = "access.requests";
+    /// Open accounts to agents as a request asked ([`AccessGrantParams`]):
+    /// each at least at the level given, never lowered.
+    pub const ACCESS_GRANT: &str = "access.grant";
+    /// Decline a request for access ([`AccessRequestRef`]).
+    pub const ACCESS_DECLINE: &str = "access.decline";
     /// Search the mail: Gmail-style words and filters (plan §5.10), newest
     /// first. Agents: the accounts open to them (read).
     pub const SEARCH: &str = "search.query";
@@ -434,6 +526,9 @@ pub mod codes {
     /// The assistant's provider could not be reached, refused the key, was
     /// busy or declined: the message says which.
     pub const ASSISTANT_FAILED: i32 = -32017;
+    /// The contacts server could not be found or used. `data.reason` is a
+    /// [`ContactsFailure`](super::ContactsFailure).
+    pub const CONTACTS_FAILED: i32 = -32018;
 }
 
 /// A client request.
@@ -898,6 +993,111 @@ pub struct HoldView {
     /// it could not run.
     pub result: Option<Value>,
     pub error: Option<String>,
+    /// For a send: the same message (recipients, subject, text) was already
+    /// asked to be sent in this account within the last day.
+    #[serde(default)]
+    pub repeats: Option<HoldRepeat>,
+}
+
+/// The earlier request to send the same message, in [`HoldView::repeats`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HoldRepeat {
+    /// When it was asked (Unix ms).
+    pub asked_at: i64,
+    /// The hold it waited as, and what became of it; `None` when it went
+    /// by itself after the account's undo window.
+    pub hold_id: Option<i64>,
+    pub status: Option<HoldStatus>,
+}
+
+/// Parameters of [`methods::ACCESS_ASK`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccessAskParams {
+    /// Read, Triage or Send.
+    pub level: AgentAccess,
+    /// The account it needs, by address, if it knows which.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+    /// Why, in a sentence: shown to the person as the agent's words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AccessRequestStatus {
+    Pending,
+    /// The person opened one account or more.
+    Granted,
+    Declined,
+    /// Not decided in time.
+    Expired,
+}
+
+/// Result of [`methods::ACCESS_ASK`]. The same whether or not the account
+/// named exists: an account closed to agents stays invisible to them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccessAskResult {
+    /// The request; `None` when nothing was asked (the account named is
+    /// already open at that level).
+    pub request_id: Option<i64>,
+    /// Pending: asked now, or still waiting from before. Declined: the person
+    /// said no to the same request within the last day. Granted: the account
+    /// named is open at that level already.
+    pub status: AccessRequestStatus,
+    /// Pending: undecided by then (Unix ms), it expires.
+    pub expires_at: Option<i64>,
+    /// Declined: not asked again before then (Unix ms).
+    pub retry_after: Option<i64>,
+    /// What to do next, for the agent.
+    pub message: String,
+}
+
+/// A request for access, as the app shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccessRequestView {
+    pub id: i64,
+    /// Unix ms.
+    pub created_at: i64,
+    /// Undecided by then, it expires.
+    pub expires_at: i64,
+    /// What it came through (`cli`, `mcp`), and the app the agent runs in,
+    /// as it named itself, if it did.
+    pub client: String,
+    pub app: Option<String>,
+    pub level: AgentAccess,
+    /// The account it named, as written, if it named one.
+    pub address: Option<String>,
+    /// The account here that `address` names, if there is one.
+    pub account_id: Option<String>,
+    /// Why, in the agent's words.
+    pub reason: Option<String>,
+    pub status: AccessRequestStatus,
+    pub decided_at: Option<i64>,
+    /// The accounts the person opened, once granted.
+    pub granted: Vec<String>,
+}
+
+/// Result of [`methods::ACCESS_REQUESTS`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccessRequestListResult {
+    pub requests: Vec<AccessRequestView>,
+}
+
+/// Parameters of [`methods::ACCESS_GRANT`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccessGrantParams {
+    pub id: i64,
+    /// The accounts to open: one at least.
+    pub account_ids: Vec<String>,
+    /// Read, Triage or Send; an account already above it keeps its level.
+    pub level: AgentAccess,
+}
+
+/// Parameters naming a request for access: [`methods::ACCESS_DECLINE`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccessRequestRef {
+    pub id: i64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -974,11 +1174,29 @@ pub struct AgentActivity {
     #[serde(default)]
     pub before: Option<Value>,
     /// What reverses that change ([`methods::UNDO_APPLY`]), and whether it
-    /// still can (undo lasts ten minutes, and once).
+    /// still can (what an agent did can be undone for a day, and once).
     #[serde(default)]
     pub undo_id: Option<i64>,
     #[serde(default)]
     pub undoable: bool,
+    /// Until when it can be undone (ms since the epoch), while it can.
+    #[serde(default)]
+    pub undo_until: Option<i64>,
+    /// What became of that undo; `None` when the change had none.
+    #[serde(default)]
+    pub undo_state: Option<UndoState>,
+}
+
+/// What became of the undo of an agent's change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UndoState {
+    /// It can still be undone (`undoable`).
+    Open,
+    /// The person undid it.
+    Used,
+    /// It was not undone in time.
+    Expired,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1259,6 +1477,10 @@ pub struct MessageSummary {
     /// back to it (a snooze that ended, a reminder), listed by when it did.
     #[serde(default)]
     pub listed_at: i64,
+    /// Its sender is blocked, by address or domain, in its account: the
+    /// list dims it (its mail goes to Junk).
+    #[serde(default)]
+    pub blocked: bool,
 }
 
 fn one() -> u32 {
@@ -1449,6 +1671,9 @@ pub struct SetLabelsResult {
     /// Copies deleted with a label removed: gone from the label's folder,
     /// including any of `ids` that was that copy.
     pub gone: Vec<i64>,
+    /// Set when a label was added or removed.
+    #[serde(default)]
+    pub undo: Option<UndoInfo>,
 }
 
 /// The result of [`methods::MESSAGE_CONVERSATION_IDS`].
@@ -1504,8 +1729,13 @@ pub struct UndoParams {
 /// Result of [`methods::UNDO_APPLY`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UndoResult {
-    /// Messages put back.
+    /// What was put back: messages moved, marks, flags, labels, notes, drafts.
     pub undone: usize,
+    /// What could not be put back: a message gone from the server, a label
+    /// deleted since, or a flag or label changed again since (that is the
+    /// person's, and stays).
+    #[serde(default)]
+    pub skipped: usize,
 }
 
 /// Parameters of [`methods::MESSAGE_PIN`].
@@ -1581,6 +1811,12 @@ pub struct SenderView {
     /// Quiet, by address or domain: their new mail tells of nothing.
     #[serde(default)]
     pub quiet: bool,
+    /// When the first message the account holds from them arrived (Unix ms).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_at: Option<i64>,
+    /// How many messages from them the account holds, in every folder.
+    #[serde(default)]
+    pub received: u32,
 }
 
 /// Parameters of [`methods::SENDER_SET_IMAGES`].
@@ -1732,6 +1968,21 @@ pub struct DraftView {
     pub attachments: Vec<DraftAttachment>,
     /// It is in the outbox: take it back before changing it.
     pub sending: bool,
+    /// Another account's identity the composer may switch to, while
+    /// nobody has: the address the mail was written to, say. Offered only —
+    /// never taken on its own — and withheld from agents.
+    #[serde(default)]
+    pub offer: Option<DraftOffer>,
+}
+
+/// Another account's identity offered to the composer of a draft.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DraftOffer {
+    pub identity_id: i64,
+    /// The account the identity would move the draft under.
+    pub account_id: String,
+    /// Who it goes out from: its name and address.
+    pub from: Person,
 }
 
 /// A file attached to a draft.
@@ -1899,6 +2150,39 @@ pub struct IdentityView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IdentityListResult {
     pub identities: Vec<IdentityView>,
+}
+
+/// A declared route, as [`methods::ROUTE_LIST`] shows it: mail written to
+/// another account's identity arrives in the account's mailbox, and goes
+/// out from that identity without asking.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RouteView {
+    pub id: i64,
+    /// The account whose mailbox holds the mail.
+    pub account_id: String,
+    pub identity_id: i64,
+    /// Who the mail goes out from: its name and address.
+    pub from: Person,
+}
+
+/// Result of [`methods::ROUTE_LIST`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RouteListResult {
+    pub routes: Vec<RouteView>,
+}
+
+/// Parameters of [`methods::ROUTE_ADD`]: the account whose mailbox holds
+/// the mail, and the identity (of another account) it is written to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RouteAddParams {
+    pub account_id: String,
+    pub identity_id: i64,
+}
+
+/// Names a declared route: [`methods::ROUTE_REMOVE`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RouteRef {
+    pub id: i64,
 }
 
 /// Parameters of [`methods::IDENTITY_SAVE`].
@@ -2113,6 +2397,68 @@ pub struct NotesForgotten {
     pub forgotten: u32,
 }
 
+/// Parameters of [`methods::SERVER_STATUS`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServerStatusParams {
+    /// The account to ask about; otherwise every account (for an agent,
+    /// every account open to it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
+}
+
+/// A change to messages, as the server is told of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ServerChange {
+    /// To another folder: archive, trash, move.
+    Move,
+    /// A Gmail label added.
+    Label,
+    /// Deleted for good, or a Gmail label removed.
+    Delete,
+    /// Read, unread, flagged or not.
+    Flags,
+}
+
+/// A change made here that the server has not been told yet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WaitingChange {
+    pub account_id: String,
+    pub change: ServerChange,
+    /// The messages it changes.
+    pub message_ids: Vec<i64>,
+    /// How many times it was tried.
+    pub attempts: u32,
+    /// Why the last try failed (the connection, most often); it is tried again.
+    pub error: Option<String>,
+    /// When it is tried next (ms since the epoch).
+    pub retry_at: i64,
+}
+
+/// A change the server refused: it was dropped, and the messages show here
+/// as they are on the server again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RefusedChange {
+    pub account_id: String,
+    pub change: ServerChange,
+    /// The messages it would have changed.
+    pub message_ids: Vec<i64>,
+    /// What the server said.
+    pub reason: String,
+    /// When (ms since the epoch).
+    pub refused_at: i64,
+}
+
+/// The result of [`methods::SERVER_STATUS`]. Both empty: the server has
+/// every change made here.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServerStatusResult {
+    /// Oldest first.
+    pub waiting: Vec<WaitingChange>,
+    /// Newest first; those since the service last started, the last 200 at most.
+    pub refused: Vec<RefusedChange>,
+}
+
 /// Parameters of [`methods::MEMORY_GET`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemoryParams {
@@ -2209,6 +2555,93 @@ pub struct SavedSearchRef {
 pub struct SavedSearchOrderParams {
     /// First to last; any left out keep their order after these.
     pub ids: Vec<i64>,
+}
+
+/// Parameters of [`methods::RULE_LIST`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuleListParams {
+    /// `None`: rules of every account.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
+}
+
+/// A folder rule, as the UI shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuleView {
+    pub id: i64,
+    pub account_id: String,
+    pub name: String,
+    pub enabled: bool,
+    pub match_mode: RuleMatchMode,
+    pub conditions: Vec<RuleCondition>,
+    /// `None` once its folder is gone (deleted, or renamed in webmail): the
+    /// rule sorts nothing until another is chosen.
+    pub target_mailbox_id: Option<i64>,
+    pub mark_read: bool,
+    pub position: i64,
+    pub updated_at: i64,
+}
+
+/// Result of [`methods::RULE_LIST`]: in priority order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuleListResult {
+    pub rules: Vec<RuleView>,
+}
+
+/// Parameters of [`methods::RULE_SAVE`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuleSaveParams {
+    /// `None`: a new rule, last in its account's order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<i64>,
+    pub account_id: String,
+    pub name: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub match_mode: RuleMatchMode,
+    pub conditions: Vec<RuleCondition>,
+    pub target_mailbox_id: i64,
+    #[serde(default)]
+    pub mark_read: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// Names a folder rule: [`methods::RULE_REMOVE`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuleRef {
+    pub id: i64,
+}
+
+/// Parameters of [`methods::RULE_REORDER`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuleReorderParams {
+    pub account_id: String,
+    /// First to last; any left out keep their order after these.
+    pub ids: Vec<i64>,
+}
+
+/// Parameters of [`methods::RULE_RUN`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuleRunParams {
+    pub account_id: String,
+    /// Run only this rule; `None` runs every enabled rule of the account in order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule_id: Option<i64>,
+}
+
+/// Result of [`methods::RULE_RUN`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuleRunResult {
+    /// Messages matched by a rule.
+    pub matched: usize,
+    /// Messages queued to move out of the inbox.
+    pub moved: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undo: Option<UndoInfo>,
 }
 
 /// A template.
@@ -2437,6 +2870,10 @@ pub enum NoticeKind {
     /// An agent's message is on its way (`outbox_id`): it can be called
     /// back (`outbox.undo`) until its undo window is over.
     AgentSending,
+    /// An agent asks for access to accounts ([`methods::ACCESS_ASK`]): `people`
+    /// holds the app it runs in, as a name, if it named one; `subject`, the
+    /// account it named, if any. About no account: `account_id` is `None`.
+    AgentWantsAccess,
 }
 
 /// One notice: what happened, who (the sender, or the recipients) and the
@@ -2444,7 +2881,8 @@ pub enum NoticeKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NoticeView {
     pub id: i64,
-    pub account_id: String,
+    /// `None` for [`NoticeKind::AgentWantsAccess`], about no account.
+    pub account_id: Option<String>,
     pub kind: NoticeKind,
     /// The stored message it is about, if any.
     pub message_id: Option<i64>,
@@ -2503,7 +2941,293 @@ pub struct PeopleForgetResult {
 /// lately; no-reply and blocked addresses left out).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PeopleSuggestResult {
-    pub people: Vec<Person>,
+    pub people: Vec<SuggestedPerson>,
+}
+
+/// Someone suggested: a name and an address, like a [`Person`], and where
+/// they come from. From the person's contacts (ADR-0022): `contact` is
+/// true, with the book's name and their organization when the card has
+/// them. Else from the mail the account had with them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct SuggestedPerson {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    #[serde(default)]
+    pub contact: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub book: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub organization: Option<String>,
+}
+
+/// Parameters of [`methods::CONTACTS_DISCOVER`]: an account, and the login
+/// to try. `Debug` redacts the password.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ContactsLoginParams {
+    pub account_id: String,
+    /// The server's address as the person typed it (`dav.example.org`, or a
+    /// full URL); looked for from the account's address when omitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// Omitted: the account's user name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    /// A password for the contacts server alone (an app password, say).
+    /// Omitted: the one kept for it, else the account's mail password.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password: Option<Secret>,
+    /// Use the account's mail password, even if another was kept.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mail_password: bool,
+}
+
+/// A book found on a contacts server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FoundBook {
+    pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// `false` for books the server makes itself (Nextcloud's "Recently
+    /// contacted", its users): not offered at first.
+    pub suggested: bool,
+}
+
+/// The result of [`methods::CONTACTS_DISCOVER`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactsDiscoverResult {
+    /// Where the server answered.
+    pub url: String,
+    pub books: Vec<FoundBook>,
+}
+
+/// Parameters of [`methods::CONTACTS_CONNECT`]: the login, as for
+/// [`methods::CONTACTS_DISCOVER`], and the books to use. `Debug` redacts the password.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ContactsConnectParams {
+    pub account_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password: Option<Secret>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mail_password: bool,
+    /// The books to use, by address. Omitted: the suggested ones.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub books: Option<Vec<String>>,
+}
+
+/// Parameters of [`methods::CONTACTS_SET_BOOKS`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactsBooksParams {
+    pub account_id: String,
+    /// The books to use, by address; the others are not.
+    pub books: Vec<String>,
+}
+
+/// Parameters of [`methods::CONTACTS_SYNC`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactsSyncParams {
+    /// Omitted: every account's server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
+}
+
+/// An address book of a connected server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactsBook {
+    pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Synced and shown.
+    pub used: bool,
+    /// Its people (not groups) stored here.
+    pub count: u32,
+}
+
+/// An account's contacts server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactsSource {
+    pub account_id: String,
+    pub url: String,
+    pub username: String,
+    /// Its own password is kept; else the account's mail password is used.
+    pub own_password: bool,
+    pub books: Vec<ContactsBook>,
+    /// Unix ms of the last sync, whether it worked or not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_sync_at: Option<i64>,
+    /// What went wrong then, in words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_error: Option<String>,
+    /// The server refused the login: no more tries until it is entered again.
+    pub needs_password: bool,
+    /// Being synced now.
+    pub syncing: bool,
+}
+
+/// The result of [`methods::CONTACTS_STATUS`]: in the order of the accounts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactsStatusResult {
+    pub sources: Vec<ContactsSource>,
+    /// Books imported from `.vcf` files, whether or not the account has a server.
+    #[serde(default)]
+    pub imported: Vec<ContactsImported>,
+}
+
+/// An address book imported from a `.vcf` file: used, never synced.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactsImported {
+    pub account_id: String,
+    /// `file:` and the file's name: what [`methods::CONTACTS_REMOVE_IMPORT`] takes.
+    pub url: String,
+    /// The file's name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Its people (not groups).
+    pub count: u32,
+    /// When, in Unix milliseconds.
+    pub imported_at: i64,
+}
+
+/// Parameters of [`methods::CONTACTS_IMPORT`]: the file's full path, as the
+/// person chose it in the system's dialog.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactsImportParams {
+    pub account_id: String,
+    pub path: String,
+}
+
+/// The result of [`methods::CONTACTS_IMPORT`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactsImportResult {
+    pub book: ContactsImported,
+    /// Cards left out: unreadable, too large, or with neither a name nor an address.
+    pub skipped: u32,
+}
+
+/// Parameters of [`methods::CONTACTS_REMOVE_IMPORT`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactsBookRef {
+    pub account_id: String,
+    pub url: String,
+}
+
+/// Parameters of [`methods::CONTACTS_LOOKUP`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactsLookupParams {
+    pub address: String,
+}
+
+/// Parameters of [`methods::CONTACTS_SEARCH`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactsSearchParams {
+    /// Words each starting a word of the name, nickname, organization or an
+    /// address; accents and case aside. Empty: every contact, by name.
+    pub query: String,
+    /// Only the books of this account.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
+    /// 1 to 200; 20 when omitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+}
+
+/// A value and the label the card gave it (`work`, `home`, `cell` …).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LabelledValue {
+    pub value: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
+
+/// A contact, read-only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactView {
+    /// The account whose server it came from.
+    pub account_id: String,
+    /// The name of its address book.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub book: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nickname: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub organization: Option<String>,
+    /// Their job title.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Lower case, the preferred first.
+    pub emails: Vec<LabelledValue>,
+    pub phones: Vec<LabelledValue>,
+    /// Postal addresses, each as one line.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub addresses: Vec<LabelledValue>,
+    pub categories: Vec<String>,
+    /// Ask [`methods::CONTACTS_PHOTOS`] for it.
+    pub has_photo: bool,
+}
+
+/// The result of [`methods::CONTACTS_LOOKUP`] and [`methods::CONTACTS_SEARCH`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactsResult {
+    pub contacts: Vec<ContactView>,
+}
+
+/// Parameters of [`methods::CONTACTS_PHOTOS`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactsPhotosParams {
+    /// At most 100.
+    pub addresses: Vec<String>,
+}
+
+/// A contact's photo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactPhoto {
+    /// Lower case.
+    pub address: String,
+    /// `image/jpeg`, `image/png`, `image/gif` or `image/webp`.
+    pub media_type: String,
+    /// Base64.
+    pub data: String,
+}
+
+/// The result of [`methods::CONTACTS_PHOTOS`]: the addresses that have one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContactsPhotosResult {
+    pub photos: Vec<ContactPhoto>,
+    /// Those of the addresses asked that are a contact's, lower case, with
+    /// or without a photo: the app tells someone known from someone not.
+    #[serde(default)]
+    pub known: Vec<String>,
+}
+
+/// Why a contacts server could not be used: `data.reason` of
+/// [`codes::CONTACTS_FAILED`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ContactsFailure {
+    /// No server was found for the account: its address is needed.
+    NotFound,
+    /// The provider has no CardDAV server Regards can use (Microsoft, Proton …).
+    NotOffered,
+    /// Something other than a CardDAV server answered.
+    NotCardDav,
+    /// The server has no address books.
+    NoBooks,
+    /// Wrong user name or password, or none kept.
+    AuthFailed,
+    /// The server could not be reached.
+    Connect,
+    /// The server's certificate was not accepted.
+    Tls,
+    Timeout,
+    /// The server answered with an error.
+    Server,
 }
 
 /// Parameters of [`methods::CONNECTION_LOG_SET`], and the result of both.
@@ -2642,6 +3366,52 @@ pub struct AssistantResult {
     /// For a reply: the draft it was written into, above the signature and
     /// the quoted message, to review and send (or not).
     pub draft: Option<DraftView>,
+}
+
+/// A model server found on this computer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LocalModelServer {
+    /// The app whose usual port it answers on.
+    pub app: LocalModelApp,
+    /// Its base, as [`AssistantSetSettingsParams::base_url`] takes it:
+    /// `http://localhost:11434/v1`.
+    pub base_url: String,
+    /// The models it lists, in its order; none when it has none yet.
+    pub models: Vec<String>,
+}
+
+/// The result of [`methods::ASSISTANT_LOCAL_SERVERS`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AssistantLocalServers {
+    pub servers: Vec<LocalModelServer>,
+}
+
+/// Why a check of the assistant failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AssistantProblem {
+    /// Nothing answered at the address: the server is not running, or is elsewhere.
+    Unreachable,
+    /// The key was refused, or one is needed.
+    Key,
+    /// The server answered, without this model or at another address.
+    NotFound,
+    /// The server is busy or over its limits.
+    Busy,
+    /// Anything else: `detail` says what.
+    Other,
+}
+
+/// The result of [`methods::ASSISTANT_CHECK`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AssistantCheck {
+    /// The host that was asked.
+    pub destination: String,
+    pub model: String,
+    /// `None`: the model answered.
+    pub problem: Option<AssistantProblem>,
+    /// What went wrong, in words (English), to show beside the problem.
+    pub detail: Option<String>,
 }
 
 /// Parameters of [`methods::PREFETCH_SET`], and the result of both.
@@ -2834,6 +3604,9 @@ pub enum AccountCheckFailure {
     Connect,
     /// The server's certificate was not accepted.
     Tls,
+    /// The server offers no encryption Regards can use (older kinds only,
+    /// such as TLS 1.2 with DHE key exchange).
+    NoCommonEncryption,
     Timeout,
     /// Something other than an IMAP server answered (receiving only).
     NotImap,

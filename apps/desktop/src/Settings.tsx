@@ -1,16 +1,19 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { type AccountSummary, removeAccount, syncAccount, updateAccount } from "./accounts";
+import { AccountContacts } from "./AccountContacts";
 import { AgentActivity } from "./AgentActivity";
 import { AgentConnect } from "./AgentConnect";
 import { NotesSection, VoiceEditor, VoiceSection } from "./AgentVoice";
 import type { Identity } from "./identities";
 import { AgentsGate } from "./AgentsGate";
+import { AccessRequests, ACCESS_RANK as RANK } from "./AccessRequests";
 import { AgentHolds } from "./AgentHolds";
 import { leafName } from "./views";
 import { AGENT_ACCESS_LEVELS, AGENT_SEND_WINDOW, type AgentAccess, setAgentAccess, setAgentSend } from "./agents";
 import { AccountLogin } from "./AccountLogin";
 import { AddAccount } from "./AddAccount";
 import { IdentitiesEditor } from "./IdentitiesEditor";
+import { RoutesEditor } from "./RoutesEditor";
 import { AssistantPage } from "./AssistantSettings";
 import { OauthWaiting, PROVIDERS, useOauth } from "./OauthSignIn";
 import { Avatar } from "./Avatar";
@@ -19,6 +22,7 @@ import { Icon, type IconName } from "./icons";
 import { Menu, type MenuRequest, anchorOf } from "./Menu";
 import type { Layout } from "./layout";
 import { type Screening, setScreening } from "./smart";
+import { RulesEditor } from "./RulesEditor";
 import { TemplatesEditor } from "./TemplatesEditor";
 import type { AccountMail, MailState, ServiceCheck } from "./mail";
 import { KEYED_ACTIONS, keysFor } from "./actions";
@@ -39,6 +43,8 @@ import {
 } from "./SettingsPages";
 import { useDialogFocus } from "./dialogFocus";
 import { appLocale, t, tn } from "./i18n";
+import { serviceError } from "./i18n-daemon";
+import { composing } from "./ime";
 
 export type SettingsTab =
   | "accounts"
@@ -49,6 +55,7 @@ export type SettingsTab =
   | "notifications"
   | "scheduling"
   | "inbox"
+  | "rules"
   | "composer"
   | "templates"
   | "accessibility"
@@ -56,27 +63,28 @@ export type SettingsTab =
   | "support";
 
 /** Grouped as in the nav; each item has its own colour. Accounts is the person's card above them. */
-const GROUPS: { id: SettingsTab; label: string; icon: IconName; tone: string }[][] = [
+const GROUPS: { id: SettingsTab; label: string; icon: IconName }[][] = [
   [
-    { id: "agents", label: t("Agents"), icon: "agent", tone: "tone-indigo" },
-    { id: "assistant", label: t("Assistant"), icon: "bolt", tone: "tone-violet" },
+    { id: "agents", label: t("Agents"), icon: "agent" },
+    { id: "assistant", label: t("Assistant"), icon: "bolt" },
   ],
   [
-    { id: "general", label: t("General"), icon: "settings", tone: "tone-slate" },
-    { id: "appearance", label: t("Appearance"), icon: "sun", tone: "tone-violet" },
-    { id: "notifications", label: t("Notifications"), icon: "bell", tone: "tone-blue" },
-    { id: "scheduling", label: t("Scheduling"), icon: "clock", tone: "tone-blue" },
+    { id: "general", label: t("General"), icon: "settings" },
+    { id: "appearance", label: t("Appearance"), icon: "sun" },
+    { id: "notifications", label: t("Notifications"), icon: "bell" },
+    { id: "scheduling", label: t("Scheduling"), icon: "clock" },
   ],
   [
-    { id: "inbox", label: t("Inbox"), icon: "inbox", tone: "tone-blue" },
-    { id: "composer", label: t("Composer"), icon: "compose", tone: "tone-blue" },
-    { id: "templates", label: t("Templates"), icon: "text", tone: "tone-rose" },
+    { id: "inbox", label: t("Inbox"), icon: "inbox" },
+    { id: "rules", label: t("Rules"), icon: "filter" },
+    { id: "composer", label: t("Composer"), icon: "compose" },
+    { id: "templates", label: t("Templates"), icon: "text" },
   ],
   [
-    { id: "accessibility", label: t("Accessibility"), icon: "user", tone: "tone-green" },
-    { id: "shortcuts", label: t("Shortcuts"), icon: "keyboard", tone: "tone-amber" },
+    { id: "accessibility", label: t("Accessibility"), icon: "user" },
+    { id: "shortcuts", label: t("Shortcuts"), icon: "keyboard" },
   ],
-  [{ id: "support", label: t("Support"), icon: "help", tone: "tone-green" }],
+  [{ id: "support", label: t("Support"), icon: "help" }],
 ];
 
 export function Settings({
@@ -147,7 +155,7 @@ export function Settings({
                   aria-current={entry.id === tab ? "page" : undefined}
                   onClick={() => onTab(entry.id)}
                 >
-                  <span className={`settings-icon ${entry.tone}`}>
+                  <span className="settings-icon">
                     <Icon name={entry.icon} size={18} />
                   </span>
                   {entry.label}
@@ -167,6 +175,7 @@ export function Settings({
           {tab === "inbox" && (
             <InboxTab layout={layout} onLayout={onLayout} screening={screening} onScreening={onScreening} accounts={accounts} />
           )}
+          {tab === "rules" && <RulesTab accounts={mail.state === "ready" ? mail.accounts : []} />}
           {tab === "templates" && <TemplatesTab />}
           {tab === "appearance" && <AppearancePage layout={layout} onLayout={onLayout} accounts={accounts} />}
           {tab === "notifications" && <NotificationsPage accounts={accounts} />}
@@ -297,6 +306,19 @@ function AgentsTab({
       </p>
       {error && <p className="error" role="alert">{error}</p>}
       <AgentsGate />
+      <AccessRequests
+        accounts={accounts.map(({ account }) => ({ id: account.id, email: account.email, agent_access: levelOf(account) }))}
+        confirm={confirm}
+        onGranted={(ids, level) =>
+          setChosen((now) => {
+            const next = { ...now };
+            for (const { account } of accounts) {
+              if (ids.includes(account.id) && RANK[levelOf(account)] < RANK[level]) next[account.id] = level;
+            }
+            return next;
+          })
+        }
+      />
       <AgentHolds accounts={accounts.map(({ account }) => ({ id: account.id, email: account.email }))} focus={focusHold} />
       {accounts.length === 0 ? (
         <p className="muted">{t("Add an account first.")}</p>
@@ -321,35 +343,29 @@ function AgentsTab({
                   {level === "send" && (
                     <label className="agent-send">
                       {t("Sends")}
-                      <select
+                      <Select
                         className="agent-level"
+                        label={t("Sends")}
                         value={window ?? ""}
-                        onChange={(event) =>
-                          void chooseWindow(account, event.target.value === "" ? null : Number(event.target.value))
-                        }
-                      >
-                        <option value="">{t("Ask me each time")}</option>
-                        {SEND_WINDOWS.map((seconds) => (
-                          <option key={seconds} value={seconds}>
-                            {t("Send after {time} unless I call it back", { time: windowLabel(seconds) })}
-                          </option>
-                        ))}
-                      </select>
+                        options={[
+                          { id: "", label: t("Ask me each time") },
+                          ...SEND_WINDOWS.map((seconds) => ({
+                            id: seconds,
+                            label: t("Send after {time} unless I call it back", { time: windowLabel(seconds) }),
+                          })),
+                        ]}
+                        onChange={(seconds) => void chooseWindow(account, seconds === "" ? null : seconds)}
+                      />
                     </label>
                   )}
                 </span>
-                <select
+                <Select
                   className="agent-level"
-                  aria-label={t("What agents may do with {account}", { account: account.email })}
+                  label={t("What agents may do with {account}", { account: account.email })}
                   value={level}
-                  onChange={(event) => void choose(account, event.target.value as AgentAccess)}
-                >
-                  {AGENT_ACCESS_LEVELS.map((entry) => (
-                    <option key={entry.value} value={entry.value}>
-                      {entry.label}
-                    </option>
-                  ))}
-                </select>
+                  options={AGENT_ACCESS_LEVELS.map((entry) => ({ id: entry.value, label: entry.label }))}
+                  onChange={(next) => void choose(account, next)}
+                />
               </li>
             );
           })}
@@ -368,7 +384,7 @@ function AgentsTab({
         ))}
       </dl>
       <p className="muted settings-note">
-        {t("Each level allows what the one before it does. What agents change can be undone from the activity below for ten minutes. Whatever level an account has, changes to more than 50 messages at once and deleting for good wait for you at the top of this page, and so does every send, unless an account lets its sends go after a delay.")}
+        {t("Each level allows what the one before it does. What agents change can be undone from the activity below for a day. Whatever level an account has, changes to more than 50 messages at once and deleting for good wait for you at the top of this page, and so does every send, unless an account lets its sends go after a delay.")}
       </p>
       <VoiceSection accounts={accounts.map(({ account }) => account)} onOpen={setVoiceFor} />
       <NotesSection confirm={confirm} />
@@ -436,7 +452,7 @@ function AccountName({ account }: { account: AccountSummary }) {
         }}
         onBlur={save}
         onKeyDown={(event) => {
-          if (event.key === "Enter") event.currentTarget.blur();
+          if (event.key === "Enter" && !composing(event)) event.currentTarget.blur();
         }}
       />
       <span className="muted small" aria-live="polite">
@@ -466,6 +482,8 @@ function AccountRow({
   const [error, setError] = useState<string | null>(null);
   const [addresses, setAddresses] = useState(false);
   const [options, setOptions] = useState(false);
+  // Addresses, Details and Remove live in the ⋯ menu at the row's end.
+  const [menu, setMenu] = useState<MenuRequest | null>(null);
   // "Change password…" from the row: Details open on the password.
   const [password, setPassword] = useState(0);
   const prefs = usePrefs();
@@ -487,7 +505,7 @@ function AccountRow({
   };
   const remove = async () => {
     const ok = await confirm({
-      title: `Remove ${account.email}?`,
+      title: t("Remove {account}?", { account: account.email }),
       body: t("Its mail, drafts and unsent messages are removed from this computer, and its saved password is deleted. Nothing changes on the server."),
       confirm: t("Remove account"),
       danger: true,
@@ -500,43 +518,53 @@ function AccountRow({
     }
   };
 
-  const problem = error ?? oauth.error ?? entry.error ?? sync?.last_error ?? null;
+  const problem = serviceError(error ?? oauth.error ?? entry.error ?? sync?.last_error);
   // The push connection keeps failing: new mail arrives only when synced, until it works again.
-  const pushStopped = !problem && !sync?.push_active && sync?.push_error ? sync.push_error : null;
+  const pushStopped = !problem && !sync?.push_active && sync?.push_error ? serviceError(sync.push_error) : null;
+  const busy = syncing || Boolean(sync?.running);
+  // Live: a green dot and one word; the sentence is its tooltip.
+  const live = !account.needs_sign_in && !busy && !problem && !pushStopped && Boolean(sync?.push_active);
   const status = account.needs_sign_in
     ? t("Signed out: sign in again to sync and send")
-    : syncing || sync?.running
+    : busy
       ? t("Syncing…")
       : problem
         ? t("Sync failed: {problem}", { problem })
         : pushStopped
           ? t("Live updates stopped: {problem}. Trying again…", { problem: pushStopped })
           : sync?.push_active
-            ? t("Live: new mail arrives as it comes in")
+            ? t("Live")
             : sync?.last_success_at
               ? t("Synced at {time}", { time: new Date(sync.last_success_at).toLocaleTimeString(appLocale()) })
               : t("Not synced yet");
+  const name = account.display_name || account.email;
 
   return (
     <>
-    <li className="account-row">
+    <li className="account-row account-card">
       <Avatar person={{ name: account.display_name, address: account.email }} size="lg" ring />
       <div className="account-text">
-        <strong>{account.display_name || account.email}</strong>
+        <strong>{name}</strong>
         <span className="muted">{account.email}</span>
         {provider && <span className="small muted">{t("Signs in with")} {PROVIDERS[provider].label}</span>}
-        <span className={problem || pushStopped || account.needs_sign_in ? "small error" : "small muted"}>{status}</span>
+        <span
+          className={problem || pushStopped || account.needs_sign_in ? "small error" : live ? "small muted account-live" : "small muted"}
+          title={live ? t("Live: new mail arrives as it comes in") : undefined}
+        >
+          {status}
+        </span>
       </div>
-      <div className="account-buttons">
+      {/* Only what needs you shows as a button; the rest is in the ⋯ menu. */}
+      <div className="account-actions">
         {account.needs_sign_in && provider && (
-          <button type="button" className="btn small primary" onClick={() => void oauth.start(provider, account.email)} disabled={oauth.flow !== null}>
+          <button type="button" className="btn small soft" onClick={() => void oauth.start(provider, account.email)} disabled={oauth.flow !== null}>
             {t("Sign in again")}
           </button>
         )}
         {!provider && problem && (
           <button
             type="button"
-            className="btn small"
+            className="btn small soft"
             onClick={() => {
               setOptions(true);
               setPassword((now) => now + 1);
@@ -545,20 +573,42 @@ function AccountRow({
             {t("Change password…")}
           </button>
         )}
-        <button type="button" className="btn small" onClick={syncNow} disabled={syncing || sync?.running}>
-          <Icon name="refresh" size={15} />
-          {t("Sync now")}
-        </button>
-        <button type="button" className="btn small" aria-expanded={addresses} onClick={() => setAddresses(!addresses)}>
-          {t("Addresses")}
-        </button>
-        <button type="button" className="btn small" aria-expanded={options} onClick={() => setOptions(!options)}>
-          {t("Details")}
-        </button>
-        <button type="button" className="btn small danger" onClick={remove}>
-          {t("Remove")}
+        {!account.needs_sign_in && (
+          <button
+            type="button"
+            className={busy ? "icon-btn small spinning" : "icon-btn small"}
+            title={t("Sync now")}
+            aria-label={t("Sync now")}
+            onClick={syncNow}
+            disabled={busy}
+          >
+            <Icon name="refresh" size={16} />
+          </button>
+        )}
+        <button
+          type="button"
+          className="icon-btn small account-more"
+          title={t("More")}
+          aria-label={t("More actions for {account}", { account: name })}
+          aria-haspopup="menu"
+          aria-expanded={menu !== null}
+          onClick={(event) =>
+            setMenu({
+              anchor: anchorOf(event.currentTarget, "end"),
+              label: t("More actions for {account}", { account: name }),
+              entries: [
+                { label: addresses ? t("Hide addresses") : t("Addresses"), icon: "people", onSelect: () => setAddresses(!addresses) },
+                { label: options ? t("Hide details") : t("Details"), icon: "settings", onSelect: () => setOptions(!options) },
+                "separator",
+                { label: t("Remove this account…"), icon: "trash", danger: true, onSelect: () => void remove() },
+              ],
+            })
+          }
+        >
+          <Icon name="more" size={17} />
         </button>
       </div>
+      {menu && <Menu request={menu} onClose={() => setMenu(null)} />}
     </li>
     {oauth.flow && (
       <li>
@@ -625,6 +675,13 @@ function AccountRow({
             />
           </Option>
         )}
+        {many && (
+          <details className="account-routes">
+            <summary>{t("Mail that arrives here")}</summary>
+            <RoutesEditor accountId={account.id} />
+          </details>
+        )}
+        <AccountContacts account={account} confirm={confirm} />
       </li>
     )}
     </>
@@ -737,6 +794,19 @@ function InboxTab({
   );
 }
 
+/** Folder rules: sort incoming inbox mail into folders automatically. */
+function RulesTab({ accounts }: { accounts: AccountMail[] }) {
+  return (
+    <>
+      <h3>{t("Rules")}</h3>
+      <p className="muted settings-lead">
+        {t("Rules sort new inbox mail into folders as it arrives. They run on this computer from top to bottom, and the first that matches wins. Mail they sort doesn't notify you.")}
+      </p>
+      <RulesEditor accounts={accounts} />
+    </>
+  );
+}
+
 /** Text to start a message with: written here, or kept from the composer. */
 function TemplatesTab() {
   const key = commandHint("template");
@@ -831,6 +901,7 @@ const KEY_SETS: { id: KeySet; name: string; about: string }[] = [
 export function ShortcutsTab({ confirm }: { confirm: (request: ConfirmRequest) => Promise<boolean> }) {
   const prefs = usePrefs();
   const [menu, setMenu] = useState<MenuRequest | null>(null);
+  const [filter, setFilter] = useState("");
   const current = KEY_SETS.find((set) => set.id === prefs.keySet) ?? KEY_SETS[0];
   const changed = Object.keys(prefs.myKeys).length;
   // The person's own keys were chosen around the set in use: another set starts clean.
@@ -848,6 +919,14 @@ export function ShortcutsTab({ confirm }: { confirm: (request: ConfirmRequest) =
   return (
     <>
       <h3>{t("Keyboard shortcuts")}</h3>
+      <input
+        className="input key-search"
+        type="search"
+        placeholder={t("Search for an action or a key")}
+        aria-label={t("Search for an action or a key")}
+        value={filter}
+        onChange={(event) => setFilter(event.target.value)}
+      />
       <div className="key-set">
         <Icon name="keyboard" size={18} />
         <strong>{t("Keys in use")}</strong>
@@ -879,7 +958,7 @@ export function ShortcutsTab({ confirm }: { confirm: (request: ConfirmRequest) =
         </button>
       )}
       {!prefs.singleKeys && <SingleKeysOff />}
-      <KeyRows />
+      <KeyRows filter={filter} />
       <p className="muted small">{t("Esc, Enter, Tab, the arrows and {key}+C, X and V always do the same thing.", { key: MOD_KEY })}</p>
       <FrameNote />
       {menu && <Menu request={menu} onClose={() => setMenu(null)} />}
@@ -939,16 +1018,25 @@ const fieldKey = (name: string) => {
   return (/^\p{Ll}$/u.test(text) ? text.toUpperCase() : text).replace(/(?<=.)\+(?=.)/g, " + ");
 };
 
+/** Text to search in: lower case, without accents. */
+const plain = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
 /**
- * Everything a key does, each with its key in a field: click the field and
- * press the new key. Escape, Enter, Tab, the arrows and Ctrl+C/X/V keep theirs.
+ * Everything a key does, each with its key as keycaps: click them and press
+ * the new key. Escape, Enter, Tab, the arrows and Ctrl+C/X/V keep theirs.
+ * `filter` keeps the rows whose name or key has it.
  */
-function KeyRows() {
+function KeyRows({ filter }: { filter: string }) {
   const prefs = usePrefs();
   const [capturing, setCapturing] = useState<string | null>(null);
   // What the last change said, shown under its row.
   const [note, setNote] = useState<{ id: string; text: string } | null>(null);
-  const { keys, labels, icons } = allKeys(prefs);
+  const { keys, labels } = allKeys(prefs);
+  const wanted = plain(filter.trim());
+  const squeezed = wanted.replace(/\s/g, "");
+  const matches = (id: string) =>
+    wanted === "" || plain(labels[id]).includes(wanted) || keys[id].some((key) => plain(fieldKey(key)).replace(/\s/g, "").includes(squeezed));
+  const parts = KEY_PARTS.map((part) => ({ title: part.title, ids: part.ids.filter(matches) })).filter((part) => part.ids.length > 0);
   const choose = (id: string, chosen: string[] | null) => {
     const { [id]: _left, ...rest } = prefs.myKeys;
     setPrefs({ myKeys: chosen === null ? rest : { ...rest, [id]: chosen } });
@@ -987,78 +1075,100 @@ function KeyRows() {
         : null,
     );
   };
+  if (parts.length === 0) {
+    return (
+      <p className="muted settings-note" role="status">
+        {t("Nothing matches.")}
+      </p>
+    );
+  }
   return (
     <>
-      {KEY_PARTS.map((part) => (
+      {parts.map((part) => (
         <section key={part.title}>
           <h4 className="key-part-title">{part.title}</h4>
           <ul className="key-rows">
-            {part.ids.map((id) => {
-              const shown = keys[id].map(fieldKey).join(", ");
-              return (
-                <li key={id} className="key-row">
-                  <Icon name={icons[id]} size={18} />
-                  <span>{labels[id]}</span>
-                  <span className="key-field">
-                    {capturing === id ? (
-                      <button
-                        type="button"
-                        className="key-field-main capturing"
-                        ref={(element) => element?.focus()}
-                        onKeyDown={capture(id)}
-                        onBlur={() => setCapturing(null)}
-                      >
-                        {t("Press a key…")}
-                      </button>
-                    ) : (
-                      <>
+            {part.ids.map((id) => (
+              <li key={id} className={capturing === id ? "key-row capturing" : "key-row"}>
+                <span className="key-row-name">
+                  {Array.isArray(prefs.myKeys[id]) && <span className="key-changed" aria-hidden="true" />}
+                  {labels[id]}
+                </span>
+                {capturing === id ? (
+                  <>
+                    <span className="muted small key-capture-hint">{t("{key} cancels", { key: keyText("Escape") })}</span>
+                    <button
+                      type="button"
+                      className="key-field-main capturing"
+                      ref={(element) => element?.focus()}
+                      onKeyDown={capture(id)}
+                      onBlur={() => setCapturing(null)}
+                    >
+                      {t("Press a key…")}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="key-field-main"
+                      aria-label={t("Change the key of {action}", { action: labels[id] })}
+                      title={t("Click, then press the new key")}
+                      onClick={() => {
+                        setNote(null);
+                        setCapturing(id);
+                      }}
+                    >
+                      {keys[id].length === 0 && <span className="muted">{t("No key")}</span>}
+                      {keys[id].map((key, index) => (
+                        <Fragment key={key}>
+                          {index > 0 && <span className="key-or"> {t("or")} </span>}
+                          <span className="keycap-group">
+                            {fieldKey(key)
+                              .split(" + ")
+                              .map((cap, at) => (
+                                <Fragment key={at}>
+                                  {at > 0 && <span className="sr-only"> + </span>}
+                                  <kbd>{cap}</kbd>
+                                </Fragment>
+                              ))}
+                          </span>
+                        </Fragment>
+                      ))}
+                    </button>
+                    <span className="key-field-tools">
+                      {Array.isArray(prefs.myKeys[id]) && (
                         <button
                           type="button"
-                          className="key-field-main"
-                          aria-label={t("Change the key of {action}", { action: labels[id] })}
-                          title={t("Click, then press the new key")}
-                          onClick={() => {
-                            setNote(null);
-                            setCapturing(id);
-                          }}
+                          className="key-field-tool kept"
+                          aria-label={t("{action}: back to the key set's key", { action: labels[id] })}
+                          title={t("Back to the key set's key")}
+                          onClick={() => choose(id, null)}
                         >
-                          {shown || <span className="muted">{t("No key")}</span>}
+                          <Icon name="back" size={13} />
                         </button>
-                        <span className="key-field-tools">
-                          {Array.isArray(prefs.myKeys[id]) && (
-                            <button
-                              type="button"
-                              className="key-field-tool kept"
-                              aria-label={t("{action}: back to the key set's key", { action: labels[id] })}
-                              title={t("Back to the key set's key")}
-                              onClick={() => choose(id, null)}
-                            >
-                              <Icon name="back" size={13} />
-                            </button>
-                          )}
-                          {shown && (
-                            <button
-                              type="button"
-                              className="key-field-tool"
-                              aria-label={t("No key for {action}", { action: labels[id] })}
-                              title={t("No key")}
-                              onClick={() => choose(id, [])}
-                            >
-                              <Icon name="close" size={13} />
-                            </button>
-                          )}
-                        </span>
-                      </>
-                    )}
-                  </span>
-                  {note?.id === id && (
-                    <p className="muted small key-row-note" role="status">
-                      {note.text}
-                    </p>
-                  )}
-                </li>
-              );
-            })}
+                      )}
+                      {keys[id].length > 0 && (
+                        <button
+                          type="button"
+                          className="key-field-tool"
+                          aria-label={t("No key for {action}", { action: labels[id] })}
+                          title={t("No key")}
+                          onClick={() => choose(id, [])}
+                        >
+                          <Icon name="close" size={13} />
+                        </button>
+                      )}
+                    </span>
+                  </>
+                )}
+                {note?.id === id && (
+                  <p className="muted small key-row-note" role="status">
+                    {note.text}
+                  </p>
+                )}
+              </li>
+            ))}
           </ul>
         </section>
       ))}

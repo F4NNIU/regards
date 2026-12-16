@@ -5,6 +5,7 @@
 //! server talk to it over the local API (ADR-0006).
 
 mod access;
+mod access_requests;
 mod accounts;
 mod actions;
 mod agents;
@@ -14,6 +15,7 @@ mod audit;
 mod backfill;
 mod cleanup;
 mod compose;
+mod contacts;
 mod context;
 mod details;
 mod discover;
@@ -34,6 +36,8 @@ mod people;
 mod prefetch;
 mod push;
 mod queue;
+mod routes;
+mod rules;
 mod saved;
 mod scheduler;
 mod search;
@@ -46,6 +50,7 @@ mod templates;
 mod unsubscribe;
 mod voice;
 
+pub use erase::without_daemon as erase_without_daemon;
 pub use oauth::OauthApp;
 use regards_core::paths::DataDirs;
 use regards_imap::TlsOptions;
@@ -74,6 +79,28 @@ pub enum DaemonError {
     Listen { endpoint: String, source: io::Error },
     #[error("could not open the mail database: {0}")]
     Store(#[from] StoreError),
+    #[error("the system credential store kept a password, so nothing was removed: {0}")]
+    Credentials(String),
+}
+
+/// The data directory's lock, which one daemon holds at a time.
+pub(crate) fn take_lock(dirs: &DataDirs) -> Result<File, DaemonError> {
+    let data_error = |source| DaemonError::DataDir {
+        path: dirs.data().to_path_buf(),
+        source,
+    };
+    let lock = File::options()
+        .create(true)
+        .read(true)
+        .write(true)
+        .truncate(false)
+        .open(dirs.lock_file())
+        .map_err(data_error)?;
+    match lock.try_lock() {
+        Ok(()) => Ok(lock),
+        Err(TryLockError::WouldBlock) => Err(DaemonError::AlreadyRunning(dirs.data().to_path_buf())),
+        Err(TryLockError::Error(source)) => Err(data_error(source)),
+    }
 }
 
 /// Shared state of a running daemon.
@@ -95,6 +122,8 @@ pub(crate) struct State {
     pub(crate) oauth: oauth::Oauth,
     /// Downloading recent inbox mail ahead, when on.
     pub(crate) prefetch: prefetch::Prefetch,
+    /// Syncing the contacts servers (ADR-0022).
+    pub(crate) contacts: contacts::Contacts,
     /// Which certificates IMAP and SMTP connections trust.
     pub(crate) tls: TlsOptions,
     /// Sync progress per account.
@@ -178,18 +207,7 @@ impl Daemon {
         std::fs::create_dir_all(dirs.data()).map_err(data_error)?;
         restrict_to_owner(dirs.data()).map_err(data_error)?;
 
-        let lock = File::options()
-            .create(true)
-            .read(true)
-            .write(true)
-            .truncate(false)
-            .open(dirs.lock_file())
-            .map_err(data_error)?;
-        match lock.try_lock() {
-            Ok(()) => {}
-            Err(TryLockError::WouldBlock) => return Err(DaemonError::AlreadyRunning(dirs.data().to_path_buf())),
-            Err(TryLockError::Error(source)) => return Err(data_error(source)),
-        }
+        let lock = take_lock(&dirs)?;
 
         // Asked to remove everything last time: done before anything is opened.
         erase::finish(&dirs);
@@ -306,6 +324,7 @@ impl Daemon {
             vault: OnceCell::new_with(vault.map(Ok)),
             oauth: oauth::Oauth::new(oauth_apps),
             prefetch: prefetch::Prefetch::default(),
+            contacts: contacts::Contacts::default(),
             tls,
             sync: sync::Tracker::new(Arc::clone(&feed)),
             watchers: push::Watchers::default(),
@@ -343,6 +362,7 @@ impl Daemon {
         let indexing = tokio::spawn(search::run(Arc::clone(&state)));
         let pruning = tokio::spawn(audit::prune(Arc::clone(&state)));
         let prefetching = tokio::spawn(prefetch::run(Arc::clone(&state)));
+        let contacting = tokio::spawn(contacts::run(Arc::clone(&state)));
         let cleaning = tokio::spawn(cleanup::run(Arc::clone(&state)));
         tokio::task::spawn_blocking({
             let opened = state.dirs.opened();
@@ -384,6 +404,7 @@ impl Daemon {
         indexing.abort();
         pruning.abort();
         prefetching.abort();
+        contacting.abort();
         cleaning.abort();
         drop(listener);
         // Releasing the lock last lets a replacement daemon start only after we stopped listening.

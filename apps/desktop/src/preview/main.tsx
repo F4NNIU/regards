@@ -7,6 +7,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "../App";
 import { composerWindowDraft } from "../compose";
+import { refreshPhotos } from "../contacts";
 import { ComposerWindow } from "../ComposerWindow";
 import { ThreadWindow } from "../ThreadWindow";
 import { threadWindowMessage } from "../thread-window";
@@ -14,8 +15,10 @@ import { LAYOUT_KEY, LAYOUT_VERSION } from "../layout";
 import { type Theme, applyTheme, savedTheme } from "../theme";
 import { Tour } from "./Tour";
 import "../styles.css";
-import { spoken } from "../i18n";
+import { spokenTag } from "../i18n";
+import { installTooltips } from "../tooltips";
 
+installTooltips();
 const params = new URLSearchParams(window.location.search);
 const theme = params.get("theme");
 applyTheme(theme === "dark" || theme === "light" ? (theme as Theme) : savedTheme());
@@ -36,13 +39,15 @@ if (params.has("layout") || params.has("sidebar") || params.has("view")) {
 }
 
 // Screen readers and spelling follow the app's language.
-document.documentElement.lang = spoken();
+document.documentElement.lang = spokenTag();
 const root = document.getElementById("root");
 if (!root) throw new Error("missing #root element");
 // `?compose=<draft id>`: a message in a window of its own (a tab here).
 const draftId = composerWindowDraft();
 // A conversation in a window of its own (thread-<message id>): the reader alone.
 const threadId = threadWindowMessage();
+// As the app does at start: photos, and who is a contact, once an account has contacts.
+void refreshPhotos();
 createRoot(root).render(<StrictMode>{draftId !== null ? <ComposerWindow draftId={draftId} /> : threadId !== null ? <ThreadWindow messageId={threadId} /> : <App />}</StrictMode>);
 
 // The Tour panel, in its own root beside the app.
@@ -52,7 +57,7 @@ createRoot(tour).render(<Tour />);
 
 // `?do=click:.row-main|key:j|right:.row-main` plays steps after loading, for screenshots and
 // the Tour: wait:ms, click:css, right:css (right-click), text:css=words (click the first match
-// containing the words), see:css=words (scroll it into view), key:Mod+Shift+k (Mod is Ctrl, or Cmd on a Mac; sent to the focused
+// containing the words), see:css=words (scroll it into view), hover:css (the pointer over it), key:Mod+Shift+k (Mod is Ctrl, or Cmd on a Mac; sent to the focused
 // element), type:words (into the focused field), settings:Page (open Settings at that page),
 // call:drop (files dropped on the window), call:link=hold:2 (a regards:// link).
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -98,7 +103,8 @@ async function play(step: string) {
     element.dispatchEvent(
       new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: box.left + 60, clientY: box.top + 20 }),
     );
-  } else if (kind === "key") press(value);
+  } else if (kind === "hover") document.querySelector<HTMLElement>(value)?.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+  else if (kind === "key") press(value);
   else if (kind === "type") {
     const field = document.activeElement;
     if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) {

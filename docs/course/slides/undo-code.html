@@ -1,0 +1,25 @@
+<section id="undo-code">
+<svg class="mark-foot" aria-label="Regards" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0c1210"/><path d="M224 596V388a76 76 0 0 1 76-76h424a76 76 0 0 1 76 76v248a76 76 0 0 1-76 76H444" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><path d="M262 350l250 182 250-182" fill="none" stroke="#22DD98" stroke-width="60" stroke-linecap="round" stroke-linejoin="round"/><circle cx="444" cy="712" r="112" fill="#22DD98" fill-opacity=".16"/><circle cx="444" cy="712" r="66" fill="#fff"/></svg>
+<p class="eyebrow">Part 6: Actions and sending</p>
+<h2>An undo entry works once, within its lifetime</h2>
+<table class="tbl" style="table-layout:fixed">
+<tr><th style="width:420px">What</th><th style="width:640px">How long</th><th>Set by</th></tr>
+<tr><td>The toast in the app</td><td>10 s, held while hovered or focused</td><td><span class="mono">SHOW_FOR_MS</span> (UndoToast.tsx)</td></tr>
+<tr><td>An <span class="mono">undo_log</span> row</td><td>10 min</td><td><span class="mono">UNDO_FOR_MS</span> (actions.rs)</td></tr>
+<tr><td>An agent's change</td><td>24 h, undone from its activity</td><td><span class="mono">AGENT_UNDO_FOR_MS</span>, <span class="mono">keep_until</span></td></tr>
+</table>
+<div class="split" style="grid-template-columns:1120px 1fr; gap:40px; margin-top:28px">
+<pre class="code">let inverse: Option&lt;String&gt; = tx
+    .query_row(
+        <span class="cs">"SELECT inverse FROM undo_log WHERE id = ?1 AND expires_at &gt;= ?2"</span>,
+        params![id, now],
+        |row| row.get(0),
+    )
+    .optional()?;
+tx.execute(<span class="cs">"DELETE FROM undo_log WHERE id = ?1"</span>, [id])?;
+Ok(inverse)</pre>
+<div class="note why"><p class="tag">Why undo is a new action</p><p><span class="mono">undo.apply</span> moves the messages back with <span class="mono">plan_moves</span>: a move the server has not seen is withdrawn, a sent one is queued back (ADR-0007).</p></div>
+</div>
+<p class="files"><b>Files</b>crates/regards-store/src/undo.rs, crates/regards-daemon/src/actions.rs, apps/desktop/src/UndoToast.tsx</p>
+<aside>Every undoable action stores its inverse in undo_log: the description the toast shows, such as Archived, and a JSON Inverse listing what to put back: moves, marks, flags, blocked senders, notes, drafts and labels. Three lifetimes matter. The toast shows for 10 seconds, SHOW_FOR_MS, at least what ADR-0007 asks, and waits while the pointer or keyboard focus is on it, for WCAG 2.2.1. The row lasts 10 minutes, UNDO_FOR_MS. When an agent made the change, the session calls keep_undo_for_agent, which stretches it to a day, AGENT_UNDO_FOR_MS, with keep_until, which only ever makes it longer, so the person can undo it from the agent's activity hours later. undo::take reads the inverse only if it has not expired, and deletes the row in the same transaction either way, so an entry works once. apply_undo then reverses each part; message_now finds a message that came back from a sync under a new id by its Message-ID, and whatever has gone since is counted as skipped in UndoResult.</aside>
+</section>

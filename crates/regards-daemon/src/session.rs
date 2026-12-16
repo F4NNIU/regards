@@ -1,21 +1,21 @@
 //! One client connection: handshake, then request dispatch.
 
 use crate::{
-    State, access, accounts, actions, agents, assistant, attachments, audit, compose, context, discover, draft_sync,
-    erase, folders, holds, identities, invitations, labels, mail, notes, notices, oauth, people, prefetch, saved,
-    scheduler, signatures, smart, templates, unsubscribe, voice,
+    State, access, access_requests, accounts, actions, agents, assistant, attachments, audit, compose, contacts,
+    context, discover, draft_sync, erase, folders, holds, identities, invitations, labels, mail, notes, notices, oauth,
+    people, prefetch, queue, routes, rules, saved, scheduler, signatures, smart, templates, unsubscribe, voice,
 };
 use regards_core::agents::Access;
 use regards_core::build_info::{BUILD_ID, VERSION};
 use regards_ipc::framing::{self, FrameError};
 use regards_ipc::protocol::{
-    AccountRef, AsideParams, AttachmentRef, ChangesNotification, ClientKind, DraftCreateParams, DraftForwardParams,
-    DraftListParams, DraftRef, DraftReplyParams, DraftSendParams, DraftSetFromParams, DraftUpdateParams, HealthResult,
-    HelloParams, HelloResult, HoldRef, JSONRPC, MemoryParams, MessageHtmlParams, MessageIds, MessageListParams,
-    MessageRef, MoveParams, MuteParams, NoteAddParams, NoteListParams, NoteRef, Notification, PROTOCOL_VERSIONS,
-    PeopleSuggestParams, PinParams, Principal, PriorityParams, RemindParams, Request, Response, RpcError, SearchParams,
-    SenderBlockParams, SenderSetParams, SetFlagsParams, SnoozeParams, ViewParams, VoiceSuggestParams, codes, methods,
-    negotiate, notifications,
+    AccountRef, AsideParams, AttachmentRef, ChangesNotification, ClientKind, ContactsSearchParams, DraftCreateParams,
+    DraftForwardParams, DraftListParams, DraftRef, DraftReplyParams, DraftSendParams, DraftSetFromParams,
+    DraftUpdateParams, HealthResult, HelloParams, HelloResult, HoldRef, JSONRPC, MemoryParams, MessageHtmlParams,
+    MessageIds, MessageListParams, MessageRef, MoveParams, MuteParams, NoteAddParams, NoteListParams, NoteRef,
+    Notification, PROTOCOL_VERSIONS, PeopleSuggestParams, PinParams, Principal, PriorityParams, RemindParams, Request,
+    Response, RpcError, SearchParams, SenderBlockParams, SenderSetParams, ServerStatusParams, SetFlagsParams,
+    SetLabelsParams, SnoozeParams, ViewParams, VoiceSuggestParams, codes, methods, negotiate, notifications,
 };
 use regards_ipc::transport::Stream;
 use regards_store::holds::Reason;
@@ -155,7 +155,7 @@ async fn kicked(kick: &mut Option<watch::Receiver<u64>>) {
 impl Session {
     async fn handle(&mut self, value: Value) -> Response {
         let id = value.get("id").and_then(Value::as_u64);
-        let request: Request = match serde_json::from_value(value) {
+        let mut request: Request = match serde_json::from_value(value) {
             Ok(request) => request,
             Err(error) => {
                 return Response::failure(
@@ -171,12 +171,19 @@ impl Session {
             );
         }
         let started = Instant::now();
-        let outcome = match self.agent_session {
-            Some(_) => match self.limits.take(&request.method) {
-                Ok(()) => self.dispatch(&request).await,
-                Err(refused) => Err(refused),
-            },
-            None => self.dispatch(&request).await,
+        let outcome = if has_private_key(&request.params) {
+            // Not even kept as asked: the window reads parameters back (held
+            // actions, an agent's activity) with a serde_json that acts on them.
+            request.params = json!({ "refused": PRIVATE_KEY_REFUSED });
+            Err(RpcError::new(codes::INVALID_PARAMS, PRIVATE_KEY_REFUSED))
+        } else {
+            match self.agent_session {
+                Some(_) => match self.limits.take(&request.method) {
+                    Ok(()) => self.dispatch(&request).await,
+                    Err(refused) => Err(refused),
+                },
+                None => self.dispatch(&request).await,
+            }
         };
         // Everything an agent asks, but the handshake, is kept (ADR-0012 §4).
         if let (Some(session), Some(client)) = (&self.agent_session, self.client)
@@ -192,11 +199,12 @@ impl Session {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .take();
-            // What reverses it, when it changed something that can be undone.
-            let undo_id = outcome
-                .as_ref()
-                .ok()
-                .and_then(|result| result.get("undo")?.get("id")?.as_i64());
+            // What reverses it, when it changed something that can be undone:
+            // kept for a day, since the person may look at it hours later.
+            let undo_id = match &outcome {
+                Ok(result) => actions::keep_undo_for_agent(&self.state, result).await,
+                Err(_) => None,
+            };
             let answered = audit::Answered {
                 session,
                 client,
@@ -296,6 +304,32 @@ impl Session {
             methods::HOLD_REJECT => {
                 self.require_ui()?;
                 holds::reject(&self.state, params(request)?).await
+            }
+            methods::ACCESS_ASK => {
+                if self.is_ui() {
+                    return Err(RpcError::new(
+                        codes::FORBIDDEN,
+                        "only agents ask for access; the app opens accounts in Settings › Agents",
+                    ));
+                }
+                let asker = access_requests::Asker {
+                    session: self.agent_session.as_deref().unwrap_or_default(),
+                    client: self.client.map_or("agent", audit::client_name),
+                    app: self.app.as_ref().map(agents::AppSeen::name),
+                };
+                access_requests::ask(&self.state, asker, params(request)?).await
+            }
+            methods::ACCESS_REQUESTS => {
+                self.require_ui()?;
+                access_requests::list(&self.state).await
+            }
+            methods::ACCESS_GRANT => {
+                self.require_ui()?;
+                access_requests::grant(&self.state, params(request)?).await
+            }
+            methods::ACCESS_DECLINE => {
+                self.require_ui()?;
+                access_requests::decline(&self.state, params(request)?).await
             }
             methods::ACCOUNT_ADD => {
                 self.require_ui()?;
@@ -450,35 +484,35 @@ impl Session {
             methods::DRAFT_CREATE => {
                 let params: DraftCreateParams = params(request)?;
                 self.allow_account(Access::Triage, &params.account_id).await?;
-                let result = compose::create(&self.state, params).await?;
+                let result = compose::create(&self.state, params, self.is_ui()).await?;
                 let of = context::Of::draft_in(&result);
                 Ok(self.with_context(result, of).await)
             }
             methods::DRAFT_REPLY => {
                 let params: DraftReplyParams = params(request)?;
                 self.allow_message(Access::Triage, params.message_id).await?;
-                let result = compose::reply(&self.state, params).await?;
+                let result = compose::reply(&self.state, params, self.is_ui()).await?;
                 let of = context::Of::draft_in(&result);
                 Ok(self.with_context(result, of).await)
             }
             methods::DRAFT_FORWARD => {
                 let params: DraftForwardParams = params(request)?;
                 self.allow_message(Access::Triage, params.id).await?;
-                let result = compose::forward(&self.state, params).await?;
+                let result = compose::forward(&self.state, params, self.is_ui()).await?;
                 let of = context::Of::draft_in(&result);
                 Ok(self.with_context(result, of).await)
             }
             methods::DRAFT_AGAIN => {
                 let params: MessageRef = params(request)?;
                 self.allow_message(Access::Triage, params.id).await?;
-                let result = compose::again(&self.state, params).await?;
+                let result = compose::again(&self.state, params, self.is_ui()).await?;
                 let of = context::Of::draft_in(&result);
                 Ok(self.with_context(result, of).await)
             }
             methods::DRAFT_GET => {
                 let params: DraftRef = params(request)?;
                 self.allow_draft(Access::Triage, params.id).await?;
-                let result = compose::get(&self.state, params).await?;
+                let result = compose::get(&self.state, params, self.is_ui()).await?;
                 let of = context::Of::draft_in(&result);
                 Ok(self.with_context(result, of).await)
             }
@@ -490,12 +524,12 @@ impl Session {
             methods::DRAFT_LIST => {
                 let params: DraftListParams = params(request)?;
                 let scope = self.scope(Access::Triage, params.account_id.as_deref()).await?;
-                compose::list(&self.state, params, scope).await
+                compose::list(&self.state, params, scope, self.is_ui()).await
             }
             methods::DRAFT_UPDATE => {
                 let params: DraftUpdateParams = params(request)?;
                 self.allow_draft(Access::Triage, params.id).await?;
-                let result = compose::update(&self.state, params).await?;
+                let result = compose::update(&self.state, params, self.is_ui()).await?;
                 let of = context::Of::draft_in(&result);
                 Ok(self.with_context(result, of).await)
             }
@@ -536,6 +570,26 @@ impl Session {
                 self.require_ui()?;
                 saved::remove(&self.state, params(request)?).await
             }
+            methods::RULE_LIST => {
+                self.require_ui()?;
+                rules::list(&self.state, params(request)?).await
+            }
+            methods::RULE_SAVE => {
+                self.require_ui()?;
+                rules::save(&self.state, params(request)?).await
+            }
+            methods::RULE_REORDER => {
+                self.require_ui()?;
+                rules::reorder(&self.state, params(request)?).await
+            }
+            methods::RULE_REMOVE => {
+                self.require_ui()?;
+                rules::remove(&self.state, params(request)?).await
+            }
+            methods::RULE_RUN => {
+                self.require_ui()?;
+                rules::run(&self.state, params(request)?).await
+            }
             methods::TEMPLATE_LIST => {
                 self.require_ui()?;
                 templates::list(&self.state).await
@@ -571,6 +625,18 @@ impl Session {
             methods::IDENTITY_SET_SIGNATURE => {
                 self.require_ui()?;
                 identities::set_signature(&self.state, params(request)?).await
+            }
+            methods::ROUTE_LIST => {
+                self.require_ui()?;
+                routes::list(&self.state, params(request)?).await
+            }
+            methods::ROUTE_ADD => {
+                self.require_ui()?;
+                routes::add(&self.state, params(request)?).await
+            }
+            methods::ROUTE_REMOVE => {
+                self.require_ui()?;
+                routes::remove(&self.state, params(request)?).await
             }
             methods::SIGNATURE_LIST => {
                 self.require_ui()?;
@@ -655,6 +721,11 @@ impl Session {
                 self.require_ui()?;
                 notes::forget_all(&self.state).await
             }
+            methods::SERVER_STATUS => {
+                let params: ServerStatusParams = params(request)?;
+                let scope = self.scope(Access::Read, params.account_id.as_deref()).await?;
+                queue::status(&self.state, params, scope).await
+            }
             methods::MEMORY_GET => {
                 let params: MemoryParams = params(request)?;
                 let scope = self.scope(Access::Read, params.account_id.as_deref()).await?;
@@ -678,7 +749,7 @@ impl Session {
                 if let Some(account) = compose::identity_account(&self.state, params.identity_id).await? {
                     self.allow_account(Access::Triage, &account).await?;
                 }
-                compose::set_from(&self.state, params).await
+                compose::set_from(&self.state, params, self.is_ui()).await
             }
             methods::DRAFT_SEND => {
                 let params: DraftSendParams = params(request)?;
@@ -718,6 +789,55 @@ impl Session {
                 self.require_ui()?;
                 people::forget(&self.state, params(request)?).await
             }
+            methods::CONTACTS_DISCOVER => {
+                self.require_ui()?;
+                contacts::discover(&self.state, params(request)?).await
+            }
+            methods::CONTACTS_CONNECT => {
+                self.require_ui()?;
+                contacts::connect(&self.state, params(request)?).await
+            }
+            methods::CONTACTS_SET_BOOKS => {
+                self.require_ui()?;
+                contacts::set_books(&self.state, params(request)?).await
+            }
+            methods::CONTACTS_REFRESH_BOOKS => {
+                self.require_ui()?;
+                contacts::refresh_books(&self.state, params(request)?).await
+            }
+            methods::CONTACTS_DISCONNECT => {
+                self.require_ui()?;
+                contacts::disconnect(&self.state, params(request)?).await
+            }
+            methods::CONTACTS_SYNC => {
+                self.require_ui()?;
+                contacts::sync_now(&self.state, params(request)?).await
+            }
+            methods::CONTACTS_STATUS => {
+                self.require_ui()?;
+                contacts::status(&self.state).await
+            }
+            methods::CONTACTS_IMPORT => {
+                self.require_ui()?;
+                contacts::import(&self.state, params(request)?).await
+            }
+            methods::CONTACTS_REMOVE_IMPORT => {
+                self.require_ui()?;
+                contacts::remove_import(&self.state, params(request)?).await
+            }
+            methods::CONTACTS_PHOTOS => {
+                self.require_ui()?;
+                contacts::photos(&self.state, params(request)?).await
+            }
+            methods::CONTACTS_LOOKUP => {
+                let scope = self.search_scope(None).await?;
+                contacts::lookup(&self.state, params(request)?, scope).await
+            }
+            methods::CONTACTS_SEARCH => {
+                let params: ContactsSearchParams = params(request)?;
+                let scope = self.search_scope(params.account_id.as_deref()).await?;
+                contacts::search(&self.state, params, scope).await
+            }
             methods::READING_SETTINGS => {
                 self.require_ui()?;
                 mail::reading_settings(&self.state).await
@@ -741,6 +861,14 @@ impl Session {
             methods::ASSISTANT_RUN => {
                 self.require_ui()?;
                 assistant::run(&self.state, params(request)?).await
+            }
+            methods::ASSISTANT_LOCAL_SERVERS => {
+                self.require_ui()?;
+                assistant::local_servers(&self.state).await
+            }
+            methods::ASSISTANT_CHECK => {
+                self.require_ui()?;
+                assistant::check(&self.state).await
             }
             methods::CONNECTION_LOG_GET => {
                 self.require_ui()?;
@@ -876,8 +1004,14 @@ impl Session {
                 labels::labels(&self.state, params).await
             }
             methods::MESSAGE_SET_LABELS => {
-                self.require_ui()?;
-                labels::set(&self.state, params(request)?).await
+                let params: SetLabelsParams = params(request)?;
+                if !self.is_ui() {
+                    // Access first, so an account closed to agents says nothing of itself.
+                    let account = self.allow_targets(Access::Triage, &params.ids).await?;
+                    labels::for_agents(&self.state, &account, !params.remove.is_empty()).await?;
+                    self.allow_change(Access::Triage, &params.ids, request).await?;
+                }
+                labels::set(&self.state, params).await
             }
             methods::THREAD_GET => {
                 let params: MessageRef = params(request)?;
@@ -1037,6 +1171,7 @@ impl Session {
             reason,
             description: description.clone(),
             draft: None,
+            send: None,
             people: Vec::new(),
             subject: description,
         };
@@ -1142,6 +1277,33 @@ impl Session {
             principal,
         }))
     }
+}
+
+/// The start of the keys serde_json keeps for itself (`$serde_json::private::RawValue`).
+const PRIVATE_KEY: &str = "$serde_json::private::";
+
+const PRIVATE_KEY_REFUSED: &str = "a parameter's name starts with \"$serde_json::private::\", which is not allowed";
+
+/// Whether `params` holds a key serde_json keeps for itself. No request
+/// needs one; where `raw_value` is on (the window's process, for Tauri) such
+/// a key, nested deep, crashes the parse (RUSTSEC-2026-0649, -0650). The
+/// daemon hands an agent's parameters back to the window as they came (held
+/// actions, its activity), so they never get in. Walked without recursion.
+fn has_private_key(params: &Value) -> bool {
+    let mut pending = vec![params];
+    while let Some(value) = pending.pop() {
+        match value {
+            Value::Object(map) => {
+                if map.keys().any(|key| key.starts_with(PRIVATE_KEY)) {
+                    return true;
+                }
+                pending.extend(map.values());
+            }
+            Value::Array(items) => pending.extend(items),
+            _ => {}
+        }
+    }
+    false
 }
 
 fn to_value<T: serde::Serialize>(value: T) -> Value {

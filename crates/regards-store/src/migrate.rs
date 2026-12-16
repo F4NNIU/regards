@@ -53,6 +53,17 @@ const MIGRATIONS: &[M<'static>] = &[
     M::up(include_str!("../migrations/0042_snooze_quiet.sql")),
     M::up(include_str!("../migrations/0043_priority_conversation.sql")),
     M::up(include_str!("../migrations/0044_calendar_method.sql")),
+    M::up(include_str!("../migrations/0045_undo_outcome.sql")),
+    M::up(include_str!("../migrations/0046_agent_sends.sql")),
+    M::up(include_str!("../migrations/0047_forward_thread.sql")),
+    M::up(include_str!("../migrations/0048_awaits_target.sql")),
+    M::up(include_str!("../migrations/0049_draft_auto_copy.sql")),
+    M::up(include_str!("../migrations/0050_account_routes.sql")),
+    M::up(include_str!("../migrations/0051_access_requests.sql")),
+    M::up(include_str!("../migrations/0052_contacts.sql")),
+    M::up(include_str!("../migrations/0053_contact_imports.sql")),
+    M::up(include_str!("../migrations/0054_contact_addresses.sql")),
+    M::up(include_str!("../migrations/0055_rules.sql")),
 ];
 
 /// Backups kept before older ones are deleted.
@@ -343,5 +354,115 @@ mod tests {
             conn.prepare("SELECT signature FROM identities").is_err(),
             "the old column is gone"
         );
+    }
+
+    #[test]
+    fn address_books_outlive_their_server_and_sync_again_from_the_start() {
+        let temp = tempfile::tempdir().unwrap();
+        let backups = temp.path().join("backups");
+        let mut conn = Connection::open(temp.path().join("mail.db")).unwrap();
+        conn.pragma_update(None, "foreign_keys", true).unwrap();
+        run(&Migrations::from_slice(&MIGRATIONS[..52]), &mut conn, &backups).unwrap();
+        conn.execute_batch(
+            "INSERT INTO accounts (id, display_name, email, auth_kind, username, secret_key, imap_host, imap_port, \
+             imap_security, smtp_host, smtp_port, smtp_security, created_at, position) \
+             VALUES ('a', 'Ada', 'ada@example.test', 'password', 'ada', 'a/mail-password', 'h', 993, 'tls', 'h', 587, \
+             'starttls', 0, 0); \
+             INSERT INTO contact_sources (account_id, url, username, created_at) VALUES ('a', 'https://dav.test/', 'ada', 1); \
+             INSERT INTO address_books (id, account_id, url, name, enabled, ctag, sync_token, sync_refused) \
+             VALUES (7, 'a', 'https://dav.test/ab/', 'Friends', 0, 'c1', 't1', 1); \
+             INSERT INTO contacts (id, book_id, href, name, card) VALUES (1, 7, 'lena.vcf', 'Lena', 'BEGIN:VCARD'); \
+             INSERT INTO contact_emails (contact_id, position, address) VALUES (1, 0, 'lena@example.test');",
+        )
+        .unwrap();
+
+        to_latest(&mut conn, &backups).unwrap();
+        let kept: (i64, String, Option<String>, bool, bool) = conn
+            .query_row(
+                "SELECT id, url, name, enabled, sync_refused FROM address_books",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            kept,
+            (
+                7,
+                "https://dav.test/ab/".to_owned(),
+                Some("Friends".to_owned()),
+                false,
+                true
+            ),
+            "the book and the person's choice stay"
+        );
+        let cleared: (Option<String>, Option<String>, Option<i64>) = conn
+            .query_row("SELECT ctag, sync_token, imported_at FROM address_books", [], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })
+            .unwrap();
+        assert_eq!(
+            cleared,
+            (None, None, None),
+            "how it was last synced does not; it is a server's"
+        );
+        let cards: i64 = conn
+            .query_row("SELECT COUNT(*) FROM contacts", [], |r| r.get(0))
+            .unwrap();
+        let emails: i64 = conn
+            .query_row("SELECT COUNT(*) FROM contact_emails", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!((cards, emails), (0, 0), "fetched again at the next pass");
+
+        // A book without a server, whose cards still hang on it.
+        conn.execute_batch(
+            "DELETE FROM contact_sources; \
+             INSERT INTO address_books (account_id, url, name, imported_at) VALUES ('a', 'file:friends.vcf', 'friends.vcf', 5); \
+             INSERT INTO contacts (book_id, href, name, card) \
+             SELECT id, 'card:0', 'Sam', 'BEGIN:VCARD' FROM address_books WHERE url = 'file:friends.vcf';",
+        )
+        .unwrap();
+        let violations: i64 = conn
+            .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(violations, 0);
+        conn.execute("DELETE FROM accounts", []).unwrap();
+        let left: i64 = conn
+            .query_row("SELECT COUNT(*) FROM contacts", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(left, 0, "an account takes its books and their cards with it");
+    }
+
+    #[test]
+    fn undo_ids_are_kept_and_never_given_again() {
+        let temp = tempfile::tempdir().unwrap();
+        let backups = temp.path().join("backups");
+        let mut conn = Connection::open(temp.path().join("mail.db")).unwrap();
+        conn.pragma_update(None, "foreign_keys", true).unwrap();
+        run(&Migrations::from_slice(&MIGRATIONS[..44]), &mut conn, &backups).unwrap();
+        // One undo still open, and an agent's activity naming a later one that is gone.
+        conn.execute_batch(
+            "INSERT INTO undo_log (id, created_at, expires_at, description, inverse) VALUES (3, 1, 9, 'Archived', '{}'); \
+             INSERT INTO agent_audit (at, session, client, method, args, decision, duration_ms, undo_id) \
+             VALUES (1, 's', 'mcp', 'message.archive', '{}', 'allowed', 1, 7);",
+        )
+        .unwrap();
+
+        to_latest(&mut conn, &backups).unwrap();
+        let kept: (i64, String) = conn
+            .query_row("SELECT id, description FROM undo_log", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        assert_eq!(kept, (3, "Archived".to_owned()), "the open undo, as it was");
+        conn.execute(
+            "INSERT INTO undo_log (created_at, expires_at, description, inverse) VALUES (2, 9, 'Pinned', '{}')",
+            [],
+        )
+        .unwrap();
+        assert_eq!(conn.last_insert_rowid(), 8, "after the one the activity names");
+        let undone_at: Option<i64> = conn
+            .query_row("SELECT undone_at FROM agent_audit", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(undone_at, None);
     }
 }
