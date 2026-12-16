@@ -37,6 +37,7 @@ mod prefetch;
 mod push;
 mod queue;
 mod routes;
+mod rules;
 mod saved;
 mod scheduler;
 mod search;

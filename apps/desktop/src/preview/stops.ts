@@ -256,6 +256,8 @@ export const TOUR: Group[] = [
       { id: "s-signatures", label: "Composer › Signatures", note: "Each address's default, and every signature.", params: { accounts: "2" }, steps: settings("Composer", "text:button=Signatures") },
       { id: "s-signature-edit", label: "A signature's editor", note: "Its name, for you, and its text.", steps: settings("Composer", "text:button=Signatures", "wait:700", "text:.link-row=Studio", "wait:900") },
       { id: "s-auto-copy", label: "Composer › Always copy", note: "A blind copy of every new message to an archive address.", params: { autocopy: "bcc" }, steps: settings("Composer") },
+      { id: "s-rules", label: "Rules", note: "Folder rules: what each sorts, in order, on or off, run on the inbox.", steps: settings("Rules") },
+      { id: "s-rules-gone", label: "A rule whose folder is gone", note: "Its folder was renamed in webmail: the rule waits for another.", params: { rules: "gone" }, steps: settings("Rules") },
       { id: "s-templates", label: "Templates", note: "Write, rename and delete templates.", steps: settings("Templates") },
       { id: "s-accessibility", label: "Accessibility", note: "Zoom up to 200 % (also Ctrl + / − / 0), and single-key shortcuts on or off.", steps: settings("Accessibility") },
       { id: "s-shortcuts", label: "Shortcuts", note: "Every key in a field: click it and press the new one. Only Esc, Enter, Tab, the arrows and Ctrl+C/X/V never change.", steps: settings("Shortcuts") },

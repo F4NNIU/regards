@@ -22,6 +22,7 @@ import { Icon, type IconName } from "./icons";
 import { Menu, type MenuRequest, anchorOf } from "./Menu";
 import type { Layout } from "./layout";
 import { type Screening, setScreening } from "./smart";
+import { RulesEditor } from "./RulesEditor";
 import { TemplatesEditor } from "./TemplatesEditor";
 import type { AccountMail, MailState, ServiceCheck } from "./mail";
 import { KEYED_ACTIONS, keysFor } from "./actions";
@@ -54,6 +55,7 @@ export type SettingsTab =
   | "notifications"
   | "scheduling"
   | "inbox"
+  | "rules"
   | "composer"
   | "templates"
   | "accessibility"
@@ -74,6 +76,7 @@ const GROUPS: { id: SettingsTab; label: string; icon: IconName }[][] = [
   ],
   [
     { id: "inbox", label: t("Inbox"), icon: "inbox" },
+    { id: "rules", label: t("Rules"), icon: "filter" },
     { id: "composer", label: t("Composer"), icon: "compose" },
     { id: "templates", label: t("Templates"), icon: "text" },
   ],
@@ -172,6 +175,7 @@ export function Settings({
           {tab === "inbox" && (
             <InboxTab layout={layout} onLayout={onLayout} screening={screening} onScreening={onScreening} accounts={accounts} />
           )}
+          {tab === "rules" && <RulesTab accounts={mail.state === "ready" ? mail.accounts : []} />}
           {tab === "templates" && <TemplatesTab />}
           {tab === "appearance" && <AppearancePage layout={layout} onLayout={onLayout} accounts={accounts} />}
           {tab === "notifications" && <NotificationsPage accounts={accounts} />}
@@ -786,6 +790,19 @@ function InboxTab({
       <p className="muted settings-note">
         {t("Sorting happens on this computer, from the headers and who you have written to. Nothing is sent anywhere. Open a sender from a message to choose where their mail goes, or to see why a message is where it is.")}
       </p>
+    </>
+  );
+}
+
+/** Folder rules: sort incoming inbox mail into folders automatically. */
+function RulesTab({ accounts }: { accounts: AccountMail[] }) {
+  return (
+    <>
+      <h3>{t("Rules")}</h3>
+      <p className="muted settings-lead">
+        {t("Rules sort new inbox mail into folders as it arrives. They run on this computer from top to bottom, and the first that matches wins. Mail they sort doesn't notify you.")}
+      </p>
+      <RulesEditor accounts={accounts} />
     </>
   );
 }

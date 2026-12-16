@@ -11,6 +11,7 @@ import type { Identity } from "../identities";
 import type { Note } from "../notes";
 import type { Signature } from "../signatures";
 import type { Template } from "../templates";
+import type { Rule } from "../rules";
 import type { Invitation, InvitationAnswer } from "../invitations";
 import type { AccessRequest, AgentAccess, AgentActivity, Hold } from "../agents";
 import { type Explanation, type Policy, type Screening, SECTIONS, type Section } from "../smart";
@@ -169,6 +170,53 @@ const invitation: Invitation = {
   answered: null,
 };
 let invitationAnswer: InvitationAnswer | null = null;
+
+// Folder rules (Settings › Rules), on the first account. `?rules=gone`: the
+// last one's folder is gone, as after a rename in webmail.
+let rules: Rule[] | null = null;
+function rulesNow(): Rule[] {
+  if (rules) return rules;
+  const first = accounts[0];
+  if (!first) return (rules = []);
+  const folder = (name: string) => first.mailboxes.find((m) => m.name === name)?.id ?? null;
+  const rule = (id: number, fields: Omit<Rule, "id" | "account_id" | "position" | "updated_at">): Rule => ({
+    id,
+    account_id: first.account.id,
+    position: id,
+    updated_at: 0,
+    ...fields,
+  });
+  rules = [
+    rule(1, {
+      name: "Statements and receipts",
+      enabled: true,
+      match_mode: "any",
+      conditions: [
+        { field: "subject", op: "contains", value: "statement" },
+        { field: "subject", op: "contains", value: "receipt" },
+      ],
+      target_mailbox_id: folder("Receipts"),
+      mark_read: false,
+    }),
+    rule(2, {
+      name: "Train tickets",
+      enabled: true,
+      match_mode: "all",
+      conditions: [{ field: "from", op: "ends_with", value: "@northline.example" }],
+      target_mailbox_id: folder("Travel"),
+      mark_read: true,
+    }),
+    rule(3, {
+      name: "Renovation quotes",
+      enabled: false,
+      match_mode: "all",
+      conditions: [{ field: "subject", op: "contains", value: "quote" }],
+      target_mailbox_id: params.get("rules") === "gone" ? null : folder("Projects"),
+      mark_read: false,
+    }),
+  ];
+  return rules;
+}
 
 // Two sample templates; the daemon keeps them by name.
 const templates: Template[] = [
@@ -2225,6 +2273,35 @@ function handle(cmd: string, args: Args): unknown {
     case "draft_use_template":
       // The preview's templates keep no files.
       return drafts.find((d) => d.id === args.draftId);
+    case "rule_list":
+      return { rules: rulesNow().filter((r) => !args.accountId || r.account_id === args.accountId) };
+    case "rule_save": {
+      const given = args.rule as Omit<Rule, "id" | "position" | "updated_at"> & { id?: number };
+      if (!given.name.trim()) throw new Error("give the rule a name");
+      const all = rulesNow();
+      const index = all.findIndex((r) => r.id === given.id);
+      const saved: Rule = {
+        ...given,
+        id: given.id ?? nextId++,
+        position: index === -1 ? all.length : all[index].position,
+        updated_at: Date.now(),
+      };
+      if (index === -1) all.push(saved);
+      else all[index] = saved;
+      return saved;
+    }
+    case "rule_reorder": {
+      const order = args.ids as number[];
+      rulesNow().sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+      rulesNow().forEach((r, position) => (r.position = position));
+      return { reordered: true };
+    }
+    case "rule_remove":
+      rules = rulesNow().filter((r) => r.id !== args.id);
+      return { removed: true };
+    case "rule_run":
+      // The preview sorts nothing: its inbox is the tour's.
+      return { matched: 0, moved: 0, undo: null };
     case "template_list":
       return { templates: [...templates].sort((a, b) => a.name.localeCompare(b.name)) };
     case "template_save": {

@@ -17,6 +17,8 @@ describe("what the background service writes", () => {
     expect(fromService("Archived")).toBe("Archivé");
     expect(fromService("Archived (3 messages)")).toBe("Archivé (3 messages)");
     expect(fromService("Moved to Projects")).toBe("Déplacé dans Projects");
+    expect(fromService("Sorted by rules (2 messages)")).toBe("Classé par les règles (2 messages)");
+    expect(fromService("Applied rule “Invoices”")).toBe("Règle «\u00a0Invoices\u00a0» appliquée");
     expect(fromService("Marked 1 message read")).toBe("1 message marqué comme lu");
     expect(fromService("Marked 4 messages unread")).toBe("4 messages marqués comme non lus");
     expect(fromService("Send “Plans” to Ada, Bob and 3 others")).toBe("Envoyer « Plans » à Ada, Bob et 3 autres");

@@ -673,35 +673,51 @@ pub(crate) async fn sync_mailbox(
     let mut records = records;
     records.extend(moved_here.into_iter().map(record));
     records.extend(healed.into_iter().map(record));
+    // Folder rules sort new inbox mail, like a notice (not a first look, and
+    // not mail fetched again: that came in long ago).
+    let sort = tell.is_some();
+    let new_ids: Vec<String> = arrived.iter().map(|(id, _)| id.clone()).collect();
     let committed = state
         .store
         .write(move |tx| {
             if reset {
                 messages::clear(tx, mailbox_id)?;
             }
+            // What another folder holds was put in the inbox, not sent to it:
+            // read before `upsert` takes the place of rows that waited for it.
+            let held = if sort {
+                regards_store::rules::held_elsewhere(tx, mailbox_id, &new_ids)?
+            } else {
+                Default::default()
+            };
             let added = messages::upsert(tx, mailbox_id, &records)?;
-            // Mail from blocked senders goes on to Junk.
-            let junked = crate::actions::junk_blocked(tx, mailbox_id, &junk_uids, now_ms())?;
+            let flagged = messages::apply_flags(tx, mailbox_id, &flag_changes)?;
+            let removed = messages::delete_uids(tx, mailbox_id, &removed)?;
+            // Actions the server has not heard about yet win over its older flags (ADR-0010 §2).
+            operations::reapply_pending(tx, mailbox_id, point.uid_validity)?;
+            mailboxes::set_sync_point(tx, mailbox_id, point)?;
+            // Mail from blocked senders goes on to Junk, mail fetched again
+            // included; folder rules sort what remains of the new inbox mail.
+            let now = now_ms();
+            let mut to_wake = crate::actions::junk_blocked(tx, mailbox_id, &junk_uids, now)?;
+            if sort {
+                to_wake.extend(crate::rules::apply_new(tx, mailbox_id, &new_uids, &held, now)?);
+            }
             if let Some(account_id) = &tell
                 && added > 0
             {
-                regards_store::arrivals::add(tx, mailbox_id, account_id, &new_uids, now_ms())?;
+                regards_store::arrivals::add(tx, mailbox_id, account_id, &new_uids, now)?;
             }
             // New mail (not a first look at the folder) from someone else ends
             // the snooze of its conversation.
             if added > 0 && !first_look {
                 end_answered_snoozes(tx, mailbox_id, &arrived)?;
             }
-            let flagged = messages::apply_flags(tx, mailbox_id, &flag_changes)?;
-            let removed = messages::delete_uids(tx, mailbox_id, &removed)?;
-            // Actions the server has not heard about yet win over its older flags (ADR-0010 §2).
-            operations::reapply_pending(tx, mailbox_id, point.uid_validity)?;
-            mailboxes::set_sync_point(tx, mailbox_id, point)?;
-            Ok((added, flagged, removed, junked))
+            Ok((added, flagged, removed, to_wake))
         })
         .await?;
-    let (added, flagged, removed, junked) = committed.value;
-    for account in junked {
+    let (added, flagged, removed, to_wake) = committed.value;
+    for account in to_wake {
         state.queue.wake_account(&account);
     }
     let _ = crate::details::fill(state, session, mailbox_id, &detail_uids).await;

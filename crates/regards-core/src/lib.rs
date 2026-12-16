@@ -21,6 +21,7 @@ pub mod mailbox;
 pub mod notes;
 pub mod oauth;
 pub mod paths;
+pub mod rules;
 pub mod search;
 pub mod secret;
 pub mod smart;

@@ -8435,6 +8435,110 @@ button.sender-row:hover:not(:disabled) {
   padding-right: 2px;
 }
 
+/* Folder rules (Settings › Rules). */
+.rules-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.rules-dock {
+  position: fixed;
+}
+
+.rule-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rule-card {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+}
+
+.rule-card.disabled {
+  opacity: 0.65;
+}
+
+.rule-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.rule-card-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.rule-summary {
+  word-break: break-word;
+}
+
+/* A rule whose folder is gone: it waits for another. */
+.rule-gone {
+  color: var(--warm-text);
+}
+
+.rule-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.rule-match-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.rule-conditions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rule-condition-row {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.rule-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 4px;
+}
+
+.rule-folder-label {
+  display: flex;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 8px;
+}
+
+.rule-mark-read {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 /* Welcome */
 
 .welcome {

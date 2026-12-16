@@ -1069,6 +1069,124 @@ async fn live_older_mail_is_fetched_in_the_background() {
     handle.abort();
 }
 
+/// How many messages of `mailbox` on the server are read and unread, once they are `want`.
+async fn server_seen_becomes(seed: &mut Session, mailbox: &[u8], want: (usize, usize)) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        seed.select(mailbox).await.unwrap();
+        let flags = seed.fetch_flags("1:*", None).await.unwrap().items;
+        let seen = flags.iter().filter(|f| f.flags.seen).count();
+        if (seen, flags.len() - seen) == want {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "read and unread never became {want:?}: {flags:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs a real IMAP server (REGARDS_TEST_IMAP, REGARDS_TEST_IMAP_CA)"]
+async fn live_rules_sort_new_mail_and_what_is_put_back_stays() {
+    use regards_ipc::protocol::{
+        RuleCondition, RuleField, RuleMatchMode, RuleOperator, RuleRunParams, RuleRunResult, RuleSaveParams, RuleView,
+    };
+    let live = live();
+    let mut seed = Session::login(&live.server, &live.user, &live.password, &live.tls)
+        .await
+        .unwrap();
+    seed.create_mailbox(b"Receipts").await.unwrap();
+    seed.append(b"INBOX", &[], &message(1, "Hello", "ada@example.test"))
+        .await
+        .unwrap();
+    let (_temp, mut desktop, account, _inbox, handle) = daemon_with_account(&live).await;
+    let receipts = folders(&mut desktop, &account.id)
+        .await
+        .mailboxes
+        .iter()
+        .find(|m| m.name == "Receipts")
+        .unwrap()
+        .id;
+    let rule = |enabled: bool, id: Option<i64>| RuleSaveParams {
+        id,
+        account_id: account.id.clone(),
+        name: "Invoices".into(),
+        enabled,
+        match_mode: RuleMatchMode::All,
+        conditions: vec![RuleCondition {
+            field: RuleField::Subject,
+            op: RuleOperator::Contains,
+            value: "invoice".into(),
+        }],
+        target_mailbox_id: receipts,
+        mark_read: true,
+    };
+    let saved: RuleView = desktop.call(methods::RULE_SAVE, rule(true, None)).await.unwrap();
+
+    // New mail that matches goes to Receipts, read, on the server too.
+    seed.append(b"INBOX", &[], &message(2, "May invoice", "billing@shop.example"))
+        .await
+        .unwrap();
+    seed.append(b"INBOX", &[], &message(3, "Lunch?", "bob@example.test"))
+        .await
+        .unwrap();
+    sync(&mut desktop, &account.id).await;
+    server_count_becomes(&mut seed, b"Receipts", 1).await;
+    server_count_becomes(&mut seed, b"INBOX", 2).await;
+    server_seen_becomes(&mut seed, b"Receipts", (1, 0)).await;
+
+    // Put back in the inbox by another client: it stays there.
+    seed.select(b"Receipts").await.unwrap();
+    seed.move_messages("1:*", b"INBOX").await.unwrap();
+    sync(&mut desktop, &account.id).await;
+    sync(&mut desktop, &account.id).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    server_count_becomes(&mut seed, b"INBOX", 3).await;
+    server_count_becomes(&mut seed, b"Receipts", 0).await;
+
+    // Run by hand, then undone: what it marked read is unread again on the
+    // server (the flags go back before the move does).
+    let _: RuleView = desktop
+        .call(methods::RULE_SAVE, rule(false, Some(saved.id)))
+        .await
+        .unwrap();
+    seed.append(b"INBOX", &[], &message(4, "June invoice", "billing@shop.example"))
+        .await
+        .unwrap();
+    sync(&mut desktop, &account.id).await;
+    server_seen_becomes(&mut seed, b"INBOX", (1, 3)).await;
+    let ran: RuleRunResult = desktop
+        .call(
+            methods::RULE_RUN,
+            RuleRunParams {
+                account_id: account.id.clone(),
+                rule_id: Some(saved.id),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(ran.moved, 2);
+    server_seen_becomes(&mut seed, b"Receipts", (2, 0)).await;
+    let undone: UndoResult = desktop
+        .call(
+            methods::UNDO_APPLY,
+            UndoParams {
+                id: ran.undo.unwrap().id,
+            },
+        )
+        .await
+        .unwrap();
+    assert!(undone.undone >= 2);
+    server_count_becomes(&mut seed, b"Receipts", 0).await;
+    // Hello and Lunch? unread, May invoice read (as it was), June invoice unread again.
+    server_seen_becomes(&mut seed, b"INBOX", (1, 3)).await;
+
+    seed.logout().await;
+    handle.abort();
+}
+
 #[tokio::test]
 #[ignore = "needs a real IMAP server (REGARDS_TEST_IMAP, REGARDS_TEST_IMAP_CA)"]
 async fn live_mail_an_earlier_sync_skipped_is_fetched_again() {
@@ -1081,14 +1199,26 @@ async fn live_mail_an_earlier_sync_skipped_is_fetched_again() {
             .await
             .unwrap();
     }
-    let (temp, mut desktop, account, inbox, handle) = daemon_with_account(&live).await;
+    // One vault for both daemon runs below, as the system keychain would be.
+    let vault = Vault::in_memory();
+    let smtp = ServerSettings {
+        host: live.server.host.clone(),
+        port: 587,
+        security: ConnectionSecurity::Starttls,
+    };
+    let ((temp, mut desktop, _account, inbox, first), _endpoint) = daemon_reachable(&live, smtp, live.tls.clone(), {
+        let vault = vault.clone();
+        move |daemon| daemon.with_vault(vault)
+    })
+    .await;
     assert_eq!(messages(&mut desktop, inbox).await.messages.len(), 5);
+    desktop.shutdown().await.unwrap();
+    first.await.unwrap();
 
-    // As if two responses had come back unreadable (QQ Mail's dates on the
-    // 1st to the 9th): one in the middle, and the newest.
+    // As if that run had found two responses unreadable (QQ Mail's dates on
+    // the 1st to the 9th): one in the middle, and the newest.
     let uids = server_uids(&mut seed, b"INBOX").await;
     let db = rusqlite::Connection::open(DataDirs::at(temp.path()).mail_db()).unwrap();
-    db.busy_timeout(Duration::from_secs(5)).unwrap();
     let gone = db
         .execute(
             "DELETE FROM messages WHERE mailbox_id = ?1 AND uid IN (?2, ?3)",
@@ -1098,20 +1228,41 @@ async fn live_mail_an_earlier_sync_skipped_is_fetched_again() {
     assert_eq!(gone, 2);
     drop(db);
 
-    // Dovecot has QRESYNC, which skips the deletion check: the first sync of
-    // this daemon run still looks for what is missing.
-    let result = sync(&mut desktop, &account.id).await;
-    assert_eq!(result.unreadable, 0);
-    let subjects: std::collections::BTreeSet<String> = messages(&mut desktop, inbox)
+    // The next run looks for what is missing on its first sync, though
+    // Dovecot has QRESYNC, which skips the deletion check.
+    let token = UiToken::generate().unwrap();
+    let daemon = Daemon::bind(DataDirs::at(temp.path()))
         .await
-        .messages
-        .into_iter()
-        .map(|m| m.subject)
-        .collect();
-    assert_eq!(subjects, (1..=5).map(|n| format!("Skipped {n}")).collect());
+        .unwrap()
+        .with_ui_token(token.clone())
+        .with_vault(vault)
+        .with_tls(live.tls.clone());
+    let endpoint = daemon.endpoint().clone();
+    let second = tokio::spawn(daemon.serve(std::future::pending()));
+    let mut desktop = Client::connect_with(&endpoint, ClientKind::Desktop, Some(&token))
+        .await
+        .unwrap();
+    let all: std::collections::BTreeSet<String> = (1..=5).map(|n| format!("Skipped {n}")).collect();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let subjects: std::collections::BTreeSet<String> = messages(&mut desktop, inbox)
+            .await
+            .messages
+            .into_iter()
+            .map(|m| m.subject)
+            .collect();
+        if subjects == all {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the skipped mail never came back: {subjects:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
 
     seed.logout().await;
-    handle.abort();
+    second.abort();
 }
 
 /// Wait until the account's push connection is (or is no longer) up.

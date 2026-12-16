@@ -9,6 +9,9 @@ pub use regards_core::executor::Executor;
 pub use regards_core::headers::Person;
 use regards_core::mailbox::Role;
 pub use regards_core::oauth::Provider;
+pub use regards_core::rules::{
+    Condition as RuleCondition, Field as RuleField, MatchMode as RuleMatchMode, Operator as RuleOperator,
+};
 use regards_core::secret::Secret;
 pub use regards_core::smart::{Policy, Reason, Screening, Section};
 use serde::{Deserialize, Serialize};
@@ -294,6 +297,16 @@ pub mod methods {
     pub const SAVED_SEARCH_REORDER: &str = "saved_search.reorder";
     /// Forget a saved search; its mail stays. `ui` only.
     pub const SAVED_SEARCH_REMOVE: &str = "saved_search.remove";
+    /// Folder rules, in priority order. `ui` only.
+    pub const RULE_LIST: &str = "rule.list";
+    /// Add a folder rule (no `id`), or change one. `ui` only.
+    pub const RULE_SAVE: &str = "rule.save";
+    /// Put an account's folder rules in this order. `ui` only.
+    pub const RULE_REORDER: &str = "rule.reorder";
+    /// Remove a folder rule; mail already moved stays where it is. `ui` only.
+    pub const RULE_REMOVE: &str = "rule.remove";
+    /// Run an account's enabled rules (or one rule) on mail currently in its inbox. `ui` only.
+    pub const RULE_RUN: &str = "rule.run";
     pub const TEMPLATE_LIST: &str = "template.list";
     /// Add a template (without `id`) or change one.
     pub const TEMPLATE_SAVE: &str = "template.save";
@@ -2542,6 +2555,93 @@ pub struct SavedSearchRef {
 pub struct SavedSearchOrderParams {
     /// First to last; any left out keep their order after these.
     pub ids: Vec<i64>,
+}
+
+/// Parameters of [`methods::RULE_LIST`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuleListParams {
+    /// `None`: rules of every account.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
+}
+
+/// A folder rule, as the UI shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuleView {
+    pub id: i64,
+    pub account_id: String,
+    pub name: String,
+    pub enabled: bool,
+    pub match_mode: RuleMatchMode,
+    pub conditions: Vec<RuleCondition>,
+    /// `None` once its folder is gone (deleted, or renamed in webmail): the
+    /// rule sorts nothing until another is chosen.
+    pub target_mailbox_id: Option<i64>,
+    pub mark_read: bool,
+    pub position: i64,
+    pub updated_at: i64,
+}
+
+/// Result of [`methods::RULE_LIST`]: in priority order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuleListResult {
+    pub rules: Vec<RuleView>,
+}
+
+/// Parameters of [`methods::RULE_SAVE`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuleSaveParams {
+    /// `None`: a new rule, last in its account's order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<i64>,
+    pub account_id: String,
+    pub name: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub match_mode: RuleMatchMode,
+    pub conditions: Vec<RuleCondition>,
+    pub target_mailbox_id: i64,
+    #[serde(default)]
+    pub mark_read: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// Names a folder rule: [`methods::RULE_REMOVE`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuleRef {
+    pub id: i64,
+}
+
+/// Parameters of [`methods::RULE_REORDER`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuleReorderParams {
+    pub account_id: String,
+    /// First to last; any left out keep their order after these.
+    pub ids: Vec<i64>,
+}
+
+/// Parameters of [`methods::RULE_RUN`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuleRunParams {
+    pub account_id: String,
+    /// Run only this rule; `None` runs every enabled rule of the account in order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule_id: Option<i64>,
+}
+
+/// Result of [`methods::RULE_RUN`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuleRunResult {
+    /// Messages matched by a rule.
+    pub matched: usize,
+    /// Messages queued to move out of the inbox.
+    pub moved: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undo: Option<UndoInfo>,
 }
 
 /// A template.

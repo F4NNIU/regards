@@ -123,11 +123,11 @@ pub(crate) async fn mark_all_read(state: &Arc<State>, params: MarkAllReadParams)
 }
 
 /// A flag set on a message, as undo knows it: the message, the flag, what it was set to.
-type FlagUndo = (i64, FlagName, bool);
+pub(crate) type FlagUndo = (i64, FlagName, bool);
 
 /// Set each `(message, flag, value)` here, and queue it for the server.
 /// What really changed comes back (to undo), with the accounts to sync.
-fn change_flags(
+pub(crate) fn change_flags(
     tx: &rusqlite::Transaction<'_>,
     wanted: &[FlagUndo],
     now: i64,
@@ -694,6 +694,32 @@ pub(crate) fn record_draft_undo(
     })
 }
 
+/// Keep how to undo a rule run (moves and optional mark-as-read), for a while.
+pub(crate) fn record_rule_undo(
+    tx: &rusqlite::Transaction<'_>,
+    description: &str,
+    moves: Vec<(i64, i64)>,
+    requests: &[(i64, i64)],
+    flags: Vec<FlagUndo>,
+    now: i64,
+) -> Result<UndoInfo, StoreError> {
+    let marks = leave_the_inbox(tx, &moves)?;
+    let moved = moves_seen(tx, &moves, requests)?;
+    let inverse = serde_json::to_string(&Inverse {
+        moves,
+        moved,
+        marks,
+        flags,
+        ..Inverse::default()
+    })
+    .expect("plain data serializes");
+    let id = undo::record(tx, description, &inverse, now, now + UNDO_FOR_MS)?;
+    Ok(UndoInfo {
+        id,
+        description: description.to_owned(),
+    })
+}
+
 /// Keep how to undo notes added or removed, for a while.
 pub(crate) fn record_notes_undo(
     tx: &rusqlite::Transaction<'_>,
@@ -942,6 +968,24 @@ pub(crate) async fn apply_undo(state: &Arc<State>, params: UndoParams) -> Result
                 + inverse.labels_removed.len();
             // An agent's change: its activity says the person undid it.
             regards_store::audit::undone(tx, id, now)?;
+            // Flags first, on the message where it is now: queued after the
+            // move back, they would go to a UID that move takes away, and the
+            // server would keep them (a rule that also marks as read, #359).
+            let mut back = Vec::new();
+            for (id, flag, set_to) in &inverse.flags {
+                let Some(now_id) = message_now(tx, *id, &inverse.moved)? else {
+                    continue;
+                };
+                let still = messages::get(tx, now_id)?.is_some_and(|message| match flag {
+                    FlagName::Seen => message.flags.seen == *set_to,
+                    FlagName::Flagged => message.flags.flagged == *set_to,
+                    _ => false,
+                });
+                if still {
+                    back.push((now_id, *flag, !*set_to));
+                }
+            }
+            let (flags, mut accounts) = change_flags(tx, &back, now)?;
             // Messages that have since gone (deleted, or moved on elsewhere) are skipped.
             let mut present = Vec::new();
             for (message, folder) in inverse.moves {
@@ -949,7 +993,8 @@ pub(crate) async fn apply_undo(state: &Arc<State>, params: UndoParams) -> Result
                     present.push((now_id, folder));
                 }
             }
-            let (moved, _, accounts) = plan_moves(tx, &present, now)?;
+            let (moved, _, move_accounts) = plan_moves(tx, &present, now)?;
+            accounts.extend(move_accounts);
             for (account, message_id, mark, before) in &inverse.marks {
                 marks::set(tx, account, message_id, *mark, *before)?;
                 // A conversation made a priority, or no longer: its mail is sorted again.
@@ -960,20 +1005,6 @@ pub(crate) async fn apply_undo(state: &Arc<State>, params: UndoParams) -> Result
             for (account, key) in &inverse.unblock {
                 regards_store::smart::set_blocked(tx, account, key, false)?;
             }
-            let mut back = Vec::new();
-            for (id, flag, set_to) in &inverse.flags {
-                let still = messages::get(tx, *id)?.is_some_and(|message| match flag {
-                    FlagName::Seen => message.flags.seen == *set_to,
-                    FlagName::Flagged => message.flags.flagged == *set_to,
-                    _ => false,
-                });
-                if still {
-                    back.push((*id, *flag, !*set_to));
-                }
-            }
-            let (flags, flag_accounts) = change_flags(tx, &back, now)?;
-            let mut accounts = accounts;
-            accounts.extend(flag_accounts);
             let mut notes = 0;
             for id in &inverse.notes_added {
                 notes += usize::from(regards_store::notes::remove(tx, *id)?.is_some());
@@ -1039,11 +1070,15 @@ fn clear_came_back(
 }
 
 /// What a batch of moves did: how many moved, the inverse, and the accounts to wake.
-type Planned = (usize, Vec<(i64, i64)>, BTreeSet<String>);
+pub(crate) type Planned = (usize, Vec<(i64, i64)>, BTreeSet<String>);
 
 /// Apply moves (message id, target folder id) to the local copy and queue
 /// them, in the caller's transaction.
-fn plan_moves(tx: &rusqlite::Transaction<'_>, requests: &[(i64, i64)], now: i64) -> Result<Planned, StoreError> {
+pub(crate) fn plan_moves(
+    tx: &rusqlite::Transaction<'_>,
+    requests: &[(i64, i64)],
+    now: i64,
+) -> Result<Planned, StoreError> {
     let mut groups: BTreeMap<(i64, i64), BTreeSet<u32>> = BTreeMap::new();
     let mut inverse = Vec::new();
     let mut moved = 0;
@@ -1107,18 +1142,20 @@ fn plan_moves(tx: &rusqlite::Transaction<'_>, requests: &[(i64, i64)], now: i64)
             .ok_or_else(|| StoreError::Conflict("the folder has not been synced yet".into()))?;
         let uids: Vec<u32> = uids.into_iter().collect();
         messages::set_moving_to(tx, source, &uids, Some(target))?;
-        operations::enqueue(
-            tx,
-            &NewOperation {
-                mailbox_id: source,
-                uid_validity: uid_validity as u32,
-                kind: OperationKind::Move,
-                uids,
-                flags: vec![],
-                target_mailbox_id: Some(target),
-            },
-            now,
-        )?;
+        for chunk in uids.chunks(MAX_UIDS_PER_COMMAND) {
+            operations::enqueue(
+                tx,
+                &NewOperation {
+                    mailbox_id: source,
+                    uid_validity: uid_validity as u32,
+                    kind: OperationKind::Move,
+                    uids: chunk.to_vec(),
+                    flags: vec![],
+                    target_mailbox_id: Some(target),
+                },
+                now,
+            )?;
+        }
     }
     Ok((moved, inverse, accounts))
 }

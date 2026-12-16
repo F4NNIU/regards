@@ -48,11 +48,13 @@ export const UNDONE = [
   "Made a priority",
   "No longer a priority",
   "Discarded a message that was not sent",
+  "Sorted by rules",
 ];
 
 /** The service's sentence patterns, each with what says it here. */
 const PATTERNS: [RegExp, (match: RegExpExecArray) => string][] = [
   [/^Moved to (.+)$/, (m) => t("Moved to {folder}", { folder: m[1] })],
+  [/^Applied rule “(.*)”$/, (m) => t("Applied rule “{name}”", { name: m[1] })],
   [/^Marked (1 message|\d+ messages) read$/, (m) => tn(countOf(m[1]), "Marked 1 message read", "Marked {count} messages read")],
   [/^Marked (1 message|\d+ messages) unread$/, (m) => tn(countOf(m[1]), "Marked 1 message unread", "Marked {count} messages unread")],
   [/^Flagged (1 message|\d+ messages)$/, (m) => t("Flagged {messages}", { messages: messages(m[1]) })],
@@ -138,6 +140,12 @@ export const ERRORS_ALONE = [
   "enter the password of the contacts server",
   "this account has no contacts server",
   "this file holds no contacts",
+  // Folder rules.
+  "give the rule a name",
+  "every condition needs text to match",
+  "no such rule",
+  "choose a folder that belongs to this account",
+  "choose a folder other than the inbox",
   // Files the person chose.
   "give the file's full path",
   "that is not a file",

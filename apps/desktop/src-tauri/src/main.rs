@@ -50,7 +50,8 @@ use regards_ipc::protocol::{
     MuteParams, NoteAddParams, NoteAddResult, NoteListParams, NoteListResult, NoteRef, NoteRemoved,
     NoteSetEnabledParams, NoteSettings, NoteUpdateParams, NoteView, NotesForgotten, OauthFlowRef, OauthProvidersResult,
     OauthStartParams, OauthStartResult, OutboxListResult, OutboxRef, OutboxRescheduleParams, OutboxUndoResult,
-    PinParams, Principal, PriorityParams, RemindParams, RouteAddParams, RouteListResult, RouteRef,
+    PinParams, Principal, PriorityParams, RemindParams, RouteAddParams, RouteListResult, RouteRef, RuleListParams,
+    RuleListResult, RuleRef, RuleReorderParams, RuleRunParams, RuleRunResult, RuleSaveParams, RuleView,
     SavedSearchListResult, SavedSearchOrderParams, SavedSearchRef, SavedSearchSaveParams, SavedSearchView, Screening,
     ScreeningParams, SearchParams, SearchResult, Section, SenderBlockParams, SenderBlockedResult, SenderImagesParams,
     SenderImagesResult, SenderQuietParams, SenderSetParams, SenderSetResult, ServerCheckParams, ServerCheckResult,
@@ -1935,6 +1936,53 @@ async fn saved_search_remove(bridge: State<'_, Bridge>, id: i64) -> Result<(), S
     Ok(())
 }
 
+/// Folder rules: sort incoming inbox mail into folders automatically.
+#[tauri::command]
+async fn rule_list(bridge: State<'_, Bridge>, account_id: Option<String>) -> Result<RuleListResult, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(methods::RULE_LIST, RuleListParams { account_id })
+        .await
+        .map_err(describe)
+}
+
+#[tauri::command]
+async fn rule_save(bridge: State<'_, Bridge>, rule: RuleSaveParams) -> Result<RuleView, String> {
+    let mut client = bridge.connect().await?.client;
+    client.call(methods::RULE_SAVE, rule).await.map_err(describe)
+}
+
+#[tauri::command]
+async fn rule_reorder(bridge: State<'_, Bridge>, account_id: String, ids: Vec<i64>) -> Result<Value, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(methods::RULE_REORDER, RuleReorderParams { account_id, ids })
+        .await
+        .map_err(describe)
+}
+
+#[tauri::command]
+async fn rule_remove(bridge: State<'_, Bridge>, id: i64) -> Result<Value, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(methods::RULE_REMOVE, RuleRef { id })
+        .await
+        .map_err(describe)
+}
+
+#[tauri::command]
+async fn rule_run(
+    bridge: State<'_, Bridge>,
+    account_id: String,
+    rule_id: Option<i64>,
+) -> Result<RuleRunResult, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(methods::RULE_RUN, RuleRunParams { account_id, rule_id })
+        .await
+        .map_err(describe)
+}
+
 /// Templates: text to start a message with, by name.
 #[tauri::command]
 async fn template_list(bridge: State<'_, Bridge>) -> Result<TemplateListResult, String> {
@@ -2650,6 +2698,11 @@ fn main() {
             saved_search_save,
             saved_search_reorder,
             saved_search_remove,
+            rule_list,
+            rule_save,
+            rule_reorder,
+            rule_remove,
+            rule_run,
             template_list,
             template_save,
             draft_use_template,

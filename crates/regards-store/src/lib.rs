@@ -36,6 +36,7 @@ pub mod operations;
 pub mod outbox;
 pub mod people;
 pub mod routes;
+pub mod rules;
 pub mod saved_searches;
 pub mod search;
 pub mod settings;
