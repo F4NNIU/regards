@@ -51,7 +51,7 @@
   --rail-line: rgb(255 255 255 / 0.08);
   /* The selected row: a light fill, with its icon and count in the mark's green. */
   --rail-active: rgb(255 255 255 / 0.11);
-  --rail-accent: #5fd0aa;
+  --rail-accent: #22dd98;
 
   /* The reader's very light grey, a row under the pointer. */
   --reader-bg: var(--hover);
