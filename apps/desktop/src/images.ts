@@ -50,6 +50,8 @@ const SPAN = /<span\b[^>]*>/g;
 const BLOCK = /<(p|h[1-3])\b[^>]*>/g;
 const TABLE = /<table\b[^>]*>/g;
 const COLGROUP = /<colgroup\b[^>]*>[\s\S]*?<\/colgroup>/g;
+/** A paragraph Tiptap puts inside each list item. */
+const LIST_ITEM_PARAGRAPH = /(<li\b[^>]*>)(\s*)(<p\b[^>]*>)/g;
 /** One indent step, in mail. */
 const INDENT_PX = 40;
 
@@ -92,10 +94,29 @@ export function toStoredHtml(html: string): string {
 }
 
 /** The editor's marks (text styles, indents) as mail styles, and its tables as mail draws them; a signature is kept so. */
-export const stylesForMail = (html: string) => tablesForMail(indentsAsStyles(coloursAsStyles(html)));
+export const stylesForMail = (html: string) => listItemsAsMail(tablesForMail(indentsAsStyles(coloursAsStyles(html))));
 
 /** Mail styles as the editor marks them: a kept message or signature, to edit. */
 export const stylesForEditor = (html: string) => indentsAsMarks(coloursAsMarks(html));
+
+/**
+ * Mail clients give every paragraph its own margins, including the one
+ * Tiptap puts inside each list item: items that look tight in the composer
+ * come far apart in the message. The composer's `.compose-body li > p`
+ * rule does not travel with the mail, so carry the same zero margin in
+ * the HTML that goes out, alongside any indent the paragraph has.
+ */
+function listItemsAsMail(html: string): string {
+  return html.replace(LIST_ITEM_PARAGRAPH, (_whole, li: string, space: string, p: string) => {
+    const style = attribute(p, "style") ?? "";
+    const kept = style
+      .split(";")
+      .map((declaration) => declaration.trim())
+      .filter((declaration) => declaration && !/^margin(?:-(?:top|bottom))?\s*:/i.test(declaration));
+    const tag = p.replace(/\s+style="[^"]*"/i, "").replace(/>$/, "");
+    return `${li}${space}${tag} style="${["margin: 0", ...kept].join("; ")}">`;
+  });
+}
 
 /** Tables with lines and room in mail programs, without the editor's column sizes. */
 function tablesForMail(html: string): string {
@@ -112,9 +133,21 @@ function indentsAsStyles(html: string): string {
 
 function indentsAsMarks(html: string): string {
   return html.replace(BLOCK, (tag, name: string) => {
-    const pixels = /(?:^|;)\s*margin-left:\s*(\d+)px/i.exec(attribute(tag, "style") ?? "")?.[1];
+    const style = attribute(tag, "style") ?? "";
+    const pixels = /(?:^|;)\s*margin-left:\s*(\d+)px/i.exec(style)?.[1];
     const steps = Math.min(4, Math.round(Number(pixels) / INDENT_PX));
-    return steps >= 1 ? `<${name} data-indent="${steps}">` : tag;
+    // The list item's zero margin is mail-only; the editor's own rule tightens it.
+    const kept = style
+      .split(";")
+      .map((declaration) => declaration.trim())
+      .filter(
+        (declaration) =>
+          declaration &&
+          !/^margin(?:-(?:top|bottom))?\s*:\s*0(?:px)?$/i.test(declaration) &&
+          !(steps >= 1 && /^margin-left\s*:/i.test(declaration)),
+      );
+    const indent = steps >= 1 ? ` data-indent="${steps}"` : "";
+    return kept.length > 0 ? `<${name}${indent} style="${kept.join("; ")}">` : `<${name}${indent}>`;
   });
 }
 

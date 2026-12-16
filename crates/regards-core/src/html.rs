@@ -185,7 +185,7 @@ fn written(html: &str, pictures: Pictures) -> String {
         .add_tag_attributes("a", ["href"])
         .add_tag_attributes("img", ["src", "alt", "width", "height"])
         .add_tag_attributes("span", ["style"])
-        // A paragraph's or heading's indent.
+        // A paragraph's or heading's indent, and a list item's zero margin.
         .add_tag_attributes("p", ["style"])
         .add_tag_attributes("h1", ["style"])
         .add_tag_attributes("h2", ["style"])
@@ -204,7 +204,7 @@ fn written(html: &str, pictures: Pictures) -> String {
             ("img", "width" | "height") => pixels(value).map(Into::into),
             ("a", "href") if value.starts_with("data:") => None,
             ("span", "style") => text_style(value).map(Into::into),
-            ("p" | "h1" | "h2" | "h3", "style") => indent(value).map(Into::into),
+            ("p" | "h1" | "h2" | "h3", "style") => paragraph_style(value).map(Into::into),
             ("table", _) => small_number(value, 0, 20).map(Into::into),
             ("th" | "td", _) => small_number(value, 1, 99).map(Into::into),
             ("blockquote", "type") if value != "cite" => None,
@@ -262,15 +262,26 @@ fn text_style(style: &str) -> Option<String> {
     (!kept.is_empty()).then(|| kept.join("; "))
 }
 
-/// Of a paragraph's style, only its indent: one to four steps of 40 pixels.
-fn indent(style: &str) -> Option<String> {
-    style.split(';').find_map(|declaration| {
-        let (name, value) = declaration.split_once(':')?;
-        let pixels = value.trim().to_ascii_lowercase();
-        (name.trim().eq_ignore_ascii_case("margin-left")
-            && ["40px", "80px", "120px", "160px"].contains(&pixels.as_str()))
-        .then(|| format!("margin-left: {pixels}"))
-    })
+/// Of a paragraph's style, only its indent (one to four steps of 40 pixels)
+/// and the zero margin that keeps a list item tight in mail; `None` when
+/// nothing is left.
+fn paragraph_style(style: &str) -> Option<String> {
+    let kept: Vec<String> = style
+        .split(';')
+        .filter_map(|declaration| {
+            let (name, value) = declaration.split_once(':')?;
+            let name = name.trim().to_ascii_lowercase();
+            let value = value.trim().to_ascii_lowercase();
+            match name.as_str() {
+                "margin-left" if ["40px", "80px", "120px", "160px"].contains(&value.as_str()) => {
+                    Some(format!("margin-left: {value}"))
+                }
+                "margin" if value == "0" => Some("margin: 0".to_owned()),
+                _ => None,
+            }
+        })
+        .collect();
+    (!kept.is_empty()).then(|| kept.join("; "))
 }
 
 /// A whole number from `least` to `most`, as written; `None` otherwise.
@@ -1007,6 +1018,20 @@ mod tests {
         ] {
             assert!(!clean.contains(gone), "{gone} survived: {clean}");
         }
+    }
+
+    #[test]
+    fn a_list_item_keeps_its_zero_margin_and_its_indent_when_sent() {
+        let written = "<ul><li><p style=\"margin: 0\">one</p></li>\
+            <li><p style=\"margin: 0; margin-left: 80px\">two</p></li>\
+            <li><p style=\"margin: 40px\">wide</p></li></ul>";
+        let clean = sanitize_outgoing(written);
+        assert!(clean.contains("<li><p style=\"margin: 0\">one</p></li>"), "{clean}");
+        assert!(
+            clean.contains("<li><p style=\"margin: 0; margin-left: 80px\">two</p></li>"),
+            "{clean}"
+        );
+        assert!(clean.contains("<li><p>wide</p></li>"), "{clean}");
     }
 
     #[test]

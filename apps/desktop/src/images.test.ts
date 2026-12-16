@@ -51,6 +51,24 @@ describe("colours and picture sizes in the text", () => {
     );
   });
 
+  it("keep a list item's paragraph tight in mail, and mark it tight again for the editor", () => {
+    const edited = "<ul><li><p>one</p></li><li><p>two</p></li></ul>";
+    const mail = stylesForMail(edited);
+    expect(mail).toBe('<ul><li><p style="margin: 0">one</p></li><li><p style="margin: 0">two</p></li></ul>');
+    expect(stylesForEditor(mail)).toBe(edited);
+  });
+
+  it("keep a list item's indent beside its zero margin, and take both back", () => {
+    const edited = '<ul><li><p data-indent="2">one</p></li></ul>';
+    const mail = stylesForMail(edited);
+    expect(mail).toBe('<ul><li><p style="margin: 0; margin-left: 80px">one</p></li></ul>');
+    expect(stylesForEditor(mail)).toBe(edited);
+    // A margin mail did not give us stays, for the daemon to judge.
+    expect(stylesForEditor('<ul><li><p style="margin: 0; margin-left: 9px">one</p></li></ul>')).toBe(
+      '<ul><li><p style="margin-left: 9px">one</p></li></ul>',
+    );
+  });
+
   it("leave other spans and styles alone, for the daemon to judge", () => {
     expect(coloursAsStyles(`<span data-colour="red">x</span><span>y</span>`)).toBe(`<span data-colour="red">x</span><span>y</span>`);
     expect(coloursAsMarks(`<span style="font-size: 40px">x</span>`)).toBe(`<span style="font-size: 40px">x</span>`);
