@@ -25,14 +25,14 @@ tauri = { version = "2.12", features = ["tray-icon"] }
 tauri-plugin-single-instance = { version = "2.5", features = ["deep-link"] }
 # regards:// links (ADR-0012 §5): they open a message, draft or hold, never act.
 # 2.6.1 is the newest older than two weeks.
-tauri-plugin-deep-link = "=2.6.1"
+tauri-plugin-deep-link = "=2.6.3"
 # The file picker, used from Rust only: the WebView is granted none of its commands.
 tauri-plugin-dialog = "2.8"
 # Start at login for background mode (ADR-0017 §1), used from Rust only.
 tauri-plugin-autostart = "2.7"
 # Notifications (ADR-0011), used from Rust only. 2.5.1 is the newest 2.x older
 # than two weeks; later ones wait.
-tauri-plugin-notification = "~2.5.1"
+tauri-plugin-notification = "~2.8.1"
 # The main window comes back at its size, place and maximised state. 2.5.0
 # (2026-09-26) is the newest older than two weeks.
 tauri-plugin-window-state = "~2.5.0"
