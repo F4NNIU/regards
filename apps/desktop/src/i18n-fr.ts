@@ -689,7 +689,6 @@ export const FR: Record<string, Entry> = {
   "Accounts in the unified inbox": "Comptes dans la boîte unifiée",
   "Add account": "Ajouter un compte",
   "Add an account first.": "Ajoutez d’abord un compte.",
-  "Added below what you write and above a quote, with its formatting and pictures. In a message, the signature menu next to the sender switches it.": "Ajoutée sous ce que vous écrivez et au-dessus d’une citation, avec sa mise en forme et ses images. Dans un message, le menu des signatures à côté de l’expéditeur la change.",
   "Added to every new message, reply and forward from that account, those agents and the command line write too, unless the address is already there. Remove it from one message in the composer like any other. Drafts already written stay as they are.": "Ajoutée à chaque nouveau message, réponse et transfert de ce compte, y compris ceux des agents et de la ligne de commande, sauf si l’adresse y est déjà. Retirez-la d’un message dans l’éditeur comme n’importe quelle autre. Les brouillons déjà écrits restent tels quels.",
   "Address to copy, {account}": "Adresse à mettre en copie, {account}",
   "Addresses": "Adresses",
@@ -1981,4 +1980,10 @@ export const FR: Record<string, Entry> = {
   "Default for": "Par défaut pour",
   "has another": "en a une autre",
   "New mail, replies and forwards from these addresses start with it.": "Les nouveaux messages, les réponses et les transferts depuis ces adresses commencent avec elle.",
+  // The composer's signature menu, and the bar on the signature in a message.
+  "Added below what you write and above a quote, with its formatting and pictures. In a message, point at it to switch to another.": "Ajoutée sous ce que vous écrivez et au-dessus d’une citation, avec sa mise en forme et ses images. Dans un message, pointez-la pour en changer.",
+  "Edit signatures…": "Modifier les signatures…",
+  "Add a signature": "Ajouter une signature",
+  "Previous signature": "Signature précédente",
+  "Next signature": "Signature suivante",
 };

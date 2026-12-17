@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Signature, signatureIn } from "./signatures";
+import { type Signature, signatureIn, stepSignature } from "./signatures";
 
 const signature = (id: number, body: string): Signature => ({ id, name: `S${id}`, body, updated_at: 0 });
 
@@ -11,5 +11,16 @@ describe("signatures", () => {
     expect(signatureIn("Hello\n\nAda Lovelace\nEngines Ltd", list)).toBe(formal);
     expect(signatureIn("Hello\n\nAda", list)).toBe(short);
     expect(signatureIn("Hello", list)).toBeNull();
+  });
+
+  it("steps to the previous or next signature, round and round", () => {
+    const list = [signature(1, "Ada"), signature(2, "Ada Lovelace"), signature(3, "A.")];
+    expect(stepSignature(list, 1, 1)?.id).toBe(2);
+    expect(stepSignature(list, 3, 1)?.id).toBe(1);
+    expect(stepSignature(list, 1, -1)?.id).toBe(3);
+    // From none: the first going forward, the last going back.
+    expect(stepSignature(list, null, 1)?.id).toBe(1);
+    expect(stepSignature(list, null, -1)?.id).toBe(3);
+    expect(stepSignature([], null, 1)).toBeNull();
   });
 });

@@ -172,6 +172,8 @@ export const TOUR: Group[] = [
         steps: [...openRow("Garden plot"), "wait:600", "key:r", "wait:600", "click:[aria-label='Send later']"],
       },
       { id: "compose-remind", label: "Remind me, from the composer", note: "If nobody replies by a time.", steps: ["wait:700", "key:c", "wait:500", "click:[aria-label='Remind me if nobody replies']"] },
+      { id: "compose-signature", label: "Signature menu", note: "Switch the message's signature, or write and edit them.", steps: ["wait:700", "key:c", "wait:600", "click:.composer-signature", "wait:300"] },
+      { id: "compose-signed", label: "A message with a signature", note: "Studio chosen from the signature menu; point at it for the bar.", steps: ["wait:700", "key:c", "wait:600", "click:.composer-signature", "wait:300", "text:.menu-label=Studio", "wait:500"] },
       { id: "compose-copy", label: "With an automatic copy", note: "Settings › Composer › Always copy: the Bcc is already there, and can be removed.", params: { autocopy: "bcc" }, steps: ["wait:700", "key:c"] },
       { id: "compose-drop", label: "Pictures dropped into a message", note: "Images go in the text; other files are attached.", steps: ["wait:700", "key:c", "wait:500", "call:drop"] },
       { id: "sent-undo", label: "Sent, with Undo", note: "The message waits in the Outbox for the undo time (Settings › General).", steps: [...openRow("Garden plot"), "wait:600", "key:r", "wait:600", "key:Mod+Enter"] },

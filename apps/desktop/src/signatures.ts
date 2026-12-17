@@ -48,3 +48,15 @@ export function signatureIn(text: string, signatures: Signature[]): Signature | 
     .sort((a, b) => b.body.length - a.body.length);
   return found[0] ?? null;
 }
+
+/**
+ * The signature before or after the one with `id` in `signatures`, round and
+ * round: from none, the first going forward and the last going back; none
+ * when there are no signatures.
+ */
+export function stepSignature(signatures: Signature[], id: number | null, by: 1 | -1): Signature | null {
+  const count = signatures.length;
+  if (count === 0) return null;
+  const at = signatures.findIndex((signature) => signature.id === id);
+  return signatures[at < 0 ? (by > 0 ? 0 : count - 1) : (at + by + count) % count];
+}

@@ -102,6 +102,7 @@ export function Settings({
   onScreening,
   confirm,
   focusHold = null,
+  newSignature = false,
   onClose,
 }: {
   tab: SettingsTab;
@@ -116,6 +117,8 @@ export function Settings({
   confirm: (request: ConfirmRequest) => Promise<boolean>;
   /** A hold a link asked to see (Agents). */
   focusHold?: number | null;
+  /** Signatures opens on a new one (asked from the composer). */
+  newSignature?: boolean;
   onClose: () => void;
 }) {
   useShortcuts({ Escape: onClose }, { modal: true });
@@ -184,7 +187,7 @@ export function Settings({
           {tab === "notifications" && <NotificationsPage accounts={accounts} />}
           {tab === "scheduling" && <SchedulingPage />}
           {tab === "composer" && <ComposerPage accounts={accounts} onAccounts={() => onTab("accounts")} />}
-          {tab === "signatures" && <SignaturesPage accounts={accounts} confirm={confirm} />}
+          {tab === "signatures" && <SignaturesPage accounts={accounts} confirm={confirm} startNew={newSignature} />}
           {tab === "accessibility" && <AccessibilityPage />}
           {tab === "shortcuts" && <ShortcutsTab confirm={confirm} />}
           {tab === "support" && <SupportPage service={service} onRecheck={onRecheck} accounts={accounts} confirm={confirm} />}
