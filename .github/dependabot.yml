@@ -28,8 +28,8 @@ updates:
       crates:
         patterns: ["*"]
         update-types: [minor, patch]
-    # Two crates follow another one rather than their own releases; each is
-    # moved by hand when the one it follows moves.
+    # These crates follow other ones rather than their own releases; each is
+    # moved by hand when the ones it follows move.
     ignore:
       # Listed in regards-imap only to turn on the `alloc` feature imap-codec
       # needs, in imap-codec's major release of nom (7): nom 8 would leave
@@ -39,6 +39,10 @@ updates:
       # Pinned in regards-cli to the release Tauri brings in, so the app
       # carries a single copy (#453).
       - dependency-name: windows-registry
+      # On the release tokio, mio, socket2, rustix and Tauri's crates use, so
+      # the app carries a single copy (#471). Its patch releases still come.
+      - dependency-name: windows-sys
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     open-pull-requests-limit: 3
 
   - package-ecosystem: npm
