@@ -1,6 +1,7 @@
 //! Signatures (ADR-0021) end to end: a list for every account, one default
 //! per address that new drafts get, and the signature text the address
-//! editor still sends becoming one of the list. Only the app manages them.
+//! editor still sends becoming one of the list. Only the app manages them:
+//! an agent reads those its addresses use, and its suggestions wait.
 
 #[path = "../../regards-imap/tests/support/fake_imap.rs"]
 mod fake_imap;
@@ -12,9 +13,10 @@ mod world;
 use regards_core::headers::Person;
 use regards_daemon::DEFAULT_LATE_SEND_GRACE;
 use regards_ipc::protocol::{
-    AccountRef, ClientKind, DraftCreateParams, DraftView, IdentityListResult, IdentitySaveParams,
-    IdentitySetSignatureParams, IdentityView, SignatureListResult, SignatureRef, SignatureSaveParams, SignatureView,
-    codes, methods,
+    AccountRef, AgentAccess, AgentAccessParams, ClientKind, DraftCreateParams, DraftView, HoldApproveParams,
+    HoldListParams, HoldListResult, HoldReason, HoldStatus, HoldView, IdentityListResult, IdentitySaveParams,
+    IdentitySetSignatureParams, IdentityView, RpcError, SignatureAction, SignatureAddress, SignatureListResult,
+    SignatureRef, SignatureSaveParams, SignatureSuggestParams, SignatureView, codes, methods,
 };
 use regards_ipc::{Client, ClientError};
 use serde_json::Value;
@@ -31,6 +33,75 @@ async fn own_identity(desktop: &mut Client, account_id: &str) -> IdentityView {
         .await
         .unwrap();
     listed.identities.into_iter().next().unwrap()
+}
+
+fn refusal<T: std::fmt::Debug>(result: Result<T, ClientError>) -> RpcError {
+    match result {
+        Err(ClientError::Rpc(error)) => error,
+        other => panic!("expected an RPC error, got {other:?}"),
+    }
+}
+
+/// The id of the hold a refused request was held as.
+fn held<T: std::fmt::Debug>(result: Result<T, ClientError>) -> i64 {
+    let error = refusal(result);
+    assert_eq!(error.code, codes::HELD, "{}", error.message);
+    error.data.unwrap()["hold_id"].as_i64().unwrap()
+}
+
+async fn set_access(desktop: &mut Client, account_id: &str, access: AgentAccess) {
+    let _: Value = desktop
+        .call(
+            methods::ACCOUNT_SET_AGENT_ACCESS,
+            AgentAccessParams {
+                account_id: account_id.into(),
+                access,
+            },
+        )
+        .await
+        .unwrap();
+}
+
+async fn hold(desktop: &mut Client, id: i64) -> HoldView {
+    let listed: HoldListResult = desktop
+        .call(
+            methods::HOLD_LIST,
+            HoldListParams {
+                pending: false,
+                limit: None,
+            },
+        )
+        .await
+        .unwrap();
+    listed.holds.into_iter().find(|hold| hold.id == id).unwrap()
+}
+
+async fn approve(desktop: &mut Client, id: i64, signature: Option<SignatureSuggestParams>) -> HoldView {
+    let approved: HoldView = desktop
+        .call(
+            methods::HOLD_APPROVE,
+            HoldApproveParams {
+                id,
+                text: None,
+                signature,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(approved.status, HoldStatus::Approved, "{:?}", approved.error);
+    approved
+}
+
+fn suggest(action: SignatureAction) -> SignatureSuggestParams {
+    SignatureSuggestParams {
+        action,
+        id: None,
+        name: None,
+        body: None,
+        html: None,
+        default_for: Vec::new(),
+        account_id: None,
+    }
 }
 
 async fn signatures(desktop: &mut Client) -> Vec<(String, String)> {
@@ -235,11 +306,309 @@ async fn an_address_uses_one_of_the_list_and_new_drafts_get_it() {
     assert!(!html.contains("tracker") && !html.contains("script"), "{html}");
     assert_eq!(formatted.body, "Ada Engines Ltd", "its text, as the editor gives it");
 
-    // Agents never manage them.
+    // Agents never manage them; with no account open to them, they see none.
     let mut agent = Client::connect(&endpoint, ClientKind::Mcp).await.unwrap();
+    let listed: SignatureListResult = agent.call(methods::SIGNATURE_LIST, Value::Null).await.unwrap();
+    assert!(listed.signatures.is_empty() && listed.addresses.is_empty());
     let refused = agent
-        .call::<_, SignatureListResult>(methods::SIGNATURE_LIST, Value::Null)
+        .call::<_, SignatureView>(methods::SIGNATURE_SAVE, save(None, "Mine", "Agent"))
         .await;
-    assert!(matches!(refused, Err(ClientError::Rpc(e)) if e.code == codes::FORBIDDEN));
+    assert_eq!(refusal(refused).code, codes::FORBIDDEN);
+    let refused = agent
+        .call::<_, Value>(methods::SIGNATURE_REMOVE, SignatureRef { id: formal.id })
+        .await;
+    assert_eq!(refusal(refused).code, codes::FORBIDDEN);
+    handle.abort();
+}
+
+#[tokio::test]
+async fn an_agent_reads_only_the_signatures_its_addresses_use() {
+    let world = World::new(DEFAULT_LATE_SEND_GRACE).await;
+    let Running {
+        endpoint,
+        mut desktop,
+        handle,
+    } = world.start().await;
+    let work = world.add_account(&mut desktop).await;
+    let home = world.add_account_as(&mut desktop, "Ada", "ada@home.test").await;
+    let save = |name: &str, body: &str| SignatureSaveParams {
+        id: None,
+        name: name.into(),
+        body: body.into(),
+        html: None,
+    };
+    let studio: SignatureView = desktop
+        .call(methods::SIGNATURE_SAVE, save("Studio", "Ada, Engines Ltd"))
+        .await
+        .unwrap();
+    let family: SignatureView = desktop
+        .call(methods::SIGNATURE_SAVE, save("Family", "Ada x"))
+        .await
+        .unwrap();
+    let _unused: SignatureView = desktop
+        .call(methods::SIGNATURE_SAVE, save("Draft idea", "Ada?"))
+        .await
+        .unwrap();
+    for (account, signature) in [(&work.id, studio.id), (&home.id, family.id)] {
+        let own = own_identity(&mut desktop, account).await;
+        let _: IdentityView = desktop
+            .call(
+                methods::IDENTITY_SET_SIGNATURE,
+                IdentitySetSignatureParams {
+                    id: own.id,
+                    signature_id: Some(signature),
+                },
+            )
+            .await
+            .unwrap();
+    }
+    set_access(&mut desktop, &work.id, AgentAccess::Read).await;
+    let mut agent = Client::connect(&endpoint, ClientKind::Mcp).await.unwrap();
+    let listed: SignatureListResult = agent.call(methods::SIGNATURE_LIST, Value::Null).await.unwrap();
+    assert_eq!(
+        listed.signatures.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
+        ["Studio"],
+        "not the closed account's, nor one no address uses"
+    );
+    assert_eq!(
+        listed.addresses,
+        [SignatureAddress {
+            account_id: work.id.clone(),
+            address: "ada@example.test".into(),
+            signature_id: Some(studio.id),
+        }]
+    );
+
+    // Reading is not suggesting: that needs triage.
+    let refused = agent
+        .call::<_, Value>(
+            methods::SIGNATURE_SUGGEST,
+            SignatureSuggestParams {
+                name: Some("Short".into()),
+                body: Some("Ada".into()),
+                default_for: vec!["ada@example.test".into()],
+                ..suggest(SignatureAction::Save)
+            },
+        )
+        .await;
+    assert_eq!(refusal(refused).code, codes::FORBIDDEN);
+
+    // Nor does a signature it cannot see, or an address it cannot use, become one it can.
+    set_access(&mut desktop, &work.id, AgentAccess::Triage).await;
+    let hidden = agent
+        .call::<_, Value>(
+            methods::SIGNATURE_SUGGEST,
+            SignatureSuggestParams {
+                id: Some(family.id),
+                name: Some("Family".into()),
+                body: Some("Changed".into()),
+                ..suggest(SignatureAction::Save)
+            },
+        )
+        .await;
+    assert_eq!(refusal(hidden).code, codes::NOT_FOUND);
+    let elsewhere = agent
+        .call::<_, Value>(
+            methods::SIGNATURE_SUGGEST,
+            SignatureSuggestParams {
+                id: Some(studio.id),
+                default_for: vec!["ada@home.test".into()],
+                ..suggest(SignatureAction::Default)
+            },
+        )
+        .await;
+    assert_eq!(refusal(elsewhere).code, codes::NOT_FOUND);
+    let closed = agent
+        .call::<_, Value>(
+            methods::SIGNATURE_SUGGEST,
+            SignatureSuggestParams {
+                id: Some(studio.id),
+                default_for: vec!["ada@home.test".into()],
+                account_id: Some(home.id.clone()),
+                ..suggest(SignatureAction::Default)
+            },
+        )
+        .await;
+    assert_eq!(refusal(closed).code, codes::FORBIDDEN);
+    handle.abort();
+}
+
+#[tokio::test]
+async fn an_agents_signature_waits_for_the_person_who_may_change_it_first() {
+    let world = World::new(DEFAULT_LATE_SEND_GRACE).await;
+    let Running {
+        endpoint,
+        mut desktop,
+        handle,
+    } = world.start().await;
+    let account = world.add_account(&mut desktop).await;
+    set_access(&mut desktop, &account.id, AgentAccess::Triage).await;
+    let mut agent = Client::connect(&endpoint, ClientKind::Mcp).await.unwrap();
+
+    // A new one, for the person's address: it waits, sanitised.
+    let asked = SignatureSuggestParams {
+        name: Some(" Lumen ".into()),
+        // Text is best given too: made from the HTML, spaces after bold words are lost.
+        body: Some("Ada · Lumen Access".into()),
+        html: Some(
+            "<p><strong>Ada</strong> · Lumen Access</p>\
+             <img src=\"https://tracker.test/p.gif\"><script>x()</script>"
+                .into(),
+        ),
+        default_for: vec!["ada@example.test".into()],
+        ..suggest(SignatureAction::Save)
+    };
+    let id = held(agent.call::<_, Value>(methods::SIGNATURE_SUGGEST, asked).await);
+    let waiting = hold(&mut desktop, id).await;
+    assert_eq!(
+        (
+            waiting.reason,
+            waiting.description.as_str(),
+            waiting.account_id.as_str()
+        ),
+        (
+            HoldReason::Signature,
+            "New signature “Lumen”, the default for ada@example.test",
+            account.id.as_str()
+        )
+    );
+    let kept = waiting.params["html"].as_str().unwrap();
+    assert!(kept.contains("<strong>Ada</strong>"), "{kept}");
+    assert!(!kept.contains("tracker") && !kept.contains("script"), "{kept}");
+    assert_eq!(waiting.params["body"], "Ada · Lumen Access");
+    assert!(
+        signatures(&mut desktop).await.is_empty(),
+        "nothing until it is approved"
+    );
+    let own = own_identity(&mut desktop, &account.id).await;
+    assert_eq!(own.signature_id, None);
+
+    // Only a suggested voice takes text; a signature's edit must hold together.
+    let as_text = desktop
+        .call::<_, HoldView>(
+            methods::HOLD_APPROVE,
+            HoldApproveParams {
+                id,
+                text: Some("Ada".into()),
+                signature: None,
+            },
+        )
+        .await;
+    assert_eq!(refusal(as_text).code, codes::INVALID_PARAMS);
+    let unnamed = desktop
+        .call::<_, HoldView>(
+            methods::HOLD_APPROVE,
+            HoldApproveParams {
+                id,
+                text: None,
+                signature: Some(SignatureSuggestParams {
+                    name: Some("  ".into()),
+                    ..suggest(SignatureAction::Save)
+                }),
+            },
+        )
+        .await;
+    assert_eq!(refusal(unnamed).code, codes::INVALID_PARAMS);
+    assert_eq!(hold(&mut desktop, id).await.status, HoldStatus::Pending);
+
+    // Approved as the person renamed it: kept, and new drafts get it.
+    let approved = approve(
+        &mut desktop,
+        id,
+        Some(SignatureSuggestParams {
+            name: Some("Lumen Access".into()),
+            default_for: vec!["ada@example.test".into()],
+            ..suggest(SignatureAction::Save)
+        }),
+    )
+    .await;
+    let result = approved.result.unwrap();
+    assert_eq!(result["signature"]["name"], "Lumen Access");
+    let lumen = result["signature"]["id"].as_i64().unwrap();
+    assert_eq!(own_identity(&mut desktop, &account.id).await.signature_id, Some(lumen));
+    assert_eq!(
+        new_draft(&mut desktop, &account.id).await.body,
+        "Hello\n\nAda · Lumen Access"
+    );
+
+    // Given to nobody, it waits in the one account open to the agent.
+    let spare = held(
+        agent
+            .call::<_, Value>(
+                methods::SIGNATURE_SUGGEST,
+                SignatureSuggestParams {
+                    name: Some("Short".into()),
+                    body: Some("Ada".into()),
+                    ..suggest(SignatureAction::Save)
+                },
+            )
+            .await,
+    );
+    let waiting = hold(&mut desktop, spare).await;
+    assert_eq!(
+        (waiting.description.as_str(), waiting.account_id.as_str()),
+        ("New signature “Short”", account.id.as_str())
+    );
+
+    // A default needs addresses; a deletion none.
+    for (wrong, code) in [
+        (
+            SignatureSuggestParams {
+                id: Some(lumen),
+                ..suggest(SignatureAction::Default)
+            },
+            codes::INVALID_PARAMS,
+        ),
+        (suggest(SignatureAction::Remove), codes::INVALID_PARAMS),
+        (
+            SignatureSuggestParams {
+                id: Some(lumen),
+                default_for: vec!["ada@example.test".into()],
+                ..suggest(SignatureAction::Remove)
+            },
+            codes::INVALID_PARAMS,
+        ),
+    ] {
+        assert_eq!(
+            refusal(agent.call::<_, Value>(methods::SIGNATURE_SUGGEST, wrong).await).code,
+            code
+        );
+    }
+
+    // No signature for the address, then the signature deleted: each waits.
+    let none = held(
+        agent
+            .call::<_, Value>(
+                methods::SIGNATURE_SUGGEST,
+                SignatureSuggestParams {
+                    default_for: vec!["ada@example.test".into()],
+                    ..suggest(SignatureAction::Default)
+                },
+            )
+            .await,
+    );
+    assert_eq!(
+        hold(&mut desktop, none).await.description,
+        "No signature for ada@example.test"
+    );
+    let delete = held(
+        agent
+            .call::<_, Value>(
+                methods::SIGNATURE_SUGGEST,
+                SignatureSuggestParams {
+                    id: Some(lumen),
+                    ..suggest(SignatureAction::Remove)
+                },
+            )
+            .await,
+    );
+    assert_eq!(
+        hold(&mut desktop, delete).await.description,
+        "Delete your signature “Lumen Access”"
+    );
+    let _ = approve(&mut desktop, delete, None).await;
+    assert_eq!(own_identity(&mut desktop, &account.id).await.signature_id, None);
+    assert!(signatures(&mut desktop).await.is_empty());
+    assert_eq!(new_draft(&mut desktop, &account.id).await.body, "Hello");
     handle.abort();
 }

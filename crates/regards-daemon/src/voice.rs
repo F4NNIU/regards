@@ -5,9 +5,9 @@
 use crate::State;
 use crate::holds::About;
 use regards_ipc::protocol::{IdentitySetVoiceParams, RpcError, VoiceSuggestParams, codes};
+use regards_store::StoreError;
 use regards_store::holds::Reason;
-use regards_store::identities::{self, Identity, VOICE_MAX};
-use regards_store::{StoreError, accounts};
+use regards_store::identities::{self, VOICE_MAX};
 use serde_json::{Value, json};
 
 /// A voice as kept, or why not.
@@ -51,46 +51,6 @@ async fn save(state: &State, id: i64, voice: String, on: bool) -> Result<Value, 
     Ok(json!(crate::identities::view(saved)))
 }
 
-/// The identity an address names: in the account given, or among `scope`
-/// (`None`: every account). An address in two of them needs the account.
-async fn resolve(
-    state: &State,
-    address: &str,
-    account_id: Option<String>,
-    scope: Option<Vec<String>>,
-) -> Result<Identity, RpcError> {
-    let address = address.trim().to_owned();
-    let found = state
-        .store
-        .read(move |conn| {
-            let accounts: Vec<String> = match (account_id, scope) {
-                (Some(account), _) => vec![account],
-                (None, Some(open)) => open,
-                (None, None) => accounts::list(conn)?.into_iter().map(|a| a.id).collect(),
-            };
-            let mut found = Vec::new();
-            for account in &accounts {
-                if let Some(identity) = identities::for_addresses(conn, account, &[address.as_str()])? {
-                    found.push(identity);
-                }
-            }
-            Ok(found)
-        })
-        .await
-        .map_err(crate::session::internal)?;
-    match <[Identity; 1]>::try_from(found) {
-        Ok([identity]) => Ok(identity),
-        Err(found) if found.is_empty() => Err(RpcError::new(
-            codes::NOT_FOUND,
-            "that is not one of the person's addresses in an account open to you",
-        )),
-        Err(_) => Err(RpcError::new(
-            codes::INVALID_PARAMS,
-            "that address is in more than one account: give account_id",
-        )),
-    }
-}
-
 /// What an agent's suggested voice is about, as the person is told; checked
 /// before it waits.
 pub(crate) async fn held(
@@ -99,7 +59,7 @@ pub(crate) async fn held(
     scope: Option<Vec<String>>,
 ) -> Result<About, RpcError> {
     checked(&params.text, false)?;
-    let identity = resolve(state, &params.address, params.account_id.clone(), scope).await?;
+    let identity = crate::identities::resolve(state, &params.address, params.account_id.clone(), scope).await?;
     let description = format!("Change your voice for {}", identity.email);
     Ok(About {
         account_id: identity.account_id,
@@ -116,7 +76,7 @@ pub(crate) async fn held(
 /// edited it (`text`) or as suggested.
 pub(crate) async fn apply(state: &State, params: VoiceSuggestParams, text: Option<String>) -> Result<Value, RpcError> {
     let voice = checked(text.as_deref().unwrap_or(&params.text), false)?;
-    let identity = resolve(state, &params.address, params.account_id, None).await?;
+    let identity = crate::identities::resolve(state, &params.address, params.account_id, None).await?;
     save(state, identity.id, voice, true).await
 }
 

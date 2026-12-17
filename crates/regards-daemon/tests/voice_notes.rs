@@ -182,6 +182,7 @@ async fn only_the_person_sets_a_voice_and_an_agents_suggestion_waits_for_them() 
             HoldApproveParams {
                 id,
                 text: Some("French by default. Vous with clients.".into()),
+                signature: None,
             },
         )
         .await
@@ -373,6 +374,7 @@ async fn agents_keep_notes_risky_ones_wait_and_every_one_can_be_undone() {
     let edited = HoldApproveParams {
         id: link,
         text: Some("Something else".into()),
+        signature: None,
     };
     assert_eq!(
         refusal(desktop.call::<_, HoldView>(methods::HOLD_APPROVE, edited).await).code,
@@ -381,7 +383,14 @@ async fn agents_keep_notes_risky_ones_wait_and_every_one_can_be_undone() {
     );
     let _: HoldView = desktop.call(methods::HOLD_REJECT, HoldRef { id: link }).await.unwrap();
     let approved: HoldView = desktop
-        .call(methods::HOLD_APPROVE, HoldApproveParams { id, text: None })
+        .call(
+            methods::HOLD_APPROVE,
+            HoldApproveParams {
+                id,
+                text: None,
+                signature: None,
+            },
+        )
         .await
         .unwrap();
     assert_eq!(approved.status, HoldStatus::Approved);
