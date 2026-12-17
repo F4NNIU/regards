@@ -3,7 +3,8 @@
 use crate::{
     State, access, access_requests, accounts, actions, agents, assistant, attachments, audit, compose, contacts,
     context, discover, draft_sync, erase, folders, holds, identities, invitations, labels, mail, notes, notices, oauth,
-    people, prefetch, queue, routes, rules, saved, scheduler, signatures, smart, templates, unsubscribe, voice,
+    people, prefetch, queue, routes, rules, saved, scheduler, signatures, smart, special, templates, unsubscribe,
+    voice,
 };
 use regards_core::agents::Access;
 use regards_core::build_info::{BUILD_ID, VERSION};
@@ -358,6 +359,18 @@ impl Session {
             methods::MAILBOX_EMPTY => {
                 self.require_ui()?;
                 folders::empty(&self.state, params(request)?).await
+            }
+            methods::MAILBOX_ROLES => {
+                self.require_ui()?;
+                special::roles(&self.state, params(request)?).await
+            }
+            methods::MAILBOX_SET_ROLE => {
+                self.require_ui()?;
+                special::set_role(&self.state, params(request)?).await
+            }
+            methods::MAILBOX_MAKE_ROLE => {
+                self.require_ui()?;
+                special::make_role(&self.state, params(request)?).await
             }
             methods::ACCOUNT_SET_LOGIN => {
                 self.require_ui()?;
