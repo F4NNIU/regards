@@ -116,7 +116,7 @@ export function AccountFolders({ account }: { account: AccountSummary }) {
               />
               {view.refusal && (
                 <div className="contacts-warn folder-warn" role="status">
-                  <Icon name="alert" size={18} />
+                  <Icon name="warning" size={18} />
                   <div>
                     <strong>{reply !== undefined ? t("The server would not make this folder.") : t("Regards could not make this folder.")}</strong>
                     <span>
@@ -126,7 +126,7 @@ export function AccountFolders({ account }: { account: AccountSummary }) {
                     <span>
                       <button
                         type="button"
-                        className="btn small soft"
+                        className="btn small"
                         disabled={busy !== null}
                         onClick={() => void act(view.role, () => makeFolderRole(account.id, view.role))}
                       >
