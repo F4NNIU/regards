@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AccountSummary, MailboxSummary } from "./accounts";
 import type { AccountMail } from "./mail";
+import type { MenuRequest } from "./Menu";
 import type { SidebarChanges, SidebarPrefs } from "./sidebar-prefs";
 import type { View } from "./views";
 
@@ -58,6 +59,9 @@ function show(prefs: Partial<SidebarPrefs> = {}) {
     choose: vi.fn(),
   } satisfies SidebarChanges;
   const onNewFolder = vi.fn();
+  const onMenu = vi.fn<(request: MenuRequest) => void>();
+  const onCopyAddress = vi.fn<(address: string) => void>();
+  const onSettings = vi.fn();
   render(
     <Sidebar
       mail={{ state: "ready", accounts: [small, full] }}
@@ -68,20 +72,74 @@ function show(prefs: Partial<SidebarPrefs> = {}) {
       locked
       onToggleLock={vi.fn()}
       onExpand={vi.fn()}
-      onSettings={vi.fn()}
+      onSettings={onSettings}
       onSync={vi.fn()}
       syncing={false}
       syncProblem={null}
       prefs={{ starred: [], recents: [], hidden: [], order: [], folded: [], account: null, ...prefs }}
       changes={changes}
-      onMenu={vi.fn()}
+      onMenu={onMenu}
       onDrop={vi.fn()}
       onNewFolder={onNewFolder}
       onAddAccount={vi.fn()}
+      onCopyAddress={onCopyAddress}
     />,
   );
-  return { onView, changes, onNewFolder };
+  return { onView, changes, onNewFolder, onMenu, onCopyAddress, onSettings };
 }
+
+/** The menu a right-click on `target` asked for. */
+function rightClick(target: Element, onMenu: { mock: { calls: [MenuRequest][] } }): MenuRequest {
+  fireEvent.contextMenu(target);
+  const request = onMenu.mock.calls.at(-1)?.[0];
+  if (!request) throw new Error("no menu");
+  return request;
+}
+
+const entry = (request: MenuRequest, label: string) => {
+  const found = request.entries.find((one) => one !== "separator" && one.label === label);
+  if (!found || found === "separator") throw new Error(`no “${label}”`);
+  return found;
+};
+
+describe("an account's menu", () => {
+  it("heads with the whole address, copies it, and makes a folder in that account", () => {
+    const { onMenu, onCopyAddress, onNewFolder, onSettings } = show();
+    const request = rightClick(screen.getByTitle("work@example.org"), onMenu);
+    expect(request.title).toBe("work@example.org");
+    expect(request.entries.map((one) => (one === "separator" ? "—" : one.label))).toEqual(["Copy address", "New folder…", "—", "Account settings…"]);
+    entry(request, "Copy address").onSelect();
+    expect(onCopyAddress).toHaveBeenCalledWith("work@example.org");
+    entry(request, "New folder…").onSelect();
+    expect(onNewFolder).toHaveBeenCalledWith("full");
+    entry(request, "Account settings…").onSelect();
+    expect(onSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it("copies the address with Ctrl+C on the account's row, and nothing with C alone", () => {
+    const { onCopyAddress } = show();
+    const row = screen.getByTitle("hello@example.org");
+    fireEvent.keyDown(row, { key: "c" });
+    expect(onCopyAddress).not.toHaveBeenCalled();
+    fireEvent.keyDown(row, { key: "c", ctrlKey: true });
+    expect(onCopyAddress).toHaveBeenCalledWith("hello@example.org");
+  });
+
+  it("opens on the account's picture at the top, one account at a time", () => {
+    setPrefs({ sidebarAccounts: "switcher" });
+    const { onMenu } = show();
+    expect(rightClick(screen.getByRole("button", { name: "hello@example.org" }), onMenu).title).toBe("hello@example.org");
+  });
+
+  it("opens on the account under the inbox", () => {
+    setPrefs({ sidebarAccounts: "inbox" });
+    const { onMenu } = show();
+    fireEvent.click(screen.getAllByRole("button", { name: "Show accounts" })[0]);
+    const row = screen.getByText("work@example.org").closest("button");
+    if (!row) throw new Error("no row");
+    expect(rightClick(row, onMenu).title).toBe("work@example.org");
+  });
+});
 
 describe("a list of accounts (the default)", () => {
   it("shows every account with all its folders, its drafts aside", () => {

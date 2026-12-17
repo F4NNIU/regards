@@ -1157,7 +1157,6 @@ button.danger {
 .agent-level:hover,
 .voice-editor textarea:hover,
 .hold-edit textarea:hover,
-.settings-select:hover,
 .signature-text:hover,
 .menu-filter:hover {
   border-color: var(--border-strong);
@@ -9261,15 +9260,25 @@ button.sender-row:hover:not(:disabled) {
   border-radius: 999px;
 }
 
+/* A setting's list, as a quiet field: a hairline, a soft shadow, the choice on the left and the up-and-down mark on the right. */
 .settings-select {
+  justify-content: space-between;
+  min-width: 190px;
   max-width: 260px;
   height: var(--control);
-  padding: 0 8px 0 10px;
-  border: 1px solid var(--field-border);
+  padding: 0 8px 0 11px;
+  border: 1px solid var(--border);
   border-radius: var(--control-radius);
   background: var(--bg);
+  box-shadow: var(--shadow-sm);
   color: var(--text);
   font-size: var(--text-md);
+}
+
+.settings-select.select-button:hover,
+.settings-select.select-button[aria-expanded="true"] {
+  border-color: var(--field-border);
+  background: var(--bg);
 }
 
 /* The dropdown's button: what is chosen, and a chevron. */
@@ -9380,7 +9389,7 @@ button.sender-row:hover:not(:disabled) {
   margin: 0;
 }
 
-/* Settings › Composer › Signatures: the page's own button beside its title. */
+/* Settings › Signatures: the page's own button beside its title. */
 .signatures-head {
   display: flex;
   align-items: center;
@@ -9389,8 +9398,8 @@ button.sender-row:hover:not(:disabled) {
   margin-bottom: 6px;
 }
 
-.signatures-head .subpage-head {
-  margin-bottom: 0;
+.signatures-head h3 {
+  margin: 0;
 }
 
 .signature-editor {
@@ -9425,8 +9434,14 @@ button.sender-row:hover:not(:disabled) {
 }
 
 .signature-count {
-  justify-self: end;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
   font-variant-numeric: tabular-nums;
+}
+
+.signature-count .spacer {
+  flex: 1;
 }
 
 .signature-buttons {
@@ -9690,6 +9705,19 @@ button.sender-row:hover:not(:disabled) {
 .menu-items {
   min-height: 0;
   overflow-y: auto;
+}
+
+/* What a pop-up menu is about, above its entries (an account's whole address): it can be selected. */
+.menu-title {
+  flex: none;
+  overflow: hidden;
+  margin: 0;
+  padding: 4px 10px 6px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: text;
 }
 
 .menu-item {
@@ -10245,4 +10273,103 @@ button.sender-row:hover:not(:disabled) {
 /* A long account name is cut short; it never makes the sidebar scroll sideways. */
 .expanded .side-list {
   grid-template-columns: minmax(0, 1fr);
+}
+
+/* The editor: the addresses that start with this signature. */
+.signature-defaults {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  font-weight: 400;
+}
+
+.signature-default {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.signature-paste {
+  display: grid;
+  gap: 8px;
+}
+
+.signature-paste textarea {
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: var(--text-sm);
+}
+
+/* Settings › Signatures, as Spark lays out a settings list: a title with its icon, then quiet rows split by hairlines under the title text. */
+.sig-section {
+  margin-top: 26px;
+}
+
+.sig-section-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 4px;
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+
+.sig-section-head > .icon {
+  color: var(--accent);
+}
+
+.sig-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: calc(100% - 30px);
+  min-height: 52px;
+  margin-left: 30px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+  font-size: var(--text-md);
+}
+
+.sig-section-head + .sig-row {
+  border-top-color: transparent;
+}
+
+.sig-row-text {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sig-row-text > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sig-row-text > span:first-child {
+  flex: none;
+  max-width: 60%;
+}
+
+.sig-row-link {
+  border-right: 0;
+  border-bottom: 0;
+  border-left: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-md);
+  text-align: left;
+  cursor: pointer;
+}
+
+.sig-row-link:hover {
+  background: linear-gradient(var(--hover), var(--hover)) padding-box;
+}
+
+.sig-row-link > .icon {
+  flex: none;
+  color: var(--accent);
 }

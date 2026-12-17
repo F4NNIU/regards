@@ -8,6 +8,11 @@
 #
 # Version updates only. Dependabot's security updates skip the cooldown,
 # so they stay off: an advisory is answered by hand, as §7 says.
+#
+# The cooldown covers the version Dependabot names, not always the rest of
+# the lock file: for the crates, Cargo can bring releases of the day along.
+# The "Dependency age" job (advisories.yml) checks every version; a young
+# one is stepped back on the pull request's branch before merging.
 version: 2
 updates:
   - package-ecosystem: cargo
@@ -38,6 +43,14 @@ updates:
       web-packages:
         patterns: ["*"]
         update-types: [minor, patch]
+    # `tauri build` refuses a tauri crate and an @tauri-apps/api of two
+    # different minor releases: alone, either pull request fails every
+    # bundle. So a new minor release of Tauri's web packages is taken with
+    # the crate, in the crates pull request (`npm install @tauri-apps/api@^2.N
+    # @tauri-apps/cli@^2.N` there); their patch releases still come here.
+    ignore:
+      - dependency-name: "@tauri-apps/*"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
     open-pull-requests-limit: 3
 
   - package-ecosystem: github-actions

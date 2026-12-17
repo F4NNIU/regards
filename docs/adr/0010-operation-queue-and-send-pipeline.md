@@ -57,7 +57,7 @@ Undo send and send later (ADR-0011) both need an outbox.
    - **Freezing.** When a message is queued, its exact **MIME bytes** are built, stored and hashed. From then on the draft is frozen, and editing returns it to `draft`, which cancels the queue entry.
    - **At-most-once.** Entering `sending` atomically claims the entry. A timeout or crash after the SMTP DATA phase (or after the API call) results in **`uncertain`, never an automatic retry**. The UI then asks the user, after checking the Sent folder for the Message-ID.
    - **Idempotent requests.** Repeated send requests for an already-sent outbox entry return the existing Sent message.
-   - **Sent copies.** IMAP APPEND to the Sent mailbox happens only when the provider doesn't save its own copy (detected per provider and verified by sync), so copies are never duplicated.
+   - **Sent copies.** IMAP APPEND to the Sent mailbox happens only when the provider doesn't save its own copy (detected per provider and verified by sync), so copies are never duplicated. An account with no Sent folder gets one made before the copy; while the server refuses, the copy is tried again later (ten tries in all) rather than skipped.
    - **Implementation (Phase 2):**
      - **Freezing:** `draft.send` builds the MIME (`mail-builder`) and stores it with its SHA-256 in `outbox` (migration 0009).
        - **Message-ID:** our own random ID on the sender's domain.

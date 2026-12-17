@@ -18,6 +18,7 @@ export function DraftsList({
   onOpen,
   onFailed,
   onUndo,
+  onElsewhere,
 }: {
   drafts: Draft[];
   open: number | null;
@@ -25,6 +26,8 @@ export function DraftsList({
   onFailed: (error: unknown) => void;
   /** A discarded draft can come back for a while: the undo bar. */
   onUndo?: (undo: UndoInfo) => void;
+  /** How many drafts were written on other devices, for the header's count. */
+  onElsewhere?: (count: number) => void;
 }) {
   const [elsewhere, setElsewhere] = useState<MessageSummary[]>([]);
   const load = useCallback(() => {
@@ -32,6 +35,7 @@ export function DraftsList({
   }, []);
   useEffect(load, [load]);
   useChanges(load);
+  useEffect(() => onElsewhere?.(elsewhere.length), [elsewhere.length, onElsewhere]);
   const pickUp = (message: MessageSummary) =>
     adoptDraft(message.id).then((draft) => onOpen(draft.id), onFailed);
 
@@ -96,7 +100,7 @@ export function DraftsList({
                   <button type="button" className="row-main" onClick={() => void pickUp(message)}>
                     <span className="dot" />
                     <span className="row-avatar">
-                      <Avatar person={message.to[0] ?? null} size="md" ring />
+                      <Avatar person={message.to[0] ?? null} size="sm" />
                     </span>
                     <span className="from">
                       <span className="draft-mark">{t("Draft")}</span>

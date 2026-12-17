@@ -30,6 +30,7 @@ mod system;
 mod thread_window;
 mod updates;
 
+use regards_core::mailbox::Role;
 use regards_core::paths::DataDirs;
 use regards_core::secret::Secret;
 use regards_ipc::launcher::{self, Connected, LaunchError, Launcher};
@@ -45,20 +46,21 @@ use regards_ipc::protocol::{
     ExplainResult, HoldApproveParams, HoldListParams, HoldListResult, HoldRef, HoldView, IdentityListResult,
     IdentityRef, IdentitySaveParams, IdentitySetSignatureParams, IdentitySetVoiceParams, IdentityView,
     InvitationAnswer, InvitationRespondParams, InvitationView, LabelsResult, MailboxCreateParams, MailboxListResult,
-    MailboxRef, MailboxRenameParams, MailboxSummary, MarkResult, MessageCursor, MessageDetail, MessageIds,
-    MessageListParams, MessageListResult, MessageLocateParams, MessageLocateResult, MessageRef, MoveParams, MoveResult,
-    MuteParams, NoteAddParams, NoteAddResult, NoteListParams, NoteListResult, NoteRef, NoteRemoved,
-    NoteSetEnabledParams, NoteSettings, NoteUpdateParams, NoteView, NotesForgotten, OauthFlowRef, OauthProvidersResult,
-    OauthStartParams, OauthStartResult, OutboxListResult, OutboxRef, OutboxRescheduleParams, OutboxUndoResult,
-    PinParams, Principal, PriorityParams, RemindParams, RouteAddParams, RouteListResult, RouteRef, RuleListParams,
-    RuleListResult, RuleRef, RuleReorderParams, RuleRunParams, RuleRunResult, RuleSaveParams, RuleView,
-    SavedSearchListResult, SavedSearchOrderParams, SavedSearchRef, SavedSearchSaveParams, SavedSearchView, Screening,
-    ScreeningParams, SearchParams, SearchResult, Section, SenderBlockParams, SenderBlockedResult, SenderImagesParams,
-    SenderImagesResult, SenderQuietParams, SenderSetParams, SenderSetResult, ServerCheckParams, ServerCheckResult,
-    ServerSearchResult, ServerSettings, SetFlagsParams, SetFlagsResult, SetLabelsParams, SetLabelsResult,
-    SignatureListResult, SignatureRef, SignatureSaveParams, SignatureView, SmartOverviewResult, SnoozeParams,
-    SyncResult, TemplateListResult, TemplateRef, TemplateSaveParams, TemplateView, ThreadView, UndoParams, UndoResult,
-    UnsubscribeParams, UnsubscribeResult, View, ViewParams, codes, methods,
+    MailboxRef, MailboxRenameParams, MailboxRoleParams, MailboxRolesResult, MailboxSetRoleParams, MailboxSummary,
+    MarkResult, MessageCursor, MessageDetail, MessageIds, MessageListParams, MessageListResult, MessageLocateParams,
+    MessageLocateResult, MessageRef, MoveParams, MoveResult, MuteParams, NoteAddParams, NoteAddResult, NoteListParams,
+    NoteListResult, NoteRef, NoteRemoved, NoteSetEnabledParams, NoteSettings, NoteUpdateParams, NoteView,
+    NotesForgotten, OauthFlowRef, OauthProvidersResult, OauthStartParams, OauthStartResult, OutboxListResult,
+    OutboxRef, OutboxRescheduleParams, OutboxUndoResult, PinParams, Principal, PriorityParams, RemindParams,
+    RouteAddParams, RouteListResult, RouteRef, RuleListParams, RuleListResult, RuleRef, RuleReorderParams,
+    RuleRunParams, RuleRunResult, RuleSaveParams, RuleView, SavedSearchListResult, SavedSearchOrderParams,
+    SavedSearchRef, SavedSearchSaveParams, SavedSearchView, Screening, ScreeningParams, SearchParams, SearchResult,
+    Section, SenderBlockParams, SenderBlockedResult, SenderImagesParams, SenderImagesResult, SenderQuietParams,
+    SenderSetParams, SenderSetResult, ServerCheckParams, ServerCheckResult, ServerSearchResult, ServerSettings,
+    SetFlagsParams, SetFlagsResult, SetLabelsParams, SetLabelsResult, SignatureListResult, SignatureRef,
+    SignatureSaveParams, SignatureView, SmartOverviewResult, SnoozeParams, SyncResult, TemplateListResult, TemplateRef,
+    TemplateSaveParams, TemplateView, ThreadView, UndoParams, UndoResult, UnsubscribeParams, UnsubscribeResult, View,
+    ViewParams, codes, methods,
 };
 use regards_ipc::{Client, ClientError, UiToken};
 use serde::{Deserialize, Serialize};
@@ -1085,6 +1087,52 @@ async fn mailbox_empty(bridge: State<'_, Bridge>, mailbox_id: i64) -> Result<Del
     let mut client = bridge.connect().await?.client;
     client
         .call(methods::MAILBOX_EMPTY, MailboxRef { mailbox_id })
+        .await
+        .map_err(describe)
+}
+
+/// Which folder each of Sent, Drafts, Trash, Archive and Junk is for an account.
+#[tauri::command]
+async fn mailbox_roles(bridge: State<'_, Bridge>, account_id: String) -> Result<MailboxRolesResult, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(methods::MAILBOX_ROLES, AccountRef { account_id })
+        .await
+        .map_err(describe)
+}
+
+/// Choose the folder for a role, or `None`: the one the server marks or names so.
+#[tauri::command]
+async fn mailbox_set_role(
+    bridge: State<'_, Bridge>,
+    account_id: String,
+    role: Role,
+    mailbox_id: Option<i64>,
+) -> Result<MailboxRolesResult, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(
+            methods::MAILBOX_SET_ROLE,
+            MailboxSetRoleParams {
+                account_id,
+                role,
+                mailbox_id,
+            },
+        )
+        .await
+        .map_err(describe)
+}
+
+/// Ask the server now to make the account's missing folder for a role.
+#[tauri::command]
+async fn mailbox_make_role(
+    bridge: State<'_, Bridge>,
+    account_id: String,
+    role: Role,
+) -> Result<MailboxRolesResult, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(methods::MAILBOX_MAKE_ROLE, MailboxRoleParams { account_id, role })
         .await
         .map_err(describe)
 }
@@ -2633,6 +2681,9 @@ fn main() {
             mailbox_rename,
             mailbox_delete,
             mailbox_empty,
+            mailbox_roles,
+            mailbox_set_role,
+            mailbox_make_role,
             message_list,
             search_messages,
             search_server,

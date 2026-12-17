@@ -47,11 +47,15 @@ The owner asked for the same, and approved a prototype of it (alongside ADR-0020
 
    Agents don't manage signatures. Their drafts get the default, as the person's do.
 8. **Where it shows:**
-   - **Settings › Composer › Signatures:**
+   - **Settings › Signatures** (under Composer until 2026-12-17; see the amendment below):
      - *Default signatures*, with one choice per address;
      - *All signatures*, with one row per signature, each opening its editor (name, text, *Delete*, *Save*);
      - *New signature* at the top right.
    - **Settings › Accounts › Addresses** keeps the name and address, without the signature text.
+
+## Amendment (2026-12-17)
+
+Signatures were hard to find two clicks deep under Composer. They now have their own row in Settings, and Ctrl+K finds them by name. The page lists each account with its addresses and the signature each adds, then every signature, as Spark lays out its settings lists. The editor ticks the addresses a signature is the default for, and takes pasted HTML. The composer's signature menu ends with *New signature…* and *Edit signatures…*, and a small bar on the signature in the message switches it (§5). Formatted signatures came with PR #252, in place of §6.
 
 ## Alternatives considered
 

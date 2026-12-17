@@ -55,6 +55,7 @@ const areas = {
   licences: /(^|\/)Cargo\.(toml|lock)$|^deny\.toml$/,
   crates: /^(Cargo\.lock|deny\.toml)$/,
   packages: /^apps\/desktop\/package-lock\.json$/,
+  age: /^(Cargo\.lock|apps\/desktop\/package-lock\.json|\.github\/workflows\/|\.github\/dependency-age\.json|scripts\/check-dependency-age\.mjs)/,
   website: /^(website\/|Cargo\.toml$|vercel\.json$)/,
 };
 const unknown = files.filter((file) => !noCheck.test(file) && !Object.values(areas).some((area) => area.test(file)));
@@ -83,6 +84,7 @@ if (touches(areas.desktop)) {
 if (touches(areas.licences)) check("Licences", "Licences, sources, bans", "cargo deny --all-features --log-level error check bans licenses sources", { needs: "cargo-deny" });
 if (touches(areas.crates)) check("Rust crates", "Advisories", "cargo deny --all-features --log-level error check advisories", { needs: "cargo-deny" });
 if (touches(areas.packages)) check("Web packages", "Advisories", "npm audit --package-lock-only --audit-level=moderate", { cwd: desktop });
+if (touches(areas.age)) check("Dependency age", "Two weeks old", "node scripts/check-dependency-age.mjs");
 if (touches(areas.website)) check("Website", "Build", "node website/build.mjs");
 
 const groups = [...new Set(checks.map((one) => one.group))];

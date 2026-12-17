@@ -374,6 +374,49 @@ export function emptyFolder(mailboxId: number): Promise<{ deleted: number }> {
   return invoke("mailbox_empty", { mailboxId });
 }
 
+/** The roles an account files mail into, in the order Settings shows them. */
+export type FiledRole = "sent" | "drafts" | "trash" | "archive" | "junk";
+
+/** One of the folders an account files mail into, and which folder it is. */
+export interface MailboxRoleView {
+  role: FiledRole;
+  /** Where Regards files that mail (for Archive on Gmail, All Mail); null: the account has none. */
+  mailbox_id: number | null;
+  /** The person chose that folder; false: the server marks or names it so, or Regards made it. */
+  chosen: boolean;
+  /** The folder Regards files it in when the person chose none: the one the server marks or names so. */
+  automatic: number | null;
+  /** Why the server would not make the missing folder, in its words, if it refused. */
+  refusal: string | null;
+}
+
+export interface MailboxRolesResult {
+  /** Sent, Drafts, Trash, Archive and Junk, in that order. */
+  roles: MailboxRoleView[];
+}
+
+/**
+ * Which folder each of Sent, Drafts, Trash, Archive and Junk is. Regards makes
+ * the ones a server lacks on its own; `refusal` says why one is still missing.
+ */
+export function folderRoles(accountId: string): Promise<MailboxRolesResult> {
+  return invoke<MailboxRolesResult>("mailbox_roles", { accountId });
+}
+
+/**
+ * Choose the folder for a role, or `null`: the one the server marks or names
+ * so. Throws for the inbox, a folder that holds no mail, or one that already
+ * is another role.
+ */
+export function setFolderRole(accountId: string, role: FiledRole, mailboxId: number | null): Promise<MailboxRolesResult> {
+  return invoke<MailboxRolesResult>("mailbox_set_role", { accountId, role, mailboxId });
+}
+
+/** Ask the server now to make the missing folder for a role (Settings' "Try again"). */
+export function makeFolderRole(accountId: string, role: FiledRole): Promise<MailboxRolesResult> {
+  return invoke<MailboxRolesResult>("mailbox_make_role", { accountId, role });
+}
+
 export function listMailboxes(accountId: string): Promise<MailboxListResult> {
   return invoke<MailboxListResult>("mailbox_list", { accountId });
 }
