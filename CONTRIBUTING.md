@@ -71,3 +71,5 @@ One pull request answers the issue:
 - **or wait for it.** When the fix is younger than that, or there is none, and Regards is not exposed: add the advisory to `ignore` in `deny.toml`, with the reason Regards is not exposed and the day from which the fix can be taken. The entries already there show how.
 
 The same check on your computer: `cargo deny check advisories`, and `npm audit --package-lock-only` in `apps/desktop`.
+
+Fewer advisories reach `main` when the dependencies are kept up to date, because a fix often ships weeks before its advisory is published. Every Monday, Dependabot ([`dependabot.yml`](.github/dependabot.yml)) opens one pull request for the crates and one for the web packages, with their minor and patch releases; a major release comes in a pull request of its own. Once a month it opens one for the GitHub Actions. It only proposes releases at least two weeks old.
