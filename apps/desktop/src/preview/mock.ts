@@ -516,8 +516,8 @@ function sampleHolds(): Hold[] {
       suggests(11, 2, `New signature “Lumen Access”, the default for ${email}`, {
         action: "save",
         name: "Lumen Access",
-        body: "Sam Rivera · Coordination\nLumen Access, for venues everyone can enter\nlumen-access.example · +41 21 555 08 40",
-        html: '<p><strong>Sam Rivera</strong> · Coordination<br><span style="color: #6a1b9a">Lumen Access</span>, for venues everyone can enter<br><a href="https://lumen-access.example">lumen-access.example</a> · +41 21 555 08 40</p>',
+        body: "Sam Rivera\nCoordination · Lumen Access\nlumen-access.example · +41 21 555 08 40",
+        html: LUMEN_CARD,
         default_for: [email],
       }),
       suggests(12, 9, "Change your signature “Studio”", {
@@ -789,6 +789,25 @@ const identities: Identity[] = accounts.flatMap((owner, index) => [
       ]
     : []),
 ]);
+// Sample logos for laid-out signatures: a ring on a square, shown round.
+const LUMEN_LOGO = "iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAIAAABt+uBvAAABSElEQVR42u3cy3HCQAwAUPWRDikpxaQXTrSRBhIOYP2WN6Mr6+V5PfbKkuP29S2eRCAABAgQIECAAAESgAABAgQIECBAAtAuoPvP48/4XKD/RJ7HRwC9RtPIFItoWphiHU0xUyylKWOK7TrZRnGATqpRtOuUDTUFKOnPdBlFvc7k8XOByqZeaRQbJ115uCKg+lvBLKCuh5SC46YDNe5jpgC1bylTJ5AIdEbKLbYvn+xpxKhT9/5vZwFddd5SB3nTKHqXz7Vbh9OALt+mHwWUke7ZAZSUUSuY0sVAlcuncREBArQOKDUzD8gl5hIDBMiDoq2Gzap0x2QgCTMpV0l7r328OBwD5NWz4gXlLwqolOCNL8FTxKkMWCG5VgTNLNqhTmqH0lCnJVNTr7ZwHxbwaQpAgAABAgRIAAIECBAgQIAACUCAAAEaE79fkpC5vVQ3YgAAAABJRU5ErkJggg==";
+const STUDIO_LOGO = "iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAIAAABt+uBvAAABSElEQVR42u3cy3HCQAwAUDWS4mgjFYZGqCMNJBzA+i1vRlfWy/N67JUlx9f3TTyJQAAIECBAgAABAiQAAQIECBAgQIAEoF1AP4/7n/G5QP+JPI+PAHqNppEpFtG0MMU6mmKmWEpTxhTbdbKN4gCdVKNo1ykbagpQ0p/pMop6ncnj5wKVTb3SKDZOuvJwRUD1t4JZQF0PKQXHTQdq3MdMAWrfUqZOIBHojJRbbF8+2dOIUafu/d/OArrqvKUO8qZR9C6fa7cOpwFdvk0/Cigj3bMDKCmjVjCli4Eql0/jIgIEaB1QamYekEvMJQYIkAdFWw2bVemOyUASZlKukvZe+3hxOAbIq2fFC8pfFFApwRtfgqeIUxmwQnKtCJpZtEOd1A6loU5LpqZebeE+LODTFIAAAQIECJAABAgQIECAAAESgAABAjQmfgEAK6Cu8aKsKAAAAABJRU5ErkJggg==";
+/** A laid-out signature, as signature makers write them: a round logo, a line, the text beside it. */
+const STUDIO_CARD =
+  '<table border="0" cellpadding="0" cellspacing="0" style="border-collapse: collapse"><tbody><tr>' +
+  '<td style="vertical-align: middle; padding: 0 14px 0 0; border-right: 2px solid #1d7a61"><p><img src="data:image/png;base64,' + STUDIO_LOGO + '" alt="" width="64" height="64" style="border-radius: 50%; display: block"></p></td>' +
+  '<td style="vertical-align: middle; padding: 0 0 0 14px"><p><span style="font-size: 16px"><strong>Sam Rivera</strong></span></p>' +
+  '<p><span style="color: #616161; font-size: 11px; letter-spacing: 1px; text-transform: uppercase">Studio Kiln · Ceramics</span></p>' +
+  '<p><a href="https://studio.example" style="color: #1d7a61; text-decoration: none">studio.example</a> · +41 21 555 01 23</p></td>' +
+  "</tr></tbody></table>";
+const LUMEN_CARD =
+  '<table border="0" cellpadding="0" cellspacing="0" style="border-collapse: collapse"><tbody><tr>' +
+  '<td style="vertical-align: middle; padding: 0 14px 0 0; border-right: 2px solid #6a1b9a"><p><img src="data:image/png;base64,' + LUMEN_LOGO + '" alt="" width="64" height="64" style="border-radius: 50%; display: block"></p></td>' +
+  '<td style="vertical-align: middle; padding: 0 0 0 14px"><p><span style="font-size: 16px"><strong>Sam Rivera</strong></span></p>' +
+  '<p><span style="color: #616161; font-size: 11px; letter-spacing: 1px; text-transform: uppercase">Coordination · Lumen Access</span></p>' +
+  '<p><a href="https://lumen-access.example" style="color: #6a1b9a; text-decoration: none">lumen-access.example</a> · +41 21 555 08 40</p></td>' +
+  "</tr></tbody></table>";
+
 // Signatures (ADR-0021): the work alias uses "Studio".
 const signatures: Signature[] = [
   { id: 1, name: "Short", body: "Sam", updated_at: Date.now() },
@@ -800,6 +819,13 @@ const signatures: Signature[] = [
     updated_at: Date.now(),
   },
   { id: 3, name: "En français", body: "Sam Rivera\nAtelier Kiln, Lausanne", updated_at: Date.now() },
+  {
+    id: 4,
+    name: "Studio card",
+    body: "Sam Rivera\nStudio Kiln · Ceramics\nstudio.example · +41 21 555 01 23",
+    html: STUDIO_CARD,
+    updated_at: Date.now(),
+  },
 ];
 
 // Addresses forgotten from suggestions (people.forget), lowercase.

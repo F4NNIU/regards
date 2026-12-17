@@ -81,7 +81,7 @@ describe("colours and picture sizes in the text", () => {
     const mail = stylesForMail(edited);
     expect(mail).toBe(
       `<p style="margin-left: 80px"><span style="font-family: Georgia, 'Times New Roman', serif; font-size: 18px">calm</span></p>` +
-        `<table border="1" cellpadding="6" cellspacing="0"><tbody><tr><th colspan="1" rowspan="1"><p>Day</p></th></tr></tbody></table>`,
+        `<table border="1" cellpadding="6" cellspacing="0"><tbody><tr><th colspan="1" rowspan="1"><p style="margin: 0">Day</p></th></tr></tbody></table>`,
     );
     expect(stylesForEditor(mail)).toContain(`<p data-indent="2"><span data-font="serif" data-size="large">calm</span></p>`);
     // An indent or size the composer does not offer stays as it is, for the daemon to judge.
@@ -99,5 +99,16 @@ describe("a signature's pictures", () => {
     );
     expect(invoke).toHaveBeenCalledTimes(1);
     expect(invoke).toHaveBeenLastCalledWith("draft_attach_image", { draftId: 4, name: "signature-1.png", mime: "image/png", data: "AAAA" });
+  });
+
+  it("keep their layout into the message that goes out: a round photo stays round", async () => {
+    invoke.mockReset();
+    invoke.mockResolvedValueOnce({ content_id: "s1@regards", draft: { id: 4 } });
+    const kept = '<p><img src="data:image/png;base64,AAAA" alt="" width="64" height="64" style="border-radius: 50%; display: block"></p>';
+    const inMessage = await attachPictures(4, stylesForEditor(kept));
+    expect(inMessage).toContain('data-cid="s1@regards" width="64" height="64" data-radius="50%" data-block="block">');
+    expect(toStoredHtml(inMessage)).toBe(
+      '<p><img src="cid:s1@regards" alt="" width="64" height="64" style="border-radius: 50%; display: block"></p>',
+    );
   });
 });
