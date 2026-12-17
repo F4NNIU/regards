@@ -213,8 +213,26 @@ export const listAgentActivity = (
     limit: options.limit ?? null,
   });
 
-/** Why an agent's request waits for the person: `voice` is a suggested voice, `note` a note with a link, an address or bank details (ADR-0020). */
-export type HoldReason = "sending" | "bulk" | "delete" | "voice" | "note";
+/** Why an agent's request waits for the person: `voice` is a suggested voice, `note` a note with a link, an address or bank details (ADR-0020), `signature` a suggested signature (ADR-0021). */
+export type HoldReason = "sending" | "bulk" | "delete" | "voice" | "note" | "signature";
+
+/**
+ * A `signature` hold's request (signature.suggest): a signature to write
+ * or change (`save`, a new one without `id`), to delete (`remove`), or
+ * only the addresses that start with one (`default`, `id` null: none).
+ * The daemon sanitises `html` when it holds it, as on a save.
+ */
+export interface SignatureSuggestion {
+  action: "save" | "remove" | "default";
+  id?: number | null;
+  name?: string;
+  html?: string;
+  body?: string;
+  /** Addresses that start new mail, replies and forwards with it from then on. */
+  default_for?: string[];
+  /** Their account, when an address is in more than one. */
+  account_id?: string | null;
+}
 export type HoldStatus = "pending" | "approved" | "rejected" | "expired" | "failed";
 
 /** What an agent asked that waits (or waited) for the person (ADR-0012 §3). */
@@ -252,9 +270,12 @@ export interface Hold {
 export const listHolds = (pending = true) =>
   invoke<{ holds: Hold[] }>("hold_list", { pending }).then((result) => result.holds);
 /** It runs as the agent asked; the hold comes back with its result. */
-/** Approve a hold; `text`: a suggested voice (`reason: "voice"`) as the person edited it. */
-export const approveHold = (id: number, text?: string) =>
-  invoke<Hold>("hold_approve", text === undefined ? { id } : { id, text });
+/**
+ * Approve a hold; `text`: a suggested voice (`reason: "voice"`) as the
+ * person edited it; `signature`: a suggested signature as edited.
+ */
+export const approveHold = (id: number, text?: string, signature?: SignatureSuggestion) =>
+  invoke<Hold>("hold_approve", { id, ...(text === undefined ? {} : { text }), ...(signature === undefined ? {} : { signature }) });
 export const rejectHold = (id: number) => invoke<Hold>("hold_reject", { id });
 
 /** Mirrors `AccessRequestStatus`. */

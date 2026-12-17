@@ -78,6 +78,14 @@ const PATTERNS: [RegExp, (match: RegExpExecArray) => string][] = [
   [/^Set aside or bring back (1 message|\d+ messages)$/, (m) => t("Set aside or bring back {messages}", { messages: messages(m[1]) })],
   [/^Snooze (1 message|\d+ messages)$/, (m) => t("Snooze {messages}", { messages: messages(m[1]) })],
   [/^Set reminders on (1 message|\d+ messages)$/, (m) => t("Set reminders on {messages}", { messages: messages(m[1]) })],
+  // A suggested signature (ADR-0021, amended): the addresses as written.
+  [/^New signature “(.*)”, the default for (.+)$/, (m) => t("New signature “{name}”, the default for {addresses}", { name: m[1], addresses: m[2] })],
+  [/^New signature “(.*)”$/, (m) => t("New signature “{name}”", { name: m[1] })],
+  [/^Change your signature “(.*)”, the default for (.+)$/, (m) => t("Change your signature “{name}”, the default for {addresses}", { name: m[1], addresses: m[2] })],
+  [/^Change your signature “(.*)”$/, (m) => t("Change your signature “{name}”", { name: m[1] })],
+  [/^Delete your signature “(.*)”$/, (m) => t("Delete your signature “{name}”", { name: m[1] })],
+  [/^Use “(.*)” for (.+)$/, (m) => t("Use “{name}” for {addresses}", { name: m[1], addresses: m[2] })],
+  [/^No signature for (.+)$/, (m) => t("No signature for {addresses}", { addresses: m[1] })],
 ];
 
 function done(text: string): string {

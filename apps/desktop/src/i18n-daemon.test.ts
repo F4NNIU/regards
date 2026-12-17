@@ -23,6 +23,11 @@ describe("what the background service writes", () => {
     expect(fromService("Marked 4 messages unread")).toBe("4 messages marqués comme non lus");
     expect(fromService("Send “Plans” to Ada, Bob and 3 others")).toBe("Envoyer « Plans » à Ada, Bob et 3 autres");
     expect(fromService("Delete 12 messages for good")).toBe("Supprimer définitivement 12 messages");
+    expect(fromService("New signature “Lumen”, the default for sam@home.example, sam@studio.example")).toBe(
+      "Nouvelle signature «\u00a0Lumen\u00a0», par défaut pour sam@home.example, sam@studio.example",
+    );
+    expect(fromService("Delete your signature “Studio”")).toBe("Supprimer votre signature «\u00a0Studio\u00a0»");
+    expect(fromService("No signature for sam@home.example")).toBe("Aucune signature pour sam@home.example");
     // Anything else, as written.
     expect(fromService("Something new")).toBe("Something new");
   });
@@ -40,6 +45,7 @@ describe("what the background service writes", () => {
     expect(fromService("Flagged 2 messages")).toBe("已为 2 封邮件加旗标");
     expect(fromService("Send “Plans” to Ada, Bob and 3 others")).toBe("将“Plans”发送给Ada、Bob及另外 3 人");
     expect(fromService("Delete 12 messages for good")).toBe("永久删除 12 封邮件");
+    expect(fromService("Use “Short” for sam@home.example")).toBe("为 sam@home.example 使用“Short”");
     expect(fromService("Something new")).toBe("Something new");
   });
 
