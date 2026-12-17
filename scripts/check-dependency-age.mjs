@@ -134,7 +134,7 @@ async function crateDates(name) {
 }
 
 async function packageDates(name) {
-  const answer = await json(`https://registry.npmjs.org/${name.replace("/", "%2F")}`);
+  const answer = await json(`https://registry.npmjs.org/${name.replaceAll("/", "%2F")}`);
   const withdrawn = answer?.versions ?? {};
   return new Map(
     Object.entries(answer?.time ?? {})
