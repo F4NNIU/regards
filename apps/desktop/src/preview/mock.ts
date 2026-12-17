@@ -727,7 +727,7 @@ const identities: Identity[] = accounts.flatMap((owner, index) => [
           name: `${owner.account.display_name} (work)`,
           email: "sam@studio.example",
           signature_id: 2,
-          signature: "Sam Rivera · Studio Kiln",
+          signature: "Sam Rivera\nStudio Kiln · Ceramics and glaze\nstudio.example · +41 21 555 01 23",
           voice: "",
           voice_on: false,
           is_default: false,
@@ -738,7 +738,14 @@ const identities: Identity[] = accounts.flatMap((owner, index) => [
 // Signatures (ADR-0021): the work alias uses "Studio".
 const signatures: Signature[] = [
   { id: 1, name: "Short", body: "Sam", updated_at: Date.now() },
-  { id: 2, name: "Studio", body: "Sam Rivera · Studio Kiln", updated_at: Date.now() },
+  {
+    id: 2,
+    name: "Studio",
+    body: "Sam Rivera\nStudio Kiln · Ceramics and glaze\nstudio.example · +41 21 555 01 23",
+    html: '<p><strong>Sam Rivera</strong><br><span style="color: #2e7d32">Studio Kiln</span> · Ceramics and glaze<br><a href="https://studio.example">studio.example</a> · +41 21 555 01 23</p>',
+    updated_at: Date.now(),
+  },
+  { id: 3, name: "En français", body: "Sam Rivera\nAtelier Kiln, Lausanne", updated_at: Date.now() },
 ];
 
 // Addresses forgotten from suggestions (people.forget), lowercase.

@@ -1563,6 +1563,8 @@ export function App() {
       { label: t("Dark theme"), icon: "moon", onSelect: () => applyTheme("dark", true) },
       { label: t("Theme as the system"), icon: "sun", onSelect: () => applyTheme("system", true) },
       { label: t("Settings"), icon: "settings", keys: firstKey("settings"), onSelect: () => setSettings("accounts") },
+      { label: t("Signatures"), icon: "signature", onSelect: () => setSettings("signatures") },
+      { label: t("Templates"), icon: "text", onSelect: () => setSettings("templates") },
       { label: t("Keyboard shortcuts"), icon: "keyboard", keys: firstKey("help"), onSelect: () => setHelp(true) },
     );
     setMenu({
