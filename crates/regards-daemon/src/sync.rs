@@ -42,6 +42,8 @@ pub(crate) enum SyncError {
     Imap(#[from] ImapError),
     #[error("could not save the result: {0}")]
     Store(#[from] StoreError),
+    #[error("the account has no {role} folder, and the server would not make one: {why}")]
+    NoFolder { role: &'static str, why: String },
 }
 
 /// What one sync of an account changed.
@@ -291,6 +293,11 @@ pub(crate) async fn sync_other_folders(
         mailboxes: sync_mailbox_list(state, session, account_id).await?,
         ..Summary::default()
     };
+    // Sent, Trash, Archive … the account has none of: made now.
+    if let Some(again) = crate::special::make_missing(state, session, account_id, None).await? {
+        summary.mailboxes.added += again.added;
+        summary.mailboxes.updated += again.updated;
+    }
     let id = account_id.to_owned();
     let mailboxes = state.store.read(move |conn| mailboxes::list(conn, &id)).await?;
     for mailbox in mailboxes.into_iter().filter(|m| m.selectable && Some(m.id) != except) {

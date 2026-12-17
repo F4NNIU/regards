@@ -784,6 +784,55 @@ async fn server_count_becomes(seed: &mut Session, mailbox: &[u8], count: usize) 
 
 #[tokio::test]
 #[ignore = "needs a real IMAP server (REGARDS_TEST_IMAP, REGARDS_TEST_IMAP_CA)"]
+async fn live_a_missing_archive_folder_is_made_once_and_archiving_works() {
+    let live = live();
+    let mut seed = Session::login(&live.server, &live.user, &live.password, &live.tls)
+        .await
+        .unwrap();
+    // Dovecot gives a new user Sent, Drafts, Trash and Junk, but no Archive.
+    assert!(
+        !seed
+            .list_mailboxes()
+            .await
+            .unwrap()
+            .iter()
+            .any(|m| m.name.eq_ignore_ascii_case("archive")),
+        "the test needs a server without an Archive folder"
+    );
+    seed.append(b"INBOX", &[], &message(1, "Done", "ada@example.test"))
+        .await
+        .unwrap();
+    let (_temp, mut desktop, account, inbox, handle) = daemon_with_account(&live).await;
+
+    let listed = folders(&mut desktop, &account.id).await;
+    let archive = listed
+        .mailboxes
+        .iter()
+        .find(|m| m.role == Some(Role::Archive))
+        .expect("the first sync made the Archive folder");
+    assert_eq!(archive.name, "Archive");
+    let made = listed.mailboxes.len();
+    sync(&mut desktop, &account.id).await;
+    assert_eq!(
+        folders(&mut desktop, &account.id).await.mailboxes.len(),
+        made,
+        "made once"
+    );
+
+    let id = messages(&mut desktop, inbox).await.messages[0].id;
+    let archived: MoveResult = desktop
+        .call(methods::MESSAGE_ARCHIVE, MessageIds { ids: vec![id] })
+        .await
+        .unwrap();
+    assert_eq!(archived.moved, 1);
+    server_count_becomes(&mut seed, b"Archive", 1).await;
+
+    seed.logout().await;
+    handle.abort();
+}
+
+#[tokio::test]
+#[ignore = "needs a real IMAP server (REGARDS_TEST_IMAP, REGARDS_TEST_IMAP_CA)"]
 async fn live_archive_trash_and_undo_move_at_once_and_on_the_server() {
     let live = live();
     let mut seed = Session::login(&live.server, &live.user, &live.password, &live.tls)

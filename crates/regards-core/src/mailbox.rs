@@ -6,6 +6,11 @@
 
 use serde::{Deserialize, Serialize};
 
+/// The folders Regards files mail into, which every account needs: the copy
+/// of what is sent, drafts, deleted mail, archived mail and spam. A server
+/// that has no folder for one of them gets one made.
+pub const FILED: [Role; 5] = [Role::Sent, Role::Drafts, Role::Trash, Role::Archive, Role::Junk];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Role {
@@ -48,6 +53,26 @@ impl Role {
         ]
         .into_iter()
         .find(|role| role.as_str() == value)
+    }
+
+    /// The name a missing folder for this role is made with on `imap_host`:
+    /// the one the provider's own webmail uses, else the usual English name,
+    /// which other mail apps recognise too. `None` for the roles never made.
+    pub fn folder_name(self, imap_host: &str) -> Option<&'static str> {
+        let host = imap_host.to_ascii_lowercase();
+        let on = |domain: &str| host == domain || host.ends_with(&format!(".{domain}"));
+        // Infomaniak's webmail files archives in "Archives" and spam in "Spam".
+        let infomaniak = on("infomaniak.com") || on("infomaniak.ch");
+        Some(match self {
+            Self::Sent => "Sent",
+            Self::Drafts => "Drafts",
+            Self::Trash => "Trash",
+            Self::Archive if infomaniak => "Archives",
+            Self::Archive => "Archive",
+            Self::Junk if infomaniak => "Spam",
+            Self::Junk => "Junk",
+            Self::Inbox | Self::All | Self::Flagged => return None,
+        })
     }
 
     /// The RFC 6154 attribute for this role, without the backslash.
@@ -212,9 +237,68 @@ pub fn assign_roles(mailboxes: &[Candidate<'_>]) -> Vec<Option<Role>> {
     roles
 }
 
+/// The roles of [`FILED`] that none of an account's folders has, given the
+/// role of each. Archive is not missing where there is an All Mail folder:
+/// archiving moves mail there (Gmail).
+pub fn missing_roles(roles: impl IntoIterator<Item = Option<Role>>) -> Vec<Role> {
+    let present: Vec<Role> = roles.into_iter().flatten().collect();
+    FILED
+        .into_iter()
+        .filter(|role| !present.contains(role))
+        .filter(|role| !(*role == Role::Archive && present.contains(&Role::All)))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fresh_mailbox_misses_every_filed_folder_but_junk() {
+        // A new Infomaniak mailbox: INBOX and Spam, nothing else.
+        let roles = assign(&[("INBOX", &[]), ("Spam", &[]), ("Promotions", &[])]);
+        assert_eq!(
+            missing_roles(roles),
+            [Role::Sent, Role::Drafts, Role::Trash, Role::Archive]
+        );
+    }
+
+    #[test]
+    fn gmail_misses_nothing_because_archiving_goes_to_all_mail() {
+        let roles = assign(&[
+            ("INBOX", &[]),
+            ("[Gmail]/Sent Mail", &["\\Sent"]),
+            ("[Gmail]/Drafts", &["\\Drafts"]),
+            ("[Gmail]/Trash", &["\\Trash"]),
+            ("[Gmail]/Spam", &["\\Junk"]),
+            ("[Gmail]/All Mail", &["\\All"]),
+        ]);
+        assert!(missing_roles(roles).is_empty());
+    }
+
+    #[test]
+    fn missing_folders_take_the_providers_own_names() {
+        assert_eq!(Role::Archive.folder_name("mail.infomaniak.com"), Some("Archives"));
+        assert_eq!(Role::Junk.folder_name("Mail.Infomaniak.com"), Some("Spam"));
+        assert_eq!(Role::Archive.folder_name("imap.fastmail.com"), Some("Archive"));
+        assert_eq!(Role::Junk.folder_name("imap.example.org"), Some("Junk"));
+        assert_eq!(Role::Sent.folder_name("mail.infomaniak.com"), Some("Sent"));
+        assert_eq!(Role::Inbox.folder_name("imap.example.org"), None);
+        assert_eq!(Role::All.folder_name("imap.gmail.com"), None);
+        // Not a look-alike domain.
+        assert_eq!(Role::Archive.folder_name("notinfomaniak.com"), Some("Archive"));
+    }
+
+    #[test]
+    fn every_name_a_missing_folder_is_made_with_is_recognised_again() {
+        for host in ["mail.infomaniak.com", "imap.example.org"] {
+            for role in FILED {
+                let name = role.folder_name(host).unwrap();
+                let roles = assign(&[("INBOX", &[]), (name, &[])]);
+                assert_eq!(roles[1], Some(role), "{name} on {host}");
+            }
+        }
+    }
 
     fn assign(mailboxes: &[(&str, &[&str])]) -> Vec<Option<Role>> {
         let attributes: Vec<Vec<String>> = mailboxes
