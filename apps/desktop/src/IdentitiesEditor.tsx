@@ -90,7 +90,7 @@ function IdentityForm({
       setLeft(true);
       return;
     }
-    // Its default signature stays as chosen in Settings › Composer › Signatures.
+    // Its default signature stays as chosen in Settings › Signatures.
     void run(() =>
       saveIdentity({ id: identity?.id ?? null, account_id: accountId, name, email, signature_id: identity?.signature_id ?? null }),
     );

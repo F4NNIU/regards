@@ -9389,7 +9389,7 @@ button.sender-row:hover:not(:disabled) {
   margin: 0;
 }
 
-/* Settings › Composer › Signatures: the page's own button beside its title. */
+/* Settings › Signatures: the page's own button beside its title. */
 .signatures-head {
   display: flex;
   align-items: center;
@@ -9398,8 +9398,8 @@ button.sender-row:hover:not(:disabled) {
   margin-bottom: 6px;
 }
 
-.signatures-head .subpage-head {
-  margin-bottom: 0;
+.signatures-head h3 {
+  margin: 0;
 }
 
 .signature-editor {
@@ -9434,8 +9434,14 @@ button.sender-row:hover:not(:disabled) {
 }
 
 .signature-count {
-  justify-self: end;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
   font-variant-numeric: tabular-nums;
+}
+
+.signature-count .spacer {
+  flex: 1;
 }
 
 .signature-buttons {
@@ -10267,4 +10273,103 @@ button.sender-row:hover:not(:disabled) {
 /* A long account name is cut short; it never makes the sidebar scroll sideways. */
 .expanded .side-list {
   grid-template-columns: minmax(0, 1fr);
+}
+
+/* The editor: the addresses that start with this signature. */
+.signature-defaults {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  font-weight: 400;
+}
+
+.signature-default {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.signature-paste {
+  display: grid;
+  gap: 8px;
+}
+
+.signature-paste textarea {
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: var(--text-sm);
+}
+
+/* Settings › Signatures, as Spark lays out a settings list: a title with its icon, then quiet rows split by hairlines under the title text. */
+.sig-section {
+  margin-top: 26px;
+}
+
+.sig-section-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 4px;
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+
+.sig-section-head > .icon {
+  color: var(--accent);
+}
+
+.sig-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: calc(100% - 30px);
+  min-height: 52px;
+  margin-left: 30px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+  font-size: var(--text-md);
+}
+
+.sig-section-head + .sig-row {
+  border-top-color: transparent;
+}
+
+.sig-row-text {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sig-row-text > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sig-row-text > span:first-child {
+  flex: none;
+  max-width: 60%;
+}
+
+.sig-row-link {
+  border-right: 0;
+  border-bottom: 0;
+  border-left: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-md);
+  text-align: left;
+  cursor: pointer;
+}
+
+.sig-row-link:hover {
+  background: linear-gradient(var(--hover), var(--hover)) padding-box;
+}
+
+.sig-row-link > .icon {
+  flex: none;
+  color: var(--accent);
 }
