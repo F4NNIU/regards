@@ -407,9 +407,7 @@ pub(crate) fn setup(app: &App) -> tauri::Result<()> {
     // The mark on Windows and Linux; on macOS, one colour the menu bar tints.
     #[cfg(target_os = "macos")]
     {
-        tray = tray
-            .icon(tauri::include_image!("icons/tray-template.png"))
-            .icon_as_template(true);
+        tray = tray.icon_templated(tauri::include_image!("icons/tray-template.png"));
     }
     #[cfg(not(target_os = "macos"))]
     {
