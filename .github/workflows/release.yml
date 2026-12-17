@@ -116,7 +116,7 @@ jobs:
       # No cache, for Cargo or npm: a tag's run may restore what runs on main
       # saved, and a cache that one of them spoiled would go into the
       # installers, next to the update key. A release builds from scratch.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - name: Linux system libraries for Tauri (WebKitGTK)
@@ -211,7 +211,7 @@ jobs:
           ref: ${{ env.TAG }}
           # Nothing here pushes with git: do not leave the token in its config.
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - name: Write latest.json from the signatures, and upload it
