@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { type AccountSummary, removeAccount, syncAccount, updateAccount } from "./accounts";
 import { AccountContacts } from "./AccountContacts";
+import { AccountFolders } from "./AccountFolders";
 import { AgentActivity } from "./AgentActivity";
 import { AgentConnect } from "./AgentConnect";
 import { NotesSection, VoiceEditor, VoiceSection } from "./AgentVoice";
@@ -675,6 +676,7 @@ function AccountRow({
             />
           </Option>
         )}
+        <AccountFolders account={account} />
         {many && (
           <details className="account-routes">
             <summary>{t("Mail that arrives here")}</summary>
