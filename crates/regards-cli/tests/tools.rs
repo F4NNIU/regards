@@ -114,6 +114,17 @@ async fn regards_mcp_serves_the_same_tools_over_stdio() {
                 "params": { "name": "read", "arguments": { "message_id": 999 } } }),
             true,
         );
+        let signatures = ask(
+            serde_json::json!({ "jsonrpc": "2.0", "id": 5, "method": "tools/call",
+                "params": { "name": "signatures", "arguments": {} } }),
+            true,
+        );
+        let suggested = ask(
+            serde_json::json!({ "jsonrpc": "2.0", "id": 6, "method": "tools/call",
+                "params": { "name": "suggest_signature", "arguments": {
+                    "action": "save", "name": "Lumen", "text": "Ada", "default_for": ["ada@example.test"] } } }),
+            true,
+        );
         drop(input);
         let status = child.wait().unwrap();
         (
@@ -121,12 +132,13 @@ async fn regards_mcp_serves_the_same_tools_over_stdio() {
             listed.unwrap(),
             accounts.unwrap(),
             missing.unwrap(),
+            (signatures.unwrap(), suggested.unwrap()),
             status,
         )
     })
     .await
     .unwrap();
-    let (hello, listed, accounts, missing, status) = replies;
+    let (hello, listed, accounts, missing, (signatures, suggested), status) = replies;
 
     assert_eq!(hello["result"]["protocolVersion"], "2025-06-18");
     let names: Vec<&str> = listed["result"]["tools"]
@@ -144,6 +156,40 @@ async fn regards_mcp_serves_the_same_tools_over_stdio() {
     assert!(accounts["result"]["structuredContent"]["hint"].is_string());
     assert_eq!(missing["result"]["isError"], true);
     assert_eq!(missing["result"]["structuredContent"]["error"]["code"], -32004);
+
+    // Signatures (ADR-0021, amended): read, and suggested in the daemon's own shape.
+    let tool = |name: &str| {
+        listed["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == name)
+            .unwrap_or_else(|| panic!("{name} is not listed"))
+            .clone()
+    };
+    assert_eq!(tool("signatures")["annotations"]["readOnlyHint"], true);
+    let suggest = tool("suggest_signature");
+    let schema = &suggest["inputSchema"];
+    assert_eq!(schema["required"], serde_json::json!(["action"]));
+    assert_eq!(
+        schema["properties"]["action"]["enum"],
+        serde_json::json!(["save", "remove", "default"])
+    );
+    assert_eq!(schema["properties"]["default_for"]["type"], "array");
+    assert!(
+        suggest["description"]
+            .as_str()
+            .unwrap()
+            .contains("always waits for the person")
+    );
+    assert_eq!(signatures["result"]["isError"], false);
+    assert_eq!(
+        signatures["result"]["structuredContent"]["signatures"],
+        serde_json::json!([])
+    );
+    // No account is open to agents: the address is not there for it.
+    assert_eq!(suggested["result"]["isError"], true);
+    assert_eq!(suggested["result"]["structuredContent"]["error"]["code"], -32004);
     assert!(status.success(), "ends when its input does");
     handle.abort();
 }
