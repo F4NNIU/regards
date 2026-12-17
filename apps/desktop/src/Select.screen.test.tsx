@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 const { Select } = await import("./SettingsControls");
+const { Icon } = await import("./icons");
 
 // jsdom has no layout, so nothing to scroll.
 Element.prototype.scrollIntoView = () => {};
@@ -78,5 +79,17 @@ describe("a dropdown", () => {
     expect(screen.getAllByRole("option").length).toBe(1);
     fireEvent.keyDown(field, { key: "Enter" });
     expect(onChange).toHaveBeenCalledWith(11);
+  });
+
+  it("reads as a field in Settings, with the up-and-down mark; elsewhere it keeps a chevron", () => {
+    const mark = (name: "upDown" | "chevronDown") => render(<Icon name={name} />).container.querySelector("path")?.getAttribute("d");
+    const upDown = mark("upDown");
+    const chevron = mark("chevronDown");
+    cleanup();
+    render(<Select label="Undo send" value={10} options={SECONDS} onChange={() => {}} />);
+    render(<Select label="Font" className="composer-font" value={10} options={SECONDS} onChange={() => {}} />);
+    const shown = (name: string) => screen.getByRole("combobox", { name }).querySelector("path")?.getAttribute("d");
+    expect(shown("Undo send")).toBe(upDown);
+    expect(shown("Font")).toBe(chevron);
   });
 });

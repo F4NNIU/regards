@@ -31,7 +31,8 @@ import {
 } from "./compose";
 import { type Person, type UndoInfo, listAccounts } from "./accounts";
 import { type Identity, listIdentities } from "./identities";
-import { type Signature, editorSignature, listSignatures, signatureIn } from "./signatures";
+import { type Signature, editorSignature, listSignatures, signatureIn, stepSignature } from "./signatures";
+import { SignatureHandle } from "./SignatureHandle";
 import {
   IMAGE_TYPES,
   attachImage,
@@ -54,7 +55,6 @@ import { getPrefs } from "./prefs";
 import { type CommandId, commandOf, useShortcuts, withKey } from "./shortcuts";
 import { t } from "./i18n";
 import { composing } from "./ime";
-import { Select } from "./SettingsControls";
 
 // The editor (Tiptap and ProseMirror) loads when a message is first written.
 const RichEditor = lazy(() => import("./RichEditor").then((module) => ({ default: module.RichEditor })));
@@ -91,6 +91,7 @@ export function Composer({
   pickReminder,
   pickTemplate,
   onAddAccount,
+  onSignatures,
   onPopOut,
   saveRef,
 }: {
@@ -117,6 +118,8 @@ export function Composer({
   pickTemplate?: (anchor: Anchor, written: Written) => Promise<Template | null>;
   /** From the From menu: go and add another account. */
   onAddAccount?: () => void;
+  /** From the signature menu: open Settings › Signatures, on a new one when `create`. */
+  onSignatures?: (create: boolean) => void;
 }) {
   // While it is open, the window is kept when it waits in the tray.
   useEffect(() => {
@@ -158,6 +161,14 @@ export function Composer({
   const editor = useRef<Editor | null>(null);
   const keepEditor = useCallback((instance: Editor) => {
     editor.current = instance;
+  }, []);
+  /** The editor's element, once it is on the page. */
+  const editorElement = useCallback((): Element | null => {
+    try {
+      return editor.current?.view.dom ?? null;
+    } catch {
+      return null;
+    }
   }, []);
   const timer = useRef<number | undefined>(undefined);
   const toField = useRef<HTMLInputElement>(null);
@@ -319,6 +330,43 @@ export function Composer({
   };
 
   /**
+   * The signature menu: every signature, the message's ticked, and none; then
+   * writing a new one or editing them. Read again on each opening, so one just
+   * written in Settings is there.
+   */
+  const openSignatures = (button: HTMLElement) => {
+    const show = (list: Signature[]) => {
+      setSignatures(list);
+      const manage: MenuEntry[] = onSignatures
+        ? [
+            { label: t("New signature…"), icon: "plus", onSelect: () => onSignatures(true) },
+            ...(list.length > 0 ? [{ label: t("Edit signatures…"), icon: "settings" as const, onSelect: () => onSignatures(false) }] : []),
+          ]
+        : [];
+      const choices: MenuEntry[] =
+        list.length > 0
+          ? [
+              ...list.map(
+                (signature): MenuEntry => ({
+                  label: signature.name,
+                  detail: signature.body.trim().split("\n")[0],
+                  selected: signature.id === signatureId,
+                  onSelect: () => void changeSignature(signature),
+                }),
+              ),
+              { label: t("No signature"), selected: signatureId === null, onSelect: () => void changeSignature(null) },
+            ]
+          : [];
+      setFromMenu({
+        anchor: anchorOf(button, "end"),
+        label: t("Signature"),
+        entries: [...choices, ...(choices.length > 0 && manage.length > 0 ? ["separator" as const] : []), ...manage],
+      });
+    };
+    listSignatures().then(show, () => show(signatures));
+  };
+
+  /**
    * The From menu: every account's addresses, account by account, the one it
    * goes from ticked; then adding an account.
    */
@@ -347,9 +395,8 @@ export function Composer({
   };
 
   /** Another signature, or none: it takes the old one's place in the text. */
-  const changeSignature = async (value: string) => {
+  const changeSignature = async (next: Signature | null) => {
     if (!fields || !draft) return;
-    const next = signatures.find((signature) => String(signature.id) === value) ?? null;
     try {
       const put = await signatureToPut(draft.id, next);
       setFields({ ...fields, html: swapSignatureBlocks(fields.html, currentSignature(), put) });
@@ -359,6 +406,13 @@ export function Composer({
       setError(String(failure));
     }
   };
+
+  /** The previous or next signature in the list, round and round. */
+  const step = (by: 1 | -1) => {
+    const next = stepSignature(signatures, signatureId, by);
+    if (next) void changeSignature(next);
+  };
+  const chosenSignature = signatures.find((signature) => signature.id === signatureId) ?? null;
 
   // Start where the writing goes: the address for a new message (the editor
   // takes the focus itself for a reply). Once per draft, not on every change.
@@ -807,16 +861,22 @@ export function Composer({
         <Icon name="sendLater" />
       </button>
       <span className="sep" />
-      {signatures.length > 0 && (
-        <Select
-          className="composer-from"
-          label={t("Signature")}
+      {(signatures.length > 0 || onSignatures) && (
+        <button
+          type="button"
+          className="composer-from select-button composer-signature"
           title={t("Signature")}
-          value={signatureId ?? ""}
-          options={[{ id: "", label: t("No signature") }, ...signatures.map((signature) => ({ id: signature.id, label: signature.name }))]}
-          onChange={(id) => void changeSignature(String(id))}
+          aria-haspopup="menu"
+          aria-label={t("Signature")}
+          onClick={(event) => openSignatures(event.currentTarget)}
           disabled={locked}
-        />
+        >
+          <Icon name="signature" size={15} />
+          <span className="select-value">
+            {chosenSignature?.name ?? (signatures.length > 0 ? t("No signature") : t("Add a signature"))}
+          </span>
+          <Icon name="chevronDown" size={14} />
+        </button>
       )}
       {draft?.offer && !locked && (
         <span className="composer-offer">
@@ -1024,6 +1084,15 @@ export function Composer({
                 autofocus={!needsAddress}
               />
             </Suspense>
+            <SignatureHandle
+              root={editorElement}
+              html={chosenSignature ? editorSignature(chosenSignature) : ""}
+              name={chosenSignature?.name ?? ""}
+              onMenu={openSignatures}
+              onStep={step}
+              onRemove={() => void changeSignature(null)}
+              disabled={locked}
+            />
             {draft && files.length > 0 && (
               <div className="attachments">
                 <p className="attachments-head">

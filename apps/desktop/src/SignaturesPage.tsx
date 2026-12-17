@@ -6,7 +6,9 @@ import { textSignature } from "./compose";
 import { type Identity, listIdentities } from "./identities";
 import { Icon } from "./icons";
 import { fileBase64, stylesForEditor, stylesForMail } from "./images";
-import { LinkRow, Option, Select, SubPageHead } from "./SettingsControls";
+import { Avatar } from "./Avatar";
+import { accountColour, accountLabel, usePrefs } from "./prefs";
+import { Select, SubPageHead } from "./SettingsControls";
 import { type Signature, SIGNATURE_MAX, listSignatures, removeSignature, saveSignature, setDefaultSignature } from "./signatures";
 import { t, tn } from "./i18n";
 
@@ -17,25 +19,31 @@ const PICTURE_MAX = 190 * 1024;
 
 /** "No signature" in an address's choice: signature ids start at 1. */
 const NONE = 0;
+/** "New signature…" in an address's choice: writes one that address then starts with. */
+const NEW = -1;
 
 /**
- * Settings › Composer › Signatures (ADR-0021): the signature each address
- * adds by default, and every signature, each opening its editor. One
- * signature can serve several addresses; a message can switch to another
- * in the composer.
+ * Settings › Signatures (ADR-0021), laid out as Spark lists a setting: each
+ * account with its addresses and the signature each adds by default, then
+ * every signature, each opening its editor. One signature can serve several
+ * addresses; a message can switch to another in the composer.
  */
 export function SignaturesPage({
   accounts,
   confirm,
-  onBack,
+  startNew = false,
 }: {
   accounts: AccountSummary[];
   confirm: (request: ConfirmRequest) => Promise<boolean>;
-  onBack: () => void;
+  /** Open on a new signature's editor (asked from the composer). */
+  startNew?: boolean;
 }) {
   const [signatures, setSignatures] = useState<Signature[] | null>(null);
   const [identities, setIdentities] = useState<Identity[]>([]);
-  const [editing, setEditing] = useState<Signature | "new" | null>(null);
+  const [editing, setEditing] = useState<Signature | "new" | null>(startNew ? "new" : null);
+  /** A new signature asked from an address's choice: that address starts with it. */
+  const [newFor, setNewFor] = useState<number | null>(null);
+  const prefs = usePrefs();
   const [error, setError] = useState<string | null>(null);
   const accountIds = accounts.map((account) => account.id).join(",");
   const reload = useCallback(() => {
@@ -50,10 +58,12 @@ export function SignaturesPage({
     return (
       <SignatureEditor
         signature={signature}
-        usedBy={signature ? identities.filter((identity) => identity.signature_id === signature.id).map((identity) => identity.email) : []}
+        identities={identities}
+        defaultFor={signature ? null : newFor}
         confirm={confirm}
         onBack={() => {
           setEditing(null);
+          setNewFor(null);
           reload();
         }}
       />
@@ -62,51 +72,85 @@ export function SignaturesPage({
 
   const choose = (identity: Identity, id: number) => {
     setError(null);
+    if (id === NEW) {
+      setNewFor(identity.id);
+      setEditing("new");
+      return;
+    }
     setDefaultSignature(identity.id, id === NONE ? null : id).then(reload, (failure: unknown) => setError(String(failure)));
   };
-  const options = [{ id: NONE, label: t("No signature") }, ...(signatures ?? []).map((signature) => ({ id: signature.id, label: signature.name }))];
+  const options = [
+    { id: NONE, label: t("No signature") },
+    ...(signatures ?? []).map((signature) => ({ id: signature.id, label: signature.name })),
+    { id: NEW, label: t("New signature…") },
+  ];
+  const byAccount = accounts
+    .map((account) => ({ account, addresses: identities.filter((identity) => identity.account_id === account.id) }))
+    .filter((group) => group.addresses.length > 0);
 
   return (
     <>
       <div className="signatures-head">
-        <SubPageHead title={t("Signatures")} onBack={onBack} />
+        <h3>{t("Signatures")}</h3>
         <button type="button" className="btn small" onClick={() => setEditing("new")}>
           <Icon name="plus" size={15} />
           {t("New signature")}
         </button>
       </div>
       <p className="muted settings-lead">
-        {t("Added below what you write and above a quote, with its formatting and pictures. In a message, the signature menu next to the sender switches it.")}
+        {t("Added below what you write and above a quote, with its formatting and pictures. In a message, point at it to switch to another.")}
       </p>
       {error && (
         <p className="error small" role="alert">
           {error}
         </p>
       )}
-      <h4 className="settings-subhead">{t("Default signatures")}</h4>
-      {identities.map((identity) => (
-        <Option key={identity.id} icon="user" label={identity.email} description={identity.name || undefined}>
-          <Select
-            label={t("Default signature for {address}", { address: identity.email })}
-            value={identity.signature_id ?? NONE}
-            options={options}
-            onChange={(id) => choose(identity, id)}
-          />
-        </Option>
+      {byAccount.map(({ account, addresses }) => (
+        <section key={account.id} className="sig-section" aria-label={accountLabel(prefs, account)}>
+          <h4 className="sig-section-head">
+            <Avatar person={{ name: account.display_name, address: account.email }} size="xs" ring colour={accountColour(prefs, account.id)} />
+            <span>{accountLabel(prefs, account)}</span>
+          </h4>
+          {addresses.map((identity) => (
+            <div key={identity.id} className="sig-row">
+              <span className="sig-row-text">
+                <span>{identity.email}</span>
+                {identity.name && <span className="muted">{identity.name}</span>}
+              </span>
+              <Select
+                label={t("Default signature for {address}", { address: identity.email })}
+                value={identity.signature_id ?? NONE}
+                options={options}
+                onChange={(id) => choose(identity, id)}
+              />
+            </div>
+          ))}
+        </section>
       ))}
-      <h4 className="settings-subhead">{t("All signatures")}</h4>
-      {signatures?.length === 0 && (
-        <p className="muted settings-note">{t("None yet. A formal one and a short one for replies are a good start.")}</p>
-      )}
-      {signatures?.map((signature) => (
-        <LinkRow
-          key={signature.id}
-          icon="text"
-          label={signature.name}
-          detail={signature.body.trim().split("\n")[0]}
-          onOpen={() => setEditing(signature)}
-        />
-      ))}
+      <section className="sig-section" aria-label={t("All signatures")}>
+        <h4 className="sig-section-head">
+          <Icon name="signature" size={18} />
+          <span>{t("All signatures")}</span>
+        </h4>
+        {signatures?.length === 0 && (
+          <button type="button" className="sig-row sig-row-link" onClick={() => setEditing("new")}>
+            <span className="sig-row-text">
+              <span>{t("Write your first signature")}</span>
+              <span className="muted">{t("A formal one and a short one for replies are a good start.")}</span>
+            </span>
+            <Icon name="chevronRight" size={16} />
+          </button>
+        )}
+        {signatures?.map((signature) => (
+          <button key={signature.id} type="button" className="sig-row sig-row-link" onClick={() => setEditing(signature)}>
+            <span className="sig-row-text">
+              <span>{signature.name}</span>
+              <span className="muted">{signature.body.replace(/\s*\n\s*/g, " · ").trim()}</span>
+            </span>
+            <Icon name="chevronRight" size={16} />
+          </button>
+        ))}
+      </section>
     </>
   );
 }
@@ -114,16 +158,30 @@ export function SignaturesPage({
 /** One signature's name and text, saved or deleted; a new one when `signature` is null. */
 function SignatureEditor({
   signature,
-  usedBy,
+  identities,
+  defaultFor = null,
   confirm,
   onBack,
 }: {
   signature: Signature | null;
-  /** The addresses that add it by default. */
-  usedBy: string[];
+  /** Every address, to choose those that add it by default. */
+  identities: Identity[];
+  /** A new one asked from this address: it starts ticked. */
+  defaultFor?: number | null;
   confirm: (request: ConfirmRequest) => Promise<boolean>;
   onBack: () => void;
 }) {
+  const usedBy = signature ? identities.filter((identity) => identity.signature_id === signature.id).map((identity) => identity.email) : [];
+  const [defaults, setDefaults] = useState<Set<number>>(
+    () =>
+      new Set(
+        identities
+          .filter((identity) => (signature ? identity.signature_id === signature.id : identity.id === defaultFor))
+          .map((identity) => identity.id),
+      ),
+  );
+  const defaultsChanged = identities.some((identity) => defaults.has(identity.id) !== (signature !== null && identity.signature_id === signature.id));
+  const [pasting, setPasting] = useState<string | null>(null);
   const [name, setName] = useState(signature?.name ?? "");
   // Written with formatting and pictures: its text is the editor's, its HTML kept beside it.
   const [initial] = useState(() =>
@@ -134,7 +192,7 @@ function SignatureEditor({
   const editor = useRef<Editor | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const changed = signature === null || name !== signature.name || html !== initial;
+  const changed = signature === null || name !== signature.name || html !== initial || defaultsChanged;
   const ready = name.trim() !== "" && body.trim() !== "" && body.length <= SIGNATURE_MAX && changed;
   const written = (now: string) => {
     setHtml(now);
@@ -161,8 +219,20 @@ function SignatureEditor({
       setBusy(false);
     });
   };
+  // Saved, then each address whose choice changed adds it, or no longer does.
   const save = () =>
-    run(() => saveSignature({ id: signature?.id ?? null, name: name.trim(), body, html: stylesForMail(html) }));
+    run(async () => {
+      const saved = await saveSignature({ id: signature?.id ?? null, name: name.trim(), body, html: stylesForMail(html) });
+      for (const identity of identities) {
+        const was = signature !== null && identity.signature_id === signature.id;
+        if (defaults.has(identity.id) !== was) await setDefaultSignature(identity.id, defaults.has(identity.id) ? saved.id : null);
+      }
+    });
+  /** HTML pasted from elsewhere (a signature generator, another app) in place of the text. */
+  const usePasted = () => {
+    if (pasting?.trim()) editor.current?.chain().focus().setContent(pasting).run();
+    setPasting(null);
+  };
   const remove = () => {
     if (!signature) return;
     void confirm({
@@ -218,9 +288,64 @@ function SignatureEditor({
           </Suspense>
         </div>
         <span className="signature-count muted small">
-          {t("Bold, colours, links and pictures (pasted) go with it.")} {body.length} / {SIGNATURE_MAX}
+          {t("Bold, colours, links and pictures (pasted) go with it.")}{" "}
+          <button type="button" className="link" onClick={() => setPasting(pasting === null ? "" : null)}>
+            {t("Paste HTML…")}
+          </button>
+          <span className="spacer" />
+          {body.length} / {SIGNATURE_MAX}
         </span>
+        {pasting !== null && (
+          <div className="signature-paste">
+            <textarea
+              className="input"
+              rows={4}
+              autoFocus
+              value={pasting}
+              placeholder={t("<p>Paste the HTML of a signature made elsewhere</p>")}
+              onChange={(event) => setPasting(event.target.value)}
+            />
+            <div className="signature-buttons">
+              <span className="spacer" />
+              <button type="button" className="btn small" onClick={() => setPasting(null)}>
+                {t("Cancel")}
+              </button>
+              <button type="button" className="btn small" onClick={usePasted} disabled={!pasting.trim()}>
+                {t("Use it")}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
+      {identities.length > 0 && (
+        <div className="signature-field">
+          <span>{t("Default for")}</span>
+          <div className="signature-defaults">
+            {identities.map((identity) => {
+              const other = identity.signature_id !== null && identity.signature_id !== signature?.id;
+              return (
+                <label key={identity.id} className="signature-default">
+                  <input
+                    type="checkbox"
+                    checked={defaults.has(identity.id)}
+                    onChange={(event) =>
+                      setDefaults((now) => {
+                        const next = new Set(now);
+                        if (event.target.checked) next.add(identity.id);
+                        else next.delete(identity.id);
+                        return next;
+                      })
+                    }
+                  />
+                  <span>{identity.email}</span>
+                  {other && !defaults.has(identity.id) && <span className="muted small">{t("has another")}</span>}
+                </label>
+              );
+            })}
+          </div>
+          <span className="muted small">{t("New mail, replies and forwards from these addresses start with it.")}</span>
+        </div>
+      )}
       {error && (
         <p className="error small" role="alert">
           {error}

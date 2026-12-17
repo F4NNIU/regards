@@ -42,6 +42,7 @@ import {
   SchedulingPage,
   SupportPage,
 } from "./SettingsPages";
+import { SignaturesPage } from "./SignaturesPage";
 import { useDialogFocus } from "./dialogFocus";
 import { appLocale, t, tn } from "./i18n";
 import { serviceError } from "./i18n-daemon";
@@ -58,6 +59,7 @@ export type SettingsTab =
   | "inbox"
   | "rules"
   | "composer"
+  | "signatures"
   | "templates"
   | "accessibility"
   | "shortcuts"
@@ -79,6 +81,7 @@ const GROUPS: { id: SettingsTab; label: string; icon: IconName }[][] = [
     { id: "inbox", label: t("Inbox"), icon: "inbox" },
     { id: "rules", label: t("Rules"), icon: "filter" },
     { id: "composer", label: t("Composer"), icon: "compose" },
+    { id: "signatures", label: t("Signatures"), icon: "signature" },
     { id: "templates", label: t("Templates"), icon: "text" },
   ],
   [
@@ -100,6 +103,7 @@ export function Settings({
   onScreening,
   confirm,
   focusHold = null,
+  newSignature = false,
   onClose,
 }: {
   tab: SettingsTab;
@@ -114,6 +118,8 @@ export function Settings({
   confirm: (request: ConfirmRequest) => Promise<boolean>;
   /** A hold a link asked to see (Agents). */
   focusHold?: number | null;
+  /** Signatures opens on a new one (asked from the composer). */
+  newSignature?: boolean;
   onClose: () => void;
 }) {
   useShortcuts({ Escape: onClose }, { modal: true });
@@ -181,7 +187,8 @@ export function Settings({
           {tab === "appearance" && <AppearancePage layout={layout} onLayout={onLayout} accounts={accounts} />}
           {tab === "notifications" && <NotificationsPage accounts={accounts} />}
           {tab === "scheduling" && <SchedulingPage />}
-          {tab === "composer" && <ComposerPage accounts={accounts} confirm={confirm} onAccounts={() => onTab("accounts")} />}
+          {tab === "composer" && <ComposerPage accounts={accounts} onAccounts={() => onTab("accounts")} />}
+          {tab === "signatures" && <SignaturesPage accounts={accounts} confirm={confirm} startNew={newSignature} />}
           {tab === "accessibility" && <AccessibilityPage />}
           {tab === "shortcuts" && <ShortcutsTab confirm={confirm} />}
           {tab === "support" && <SupportPage service={service} onRecheck={onRecheck} accounts={accounts} confirm={confirm} />}

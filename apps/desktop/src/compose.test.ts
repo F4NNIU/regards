@@ -2,7 +2,9 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
-const { fillPlaceholders, insertTemplateHtml, swapSignatureBlocks, swapSignatureHtml, textSignature, textToHtml } = await import("./compose");
+const { fillPlaceholders, insertTemplateHtml, signatureBlocksIn, swapSignatureBlocks, swapSignatureHtml, textSignature, textToHtml } = await import(
+  "./compose"
+);
 
 describe("templates in a draft", () => {
   it("go where one writes: above the signature, in place of the empty first line", () => {
@@ -85,5 +87,16 @@ describe("formatted signatures", () => {
     // Edited past recognising: the new one goes above the quote, the old one stays.
     const edited = written.replace("Engines Ltd", "Engines Limited");
     expect(swapSignatureBlocks(edited, formatted, "<p>Bea</p>")).toBe(edited.replace("<p>On Mon", "<p>Bea</p><p>On Mon"));
+  });
+
+  it("are found in the editor, block by block, for the bar that switches them", () => {
+    const editor = document.createElement("div");
+    editor.innerHTML = `<p>Yes!</p>${formatted}<p>On Mon, Bob wrote:</p><blockquote><p>Plans?</p></blockquote>`;
+    const found = signatureBlocksIn(editor, formatted);
+    expect(found).toEqual([editor.children[1], editor.children[2]]);
+    // Edited past recognising, or none chosen: nothing to point at.
+    editor.children[1].textContent = "Ada, Engines Limited";
+    expect(signatureBlocksIn(editor, formatted)).toEqual([]);
+    expect(signatureBlocksIn(editor, "")).toEqual([]);
   });
 });

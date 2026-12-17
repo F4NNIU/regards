@@ -35,7 +35,7 @@ export const learnVoicePrompt = (email: string) =>
 export const listIdentities = (accountId: string) =>
   invoke<{ identities: Identity[] }>("identity_list", { accountId }).then((result) => result.identities);
 
-/** Add one (no `id`) or change one; `signature_id` is its default signature (Settings › Composer › Signatures). */
+/** Add one (no `id`) or change one; `signature_id` is its default signature (Settings › Signatures). */
 export const saveIdentity = (identity: {
   id: number | null;
   account_id: string;

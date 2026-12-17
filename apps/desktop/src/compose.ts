@@ -327,6 +327,32 @@ function words(nodes: Node[]): string {
   return nodes.map(said).join("\n").replace(/\s+/g, " ").trim();
 }
 
+const parseFragment = (fragment: string) => new DOMParser().parseFromString(`<body>${fragment}</body>`, "text/html").body;
+
+/** The first run of blocks that says `wanted`, first and last index; null if none does (or nothing is wanted). */
+function findBlocks(blocks: Node[], wanted: string): [number, number] | null {
+  for (let first = 0; wanted && first < blocks.length; first++) {
+    if (!words([blocks[first]])) continue;
+    for (let last = first; last < blocks.length; last++) {
+      const have = words(blocks.slice(first, last + 1));
+      if (have === wanted) return [first, last];
+      if (have.length > wanted.length) break;
+    }
+  }
+  return null;
+}
+
+/**
+ * Where the editor shows the signature `html` (as the editor has it): the
+ * blocks of `root` that say it, found as a swap finds them; none if it is not
+ * there whole (none, or edited).
+ */
+export function signatureBlocksIn(root: Element, html: string): Element[] {
+  const blocks = [...root.children];
+  const found = findBlocks(blocks, words([...parseFragment(html).childNodes]));
+  return found ? blocks.slice(found[0], found[1] + 1) : [];
+}
+
 /**
  * The draft's HTML with its signature swapped: the blocks holding `old` (the
  * signature it has, as the editor has it) become `next`. They are found by
@@ -336,23 +362,10 @@ function words(nodes: Node[]): string {
  * message, or at the end.
  */
 export function swapSignatureBlocks(html: string, old: string, next: string): string {
-  const parse = (fragment: string) => new DOMParser().parseFromString(`<body>${fragment}</body>`, "text/html").body;
-  const body = parse(html);
+  const body = parseFragment(html);
   const blocks = [...body.childNodes];
-  const wanted = words([...parse(old).childNodes]);
-  let found: [number, number] | null = null;
-  for (let first = 0; wanted && !found && first < blocks.length; first++) {
-    if (!words([blocks[first]])) continue;
-    for (let last = first; last < blocks.length; last++) {
-      const have = words(blocks.slice(first, last + 1));
-      if (have === wanted) {
-        found = [first, last];
-        break;
-      }
-      if (have.length > wanted.length) break;
-    }
-  }
-  const incoming = [...parse(next).childNodes].map((node) => body.ownerDocument.importNode(node, true));
+  const found = findBlocks(blocks, words([...parseFragment(old).childNodes]));
+  const incoming = [...parseFragment(next).childNodes].map((node) => body.ownerDocument.importNode(node, true));
   if (found) {
     blocks[found[0]].before(...incoming);
     for (const node of blocks.slice(found[0], found[1] + 1)) node.remove();

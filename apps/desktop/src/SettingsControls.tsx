@@ -105,6 +105,8 @@ export function Select<T extends string | number>({
 }) {
   const [menu, setMenu] = useState<MenuRequest | null>(null);
   const chosen = options.find((option) => option.id === value);
+  // A setting's list reads as a field, with the up-and-down mark; the composer's bars keep a chevron.
+  const field = className.split(" ").includes("settings-select");
   const button = useRef<HTMLButtonElement>(null);
   const open = () => {
     const element = button.current;
@@ -147,7 +149,7 @@ export function Select<T extends string | number>({
         ) : (
           <span className="select-value muted">{placeholder}</span>
         )}
-        <Icon name="chevronDown" size={14} />
+        <Icon name={field ? "upDown" : "chevronDown"} size={14} />
       </button>
       {/* Outside whatever holds the button: a label around it would take a click beside the list as a click on the button. */}
       {menu &&
