@@ -49,7 +49,7 @@ export interface MenuRequest {
    * used for the command palette and the time pickers. Otherwise a pop-up at the anchor.
    */
   variant?: "palette";
-  /** Shown above the entries in a palette. */
+  /** Shown above the entries: a palette's heading, or a quiet first line in a pop-up (an account's address). */
   title?: string;
   /** Called when it closes without a pick. */
   onDismiss?: () => void;
@@ -208,7 +208,7 @@ export function Menu({ request, onClose }: { request: MenuRequest; onClose: () =
         onMouseDown={(event) => event.stopPropagation()}
         onKeyDown={keys}
       >
-        {palette && request.title && <p className="palette-title">{request.title}</p>}
+        {request.title && <p className={palette ? "palette-title" : "menu-title"}>{request.title}</p>}
         {request.filter && (
           <input
             className="menu-filter"

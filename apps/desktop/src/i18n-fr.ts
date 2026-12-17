@@ -1970,4 +1970,8 @@ export const FR: Record<string, Entry> = {
   "no such rule": "cette règle n’existe plus",
   "choose a folder that belongs to this account": "choisissez un dossier de ce compte",
   "choose a folder other than the inbox": "choisissez un autre dossier que la boîte de réception",
+  "Copy address": "Copier l’adresse",
+  "New folder…": "Nouveau dossier…",
+  "Account settings…": "Paramètres du compte…",
+  "Copied {address}": "Adresse copiée : {address}",
 };

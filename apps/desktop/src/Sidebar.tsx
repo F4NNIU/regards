@@ -1,4 +1,4 @@
-import { type DragEvent, type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import type { MailboxSummary, Role } from "./accounts";
 import { Avatar } from "./Avatar";
 import type { OutboxEntry } from "./compose";
@@ -7,7 +7,7 @@ import type { AccountMail, MailState } from "./mail";
 import { type Anchor, type MenuEntry, type MenuRequest, anchorOf } from "./Menu";
 import { type SidebarChanges, type SidebarPrefs, arranged } from "./sidebar-prefs";
 import { accountColour, accountLabel, usePrefs } from "./prefs";
-import { useShortcuts, withKey } from "./shortcuts";
+import { keyName, keyText, useShortcuts, withKey } from "./shortcuts";
 import { t } from "./i18n";
 import { useOnline } from "./online";
 import { MARKED_ICONS, MARKED_LABELS, ROLE_ICONS, ROLE_LABELS, type View, depth, leafName, sameView, sortFolders, viewKey } from "./views";
@@ -81,6 +81,7 @@ export function Sidebar({
   folderMenu,
   onNewFolder,
   onAddAccount,
+  onCopyAddress,
   saved,
   resizer,
 }: {
@@ -115,6 +116,8 @@ export function Sidebar({
   onNewFolder?: (accountId: string) => void;
   /** Adding another account: the last row under the Inbox chevron. */
   onAddAccount?: () => void;
+  /** Put an account's address on the clipboard, and say so: from its menu, or Ctrl+C on its row. */
+  onCopyAddress?: (address: string) => void;
   saved?: SavedList;
   /** The edge that makes the open sidebar wider or narrower. */
   resizer?: ReactNode;
@@ -215,6 +218,29 @@ export function Sidebar({
     event.preventDefault();
     onMenu({ anchor: { x: event.clientX, y: event.clientY }, entries: all, label: t("Folder") });
   };
+
+  // Wherever an account shows by its name or picture: right-click for its menu, its whole address heading it.
+  const accountMenu = (event: MouseEvent, account: AccountMail) => {
+    const { id, email } = account.account;
+    const entries: MenuEntry[] = [
+      ...(onCopyAddress ? [{ label: t("Copy address"), icon: "copy" as const, hint: keyText("Mod+c"), onSelect: () => onCopyAddress(email) }] : []),
+      ...(onNewFolder ? [{ label: t("New folder…"), icon: "folder" as const, onSelect: () => onNewFolder(id) }] : []),
+      "separator",
+      { label: t("Account settings…"), icon: "settings", onSelect: onSettings },
+    ];
+    event.preventDefault();
+    onMenu({ anchor: { x: event.clientX, y: event.clientY }, entries: entries[0] === "separator" ? entries.slice(1) : entries, label: t("Account"), title: email });
+  };
+  // Ctrl+C (⌘C) on an account's row or picture copies its address.
+  const copyKey = (account: AccountMail) => (event: KeyboardEvent) => {
+    if (!onCopyAddress || keyName(event.nativeEvent) !== "Mod+c") return;
+    event.preventDefault();
+    onCopyAddress(account.account.email);
+  };
+  const accountProps = (account: AccountMail) => ({
+    onContextMenu: (event: MouseEvent) => accountMenu(event, account),
+    onKeyDown: copyKey(account),
+  });
 
   // From the keyboard, too: Move up and Move down in a row's menu.
   const moveMenu = (row: Row, section: Row[]): MenuEntry[] => {
@@ -402,6 +428,7 @@ export function Sidebar({
             const target = inboxOf(account);
             if (target) go(target);
           }}
+          {...accountProps(account)}
         >
           <Avatar
             person={{ name: account.account.display_name, address: account.account.email }}
@@ -454,6 +481,7 @@ export function Sidebar({
               title={expanded ? (first ? t("Its mail is coming in") : undefined) : nameOf(account.account)}
               onClick={() => target && go(target)}
               {...(target ? dragProps(target) : {})}
+              {...accountProps(account)}
             >
               <Avatar person={person} size="xs" ring colour={accountColour(appPrefs, account.account.id)} />
               {expanded && <span className="label">{nameOf(account.account)}</span>}
@@ -624,6 +652,7 @@ export function Sidebar({
                       const target = inboxOf(account);
                       if (target) go(target);
                     }}
+                    {...accountProps(account)}
                   >
                     <Avatar
                       person={{ name: account.account.display_name, address: account.account.email }}

@@ -1910,4 +1910,8 @@ export const ZH: Record<string, Entry> = {
   "no such rule": "该规则已不存在",
   "choose a folder that belongs to this account": "请选择这个账户中的文件夹",
   "choose a folder other than the inbox": "请选择收件箱以外的文件夹",
+  "Copy address": "复制地址",
+  "New folder…": "新建文件夹…",
+  "Account settings…": "账户设置…",
+  "Copied {address}": "已复制地址：{address}",
 };
