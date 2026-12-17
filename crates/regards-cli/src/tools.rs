@@ -529,9 +529,16 @@ pub(crate) const TOOLS: &[Tool] = &[
         name: "suggest_signature",
         description: "Suggest a signature, when the person asks you to: `save` a new one (no `signature_id`) \
                       or a change to one of `signatures`, `remove` one, or `default` to say which one \
-                      addresses start with (none for no signature). Only HTML that mail can show is kept: \
-                      text, links, formatting, small pictures; never scripts, tracking pixels or remote \
-                      pictures. It always waits for the person, who may edit it (`held`).",
+                      addresses start with (none for no signature). Give `text` with `html`. The HTML \
+                      can be laid out like a card: a `<table border=\"0\">` (a logo beside the text) whose \
+                      cells keep width, vertical-align, text-align, padding, lines such as \
+                      `border-left: 2px solid #1d7a61` and background-color; links keep colour and \
+                      `text-decoration: none`; spans keep #rrggbb colours, font-size 10 to 32px, \
+                      letter-spacing, `text-transform: uppercase` and Arial, Georgia or Courier New. A logo \
+                      or icon goes inside as a `data:` URI (PNG, JPEG, GIF or WebP, about 190 KB at most \
+                      each) with width and height, round with `border-radius: 50%`: a picture from the \
+                      web is removed, never fetched. Other styles are dropped. It always waits for the \
+                      person, who may edit it (`held`).",
         access: Access::Triage,
         method: "signature.suggest",
         params: &[
@@ -551,7 +558,11 @@ pub(crate) const TOOLS: &[Tool] = &[
                 Kind::Text,
                 "Its plain text, line by line. Give it with `html` too.",
             ),
-            param("html", Kind::Text, "Its HTML, when it has formatting, links or a logo."),
+            param(
+                "html",
+                Kind::Text,
+                "Its HTML, when it has formatting, links, a layout or a logo (pictures as data: URIs).",
+            ),
             param(
                 "default_for",
                 Kind::People,
