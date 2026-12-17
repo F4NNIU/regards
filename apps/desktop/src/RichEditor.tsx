@@ -205,6 +205,7 @@ export function RichEditor({
   onEditor,
   disabled,
   autofocus,
+  toolbar = true,
 }: {
   /** HTML to start from. */
   initial: string;
@@ -217,6 +218,8 @@ export function RichEditor({
   onEditor?: (editor: Editor) => void;
   disabled: boolean;
   autofocus: boolean;
+  /** Without it, the text alone: a preview of what goes out. */
+  toolbar?: boolean;
 }) {
   // The latest callbacks, for the editor's long-lived handlers.
   const send = useRef(onSend);
@@ -321,7 +324,7 @@ export function RichEditor({
   };
 
   return (
-    <div className="rich-editor">
+    <div className={toolbar ? "rich-editor" : "rich-editor bare"}>
       <div className="format-bar small" role="toolbar" aria-label={t("Formatting")}>
         <Select
           className="text-style"

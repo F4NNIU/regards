@@ -67,6 +67,12 @@ describe("agent access", () => {
     invoke.mockResolvedValueOnce({ id: 3, status: "approved" });
     await approveHold(3);
     expect(invoke).toHaveBeenLastCalledWith("hold_approve", { id: 3 });
+    invoke.mockResolvedValueOnce({ id: 5, status: "approved" });
+    await approveHold(5, undefined, { action: "save", name: "Lumen", body: "Sam", default_for: ["sam@home.example"] });
+    expect(invoke).toHaveBeenLastCalledWith("hold_approve", {
+      id: 5,
+      signature: { action: "save", name: "Lumen", body: "Sam", default_for: ["sam@home.example"] },
+    });
     invoke.mockResolvedValueOnce({ id: 4, status: "rejected" });
     await rejectHold(4);
     expect(invoke).toHaveBeenLastCalledWith("hold_reject", { id: 4 });

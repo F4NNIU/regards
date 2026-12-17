@@ -9,6 +9,8 @@ import { fileSize, fullDate, peopleFull } from "./format";
 import { Icon } from "./icons";
 import { useDialogFocus } from "./dialogFocus";
 import { VOICE_MAX } from "./identities";
+import { stylesForMail } from "./images";
+import { type SignatureDraft, SignatureHold, heldSignature } from "./SignatureHold";
 import { useShortcuts } from "./shortcuts";
 import { t } from "./i18n";
 import { fromService } from "./i18n-daemon";
@@ -123,6 +125,7 @@ export function AgentHolds({
             key={hold.id}
             focused={hold.id === focus}
             hold={hold}
+            accounts={accounts.map((account) => account.id)}
             email={accounts.length > 1 ? emailOf(hold.account_id) : null}
             onDecided={(result) => setDecided((now) => [result, ...now.filter((done) => done.id !== result.id)])}
           />
@@ -151,11 +154,14 @@ function useFocused(focused: boolean) {
 
 function HoldCard({
   hold,
+  accounts,
   email,
   focused,
   onDecided,
 }: {
   hold: Hold;
+  /** Every account's id. */
+  accounts: string[];
   email: string | null;
   focused: boolean;
   onDecided: (hold: Hold) => void;
@@ -169,6 +175,9 @@ function HoldCard({
   const repeated = repeatWarning(hold.repeats);
   // A suggested voice, as the person edits it before approving.
   const [voice, setVoice] = useState<string | null>(null);
+  // A suggested signature, as the person edits it before approving.
+  const signature = heldSignature(hold);
+  const [signatureDraft, setSignatureDraft] = useState<SignatureDraft | null>(null);
   useEffect(() => {
     if (hold.draft_id === null) return;
     getDraft(hold.draft_id).then(setDraft, () => setDraft("gone"));
@@ -188,17 +197,29 @@ function HoldCard({
         ? t("Delete for good")
         : hold.reason === "note"
           ? t("Save anyway")
-          : t("Approve");
+          : signature?.action === "remove"
+            ? t("Delete")
+            : t("Approve");
   // Approved as edited, when it was.
   const approveAsEdited = (id: number) =>
-    approveHold(id, voice !== null && voice.trim() !== (suggested ?? "").trim() ? voice.trim() : undefined);
+    signature && signatureDraft
+      ? approveHold(id, undefined, {
+          ...signature,
+          name: signatureDraft.name.trim(),
+          html: stylesForMail(signatureDraft.html),
+          body: signatureDraft.body,
+          default_for: signatureDraft.defaults,
+          account_id: signatureDraft.account ?? undefined,
+        })
+      : approveHold(id, voice !== null && voice.trim() !== (suggested ?? "").trim() ? voice.trim() : undefined);
+  const editedEmpty = signatureDraft !== null && (signatureDraft.name.trim() === "" || signatureDraft.body.trim() === "");
   // A note that waits looks risky: rejecting it is the safe, main choice.
   const rejectFirst = hold.reason === "note";
 
   return (
     <li ref={card} className={`hold-card ${hold.reason}${focused ? " focused" : ""}`}>
       <div className="hold-head">
-        <Icon name={hold.reason === "sending" ? "send" : hold.reason === "delete" ? "trash" : "agent"} size={16} />
+        <Icon name={hold.reason === "sending" ? "send" : hold.reason === "delete" ? "trash" : hold.reason === "signature" ? "signature" : "agent"} size={16} />
         <span className="hold-what">
           <strong>{fromService(hold.description)}</strong>
           <span className="muted">
@@ -244,6 +265,10 @@ function HoldCard({
         <p className="hold-why muted">{t("It describes how you write, not what you wrote about. Nothing changes until you approve.")}</p>
       )}
       {hold.reason === "note" && suggested !== null && <p className="hold-said">{suggested}</p>}
+      {signature && (
+        <SignatureHold accounts={accounts} suggestion={signature} draft={signatureDraft} onDraft={setSignatureDraft} disabled={busy} />
+      )}
+      {signature && signatureDraft === null && <p className="hold-why muted">{t("Nothing changes until you approve.")}</p>}
       {hold.draft_id !== null &&
         (draft === null ? (
           <p className="muted hold-why">{t("Loading the message…")}</p>
@@ -302,6 +327,24 @@ function HoldCard({
             <button type="button" className="btn small" onClick={decide(rejectHold)} disabled={busy}>
               {t("Reject")}
             </button>
+            {signature?.action === "save" && signatureDraft === null && (
+              <button
+                type="button"
+                className="btn small"
+                onClick={() =>
+                  setSignatureDraft({
+                    name: signature.name ?? "",
+                    html: signature.html ?? "",
+                    body: signature.body ?? "",
+                    defaults: signature.default_for ?? [],
+                    account: signature.account_id ?? null,
+                  })
+                }
+                disabled={busy}
+              >
+                {t("Edit")}
+              </button>
+            )}
             {hold.reason === "voice" && suggested !== null && voice === null && (
               <button type="button" className="btn small" onClick={() => setVoice(suggested)} disabled={busy}>
                 {t("Edit")}
@@ -309,9 +352,9 @@ function HoldCard({
             )}
             <button
               type="button"
-              className={hold.reason === "delete" ? "btn small danger-fill" : "btn small primary"}
-              onClick={decide(hold.reason === "voice" ? approveAsEdited : approveHold)}
-              disabled={busy || draft === "gone" || (voice !== null && voice.trim() === "")}
+              className={hold.reason === "delete" || signature?.action === "remove" ? "btn small danger-fill" : "btn small primary"}
+              onClick={decide(hold.reason === "voice" || hold.reason === "signature" ? approveAsEdited : approveHold)}
+              disabled={busy || draft === "gone" || (voice !== null && voice.trim() === "") || editedEmpty}
             >
               {approve}
             </button>
@@ -364,13 +407,17 @@ function Outcome({ hold, focused = false, onDismiss }: { hold: Hold; focused?: b
           : t("Sent to the Outbox.")
         : hold.reason === "voice"
           ? t("Voice saved. Agents use it from now on.")
-          : hold.reason === "note"
+          : hold.reason === "signature"
+            ? t("Done: your signatures changed.")
+            : hold.reason === "note"
             ? t("Saved on their card, marked as an agent's note.")
             : "Done."
       : hold.status === "rejected"
         ? hold.reason === "voice"
           ? t("Rejected: your voice did not change.")
-          : t("Rejected: nothing was done.")
+          : hold.reason === "signature"
+            ? t("Rejected: your signatures did not change.")
+            : t("Rejected: nothing was done.")
         : hold.status === "failed"
           ? hold.error
             ? t("Not done: {problem}", { problem: hold.error })

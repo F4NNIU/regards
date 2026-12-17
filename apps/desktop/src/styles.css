@@ -10428,3 +10428,76 @@ button.sender-row:hover:not(:disabled) {
   flex: none;
   color: var(--accent);
 }
+
+/* A signature an agent suggests (Settings › Agents): shown as it goes out, beside the one it changes. */
+.rich-editor.bare .format-bar {
+  display: none;
+}
+
+.hold-signatures {
+  display: grid;
+  gap: 10px;
+  margin: 10px 0 0 26px;
+}
+
+.hold-signature {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+}
+
+.hold-signature-page {
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+}
+
+.hold-signature-page .rich-editor {
+  margin-top: 0;
+}
+
+.hold-signature-page .compose-body.ProseMirror {
+  min-height: 0;
+  padding: 10px 0;
+}
+
+.hold-signature.quiet .hold-signature-page {
+  opacity: 0.6;
+}
+
+.hold-signature-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.hold-signature-facts {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+
+.hold-signature-facts li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.hold-signature-facts .icon {
+  color: var(--muted);
+}
+
+.hold-signature-reach {
+  margin: 0;
+}
+
+.hold-signature-edit {
+  display: grid;
+  gap: 14px;
+  margin: 10px 0 0 26px;
+}

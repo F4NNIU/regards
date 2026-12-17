@@ -13,7 +13,7 @@ import type { Signature } from "../signatures";
 import type { Template } from "../templates";
 import type { Rule } from "../rules";
 import type { Invitation, InvitationAnswer } from "../invitations";
-import type { AccessRequest, AgentAccess, AgentActivity, Hold } from "../agents";
+import type { AccessRequest, AgentAccess, AgentActivity, Hold, SignatureSuggestion } from "../agents";
 import { type Explanation, type Policy, type Screening, SECTIONS, type Section } from "../smart";
 import { type FixtureAccount, type FixtureMessage, ME, PERSONAL, WORK, addedAccount, fixtureMessages } from "./fixtures";
 import { forwardSubject, replySubject } from "./subject";
@@ -506,6 +506,31 @@ function sampleHolds(): Hold[] {
     error: null,
   });
   const email = owner.account.email;
+  // `?holds=signatures`: what an agent may suggest about signatures, one card each.
+  if (params.get("holds") === "signatures") {
+    const suggests = (id: number, minutesAgo: number, description: string, suggestion: SignatureSuggestion): Hold => ({
+      ...hold(id, minutesAgo, "signature", "signature.suggest", description, null),
+      params: suggestion,
+    });
+    return [
+      suggests(11, 2, `New signature “Lumen Access”, the default for ${email}`, {
+        action: "save",
+        name: "Lumen Access",
+        body: "Sam Rivera · Coordination\nLumen Access, for venues everyone can enter\nlumen-access.example · +41 21 555 08 40",
+        html: '<p><strong>Sam Rivera</strong> · Coordination<br><span style="color: #6a1b9a">Lumen Access</span>, for venues everyone can enter<br><a href="https://lumen-access.example">lumen-access.example</a> · +41 21 555 08 40</p>',
+        default_for: [email],
+      }),
+      suggests(12, 9, "Change your signature “Studio”", {
+        action: "save",
+        id: 2,
+        name: "Studio",
+        body: "Sam Rivera\nStudio Kiln · Ceramics and glaze\nstudio.example · +41 21 555 01 99",
+        html: '<p><strong>Sam Rivera</strong><br><span style="color: #2e7d32">Studio Kiln</span> · Ceramics and glaze<br><a href="https://studio.example">studio.example</a> · +41 21 555 01 99</p>',
+      }),
+      suggests(13, 15, "Delete your signature “Studio”", { action: "remove", id: 2 }),
+      suggests(14, 22, `Use “Short” for ${email}`, { action: "default", id: 1, default_for: [email] }),
+    ];
+  }
   return [
     {
       ...hold(2, 1, "sending", "draft.send", "Send “Re: Garden plot schedule” to Lena Okafor", heldDraft),
