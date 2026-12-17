@@ -10275,6 +10275,61 @@ button.sender-row:hover:not(:disabled) {
   grid-template-columns: minmax(0, 1fr);
 }
 
+/* The signature in a message, under the pointer: a light frame, and a small bar beside its first line. */
+.signature-frame {
+  position: fixed;
+  z-index: 30;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  pointer-events: none;
+}
+
+.signature-bar {
+  position: fixed;
+  z-index: 31;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  height: 28px;
+  padding: 0 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elev);
+  box-shadow: var(--shadow-sm);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.signature-bar button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.signature-bar button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.signature-bar .signature-name .icon:last-child {
+  color: var(--muted);
+}
+
+.signature-bar-sep {
+  width: 1px;
+  height: 14px;
+  margin: 0 2px;
+  background: var(--border);
+}
+
 /* The editor: the addresses that start with this signature. */
 .signature-defaults {
   display: flex;

@@ -656,7 +656,6 @@ export const ZH: Record<string, Entry> = {
   "Accounts in the unified inbox": "统一收件箱中的账户",
   "Add account": "添加账户",
   "Add an account first.": "请先添加账户。",
-  "Added below what you write and above a quote, with its formatting and pictures. In a message, the signature menu next to the sender switches it.": "添加在你撰写的内容下方、引用内容上方，并保留其格式和图片。在邮件中，可通过发件人旁边的签名菜单切换签名。",
   "Added to every new message, reply and forward from that account, those agents and the command line write too, unless the address is already there. Remove it from one message in the composer like any other. Drafts already written stay as they are.": "添加到该账户的每封新邮件、回复和转发中，包括智能体和命令行撰写的邮件，除非该地址已在其中。可以像移除其他收件人一样在撰写窗口中将它从某封邮件中移除。已撰写的草稿保持不变。",
   "Address to copy, {account}": "{account} 的抄送地址",
   "Addresses": "地址",
@@ -1921,4 +1920,10 @@ export const ZH: Record<string, Entry> = {
   "Default for": "默认用于",
   "has another": "已有其他签名",
   "New mail, replies and forwards from these addresses start with it.": "这些地址的新邮件、回复和转发都会以此签名开始。",
+  // The composer's signature menu, and the bar on the signature in a message.
+  "Added below what you write and above a quote, with its formatting and pictures. In a message, point at it to switch to another.": "添加在你撰写的内容下方、引用内容上方，并保留其格式和图片。在邮件中，将指针移到签名上即可切换。",
+  "Edit signatures…": "编辑签名…",
+  "Add a signature": "添加签名",
+  "Previous signature": "上一个签名",
+  "Next signature": "下一个签名",
 };

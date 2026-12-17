@@ -316,6 +316,8 @@ export function App() {
   }, [settings, refreshUpdates]);
   // A hold a link asked to see, in Settings › Agents.
   const [focusHold, setFocusHold] = useState<number | null>(null);
+  // Settings › Signatures opened from the composer to write a new one.
+  const [newSignature, setNewSignature] = useState(false);
   const [sender, setSenderCard] = useState<SenderRequest | null>(null);
   const [screen, setScreen] = useState<Screening>("off");
   useEffect(() => {
@@ -1727,8 +1729,10 @@ export function App() {
             onScreening={setScreen}
             confirm={confirm}
             focusHold={focusHold}
+            newSignature={newSignature}
             onClose={() => {
               setSettings(null);
+              setNewSignature(false);
               setFocusHold(null);
             }}
           />
@@ -2375,6 +2379,10 @@ export function App() {
             pickReminder={pickReminder}
             pickTemplate={pickTemplate}
             onAddAccount={() => setAddingAccount(true)}
+            onSignatures={(create) => {
+              setNewSignature(create);
+              setSettings("signatures");
+            }}
             onPopOut={(subject) => {
               setComposer(null);
               openComposerWindow(composer.id, subject).catch(failed);
@@ -2562,8 +2570,10 @@ export function App() {
           onScreening={setScreen}
           confirm={confirm}
           focusHold={focusHold}
+          newSignature={newSignature}
           onClose={() => {
             setSettings(null);
+            setNewSignature(false);
             setFocusHold(null);
           }}
         />

@@ -31,13 +31,16 @@ const NEW = -1;
 export function SignaturesPage({
   accounts,
   confirm,
+  startNew = false,
 }: {
   accounts: AccountSummary[];
   confirm: (request: ConfirmRequest) => Promise<boolean>;
+  /** Open on a new signature's editor (asked from the composer). */
+  startNew?: boolean;
 }) {
   const [signatures, setSignatures] = useState<Signature[] | null>(null);
   const [identities, setIdentities] = useState<Identity[]>([]);
-  const [editing, setEditing] = useState<Signature | "new" | null>(null);
+  const [editing, setEditing] = useState<Signature | "new" | null>(startNew ? "new" : null);
   /** A new signature asked from an address's choice: that address starts with it. */
   const [newFor, setNewFor] = useState<number | null>(null);
   const prefs = usePrefs();
@@ -95,7 +98,7 @@ export function SignaturesPage({
         </button>
       </div>
       <p className="muted settings-lead">
-        {t("Added below what you write and above a quote, with its formatting and pictures. In a message, the signature menu next to the sender switches it.")}
+        {t("Added below what you write and above a quote, with its formatting and pictures. In a message, point at it to switch to another.")}
       </p>
       {error && (
         <p className="error small" role="alert">
