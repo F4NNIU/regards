@@ -15,6 +15,8 @@ We must support generic IMAP/SMTP, Gmail and Microsoft 365/Outlook. Tenants may 
 
 1. **Provider trait.** A `MailProvider` trait in the core exposes **capabilities**, not protocol details:
    - mailbox/label listing with roles
+   - folders an account lacks for Sent, Drafts, Trash, Archive and Junk are made on the server after a listing (once per account while the daemon runs), named as the provider's webmail names them, else in English
+   - the person can choose another folder for each of those roles in Settings (kept by remote name in `mailbox_role_choices`, applied on every listing); the inbox, a folder that holds no mail and one that already is another role cannot be chosen
    - incremental sync (cursor-based)
    - fetch headers, bodies and attachments
    - set flags/keywords

@@ -1,7 +1,7 @@
 //! Mailboxes (folders), reconciled with the server's `LIST`.
 
 use crate::StoreError;
-use regards_core::mailbox::Role;
+use regards_core::mailbox::{Candidate, Role, assign_roles};
 use rusqlite::{Connection, Row, Transaction, params};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -50,6 +50,10 @@ const COLUMNS: &str = "id, account_id, remote_name, name, delimiter, role, selec
 /// update changed ones and remove those the server no longer lists. Sync
 /// state (UIDVALIDITY and so on) of kept mailboxes is preserved.
 pub fn reconcile(tx: &Transaction<'_>, account_id: &str, listed: &[RemoteMailbox]) -> Result<Reconciled, StoreError> {
+    // The folders the person chose for roles win over the server's marks and names.
+    let mut listed = listed.to_vec();
+    apply_choices(&mut listed, &role_choices(tx, account_id)?);
+    let listed = listed.as_slice();
     let existing: HashMap<Vec<u8>, Mailbox> = list(tx, account_id)?
         .into_iter()
         .map(|m| (m.remote_name.clone(), m))
@@ -139,6 +143,90 @@ pub fn set_paths(tx: &Transaction<'_>, paths: &[(i64, Vec<u8>, String)]) -> Resu
         statement.execute(params![id, remote_name, name])?;
     }
     Ok(())
+}
+
+/// The folders the person chose for roles, by their name on the server.
+pub fn role_choices(conn: &Connection, account_id: &str) -> Result<Vec<(Role, Vec<u8>)>, StoreError> {
+    let mut statement =
+        conn.prepare_cached("SELECT role, remote_name FROM mailbox_role_choices WHERE account_id = ?1 ORDER BY role")?;
+    let rows = statement
+        .query_map([account_id], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, Vec<u8>>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    // A role this version does not know is left for the version that wrote it.
+    Ok(rows
+        .into_iter()
+        .filter_map(|(role, remote_name)| Some((Role::parse(&role)?, remote_name)))
+        .collect())
+}
+
+/// Choose the folder named `remote_name` on the server for `role`, or with
+/// `None` leave it to the server's marks and names again. The stored
+/// folders take their roles at once, from what the server last listed.
+pub fn choose_role(
+    tx: &Transaction<'_>,
+    account_id: &str,
+    role: Role,
+    remote_name: Option<&[u8]>,
+) -> Result<(), StoreError> {
+    match remote_name {
+        Some(remote_name) => tx.execute(
+            "INSERT INTO mailbox_role_choices (account_id, role, remote_name) VALUES (?1, ?2, ?3) \
+             ON CONFLICT (account_id, role) DO UPDATE SET remote_name = excluded.remote_name",
+            params![account_id, role.as_str(), remote_name],
+        )?,
+        None => tx.execute(
+            "DELETE FROM mailbox_role_choices WHERE account_id = ?1 AND role = ?2",
+            params![account_id, role.as_str()],
+        )?,
+    };
+    let stored = list(tx, account_id)?;
+    let listed: Vec<RemoteMailbox> = stored
+        .iter()
+        .zip(automatic_roles(&stored))
+        .map(|(mailbox, role)| RemoteMailbox {
+            remote_name: mailbox.remote_name.clone(),
+            name: mailbox.name.clone(),
+            delimiter: mailbox.delimiter,
+            role,
+            selectable: mailbox.selectable,
+            attributes: mailbox.attributes.clone(),
+        })
+        .collect();
+    reconcile(tx, account_id, &listed)?;
+    Ok(())
+}
+
+/// The role each stored folder has when the person chose none: the one the
+/// server marks it with, or its name gives it.
+pub fn automatic_roles(stored: &[Mailbox]) -> Vec<Option<Role>> {
+    let candidates: Vec<Candidate<'_>> = stored
+        .iter()
+        .map(|mailbox| Candidate {
+            name: &mailbox.name,
+            delimiter: mailbox.delimiter,
+            attributes: &mailbox.attributes,
+        })
+        .collect();
+    assign_roles(&candidates)
+}
+
+/// Give each chosen folder its role, taking it from the folder the server
+/// marked or named so. A choice of a folder not listed, or of one that
+/// cannot hold mail, is passed over: the server's own folder keeps the role.
+fn apply_choices(listed: &mut [RemoteMailbox], choices: &[(Role, Vec<u8>)]) {
+    for (role, remote_name) in choices {
+        let Some(chosen) = listed.iter().position(|mailbox| {
+            &mailbox.remote_name == remote_name && mailbox.selectable && mailbox.role != Some(Role::Inbox)
+        }) else {
+            continue;
+        };
+        for mailbox in listed.iter_mut().filter(|mailbox| mailbox.role == Some(*role)) {
+            mailbox.role = None;
+        }
+        listed[chosen].role = Some(*role);
+    }
 }
 
 /// What the last message sync of a mailbox established.
@@ -347,6 +435,127 @@ mod tests {
         let stored = store.read(move |conn| list(conn, &account)).await.unwrap();
         assert_eq!(stored[0].name, "Sent Items");
         assert_eq!(stored[0].role, Some(Role::Sent));
+    }
+
+    fn roles_of(stored: &[Mailbox]) -> Vec<(&str, Option<Role>)> {
+        let mut roles: Vec<(&str, Option<Role>)> = stored.iter().map(|m| (m.name.as_str(), m.role)).collect();
+        roles.sort_unstable_by_key(|(name, _)| *name);
+        roles
+    }
+
+    #[tokio::test]
+    async fn a_chosen_folder_takes_the_role_and_keeps_it_through_syncs_until_unchosen() {
+        let (_temp, store, id) = store_with_account().await;
+        let listed = vec![
+            remote("INBOX", Some(Role::Inbox)),
+            remote("Archives", Some(Role::Archive)),
+            remote("Invoices 2026", None),
+        ];
+        let (account, first) = (id.clone(), listed.clone());
+        store.write(move |tx| reconcile(tx, &account, &first)).await.unwrap();
+
+        let account = id.clone();
+        store
+            .write(move |tx| choose_role(tx, &account, Role::Archive, Some(b"Invoices 2026")))
+            .await
+            .unwrap();
+        let account = id.clone();
+        let stored = store.read(move |conn| list(conn, &account)).await.unwrap();
+        assert_eq!(
+            roles_of(&stored),
+            [
+                ("Archives", None),
+                ("INBOX", Some(Role::Inbox)),
+                ("Invoices 2026", Some(Role::Archive))
+            ],
+            "at once, before the next sync"
+        );
+
+        // The next sync lists the server's roles again: the choice still wins.
+        let (account, again) = (id.clone(), listed.clone());
+        store.write(move |tx| reconcile(tx, &account, &again)).await.unwrap();
+        let account = id.clone();
+        let stored = store.read(move |conn| list(conn, &account)).await.unwrap();
+        assert_eq!(
+            stored.iter().find(|m| m.role == Some(Role::Archive)).unwrap().name,
+            "Invoices 2026"
+        );
+
+        // Unchosen: back to the folder the server names so.
+        let account = id.clone();
+        store
+            .write(move |tx| choose_role(tx, &account, Role::Archive, None))
+            .await
+            .unwrap();
+        let account = id.clone();
+        let stored = store.read(move |conn| list(conn, &account)).await.unwrap();
+        assert_eq!(
+            stored.iter().find(|m| m.role == Some(Role::Archive)).unwrap().name,
+            "Archives"
+        );
+        let account = id.clone();
+        assert!(
+            store
+                .read(move |conn| role_choices(conn, &account))
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_chosen_folder_the_server_no_longer_lists_is_passed_over() {
+        let (_temp, store, id) = store_with_account().await;
+        let account = id.clone();
+        store
+            .write(move |tx| {
+                reconcile(
+                    tx,
+                    &account,
+                    &[
+                        remote("INBOX", Some(Role::Inbox)),
+                        remote("Sent", Some(Role::Sent)),
+                        remote("Old", None),
+                    ],
+                )?;
+                choose_role(tx, &account, Role::Sent, Some(b"Old"))
+            })
+            .await
+            .unwrap();
+        // "Old" was renamed in webmail: Sent goes back to the server's own, and
+        // the choice comes back with the folder.
+        let account = id.clone();
+        store
+            .write(move |tx| {
+                reconcile(
+                    tx,
+                    &account,
+                    &[remote("INBOX", Some(Role::Inbox)), remote("Sent", Some(Role::Sent))],
+                )
+            })
+            .await
+            .unwrap();
+        let account = id.clone();
+        let stored = store.read(move |conn| list(conn, &account)).await.unwrap();
+        assert_eq!(stored.iter().find(|m| m.role == Some(Role::Sent)).unwrap().name, "Sent");
+        let account = id.clone();
+        store
+            .write(move |tx| {
+                reconcile(
+                    tx,
+                    &account,
+                    &[
+                        remote("INBOX", Some(Role::Inbox)),
+                        remote("Sent", Some(Role::Sent)),
+                        remote("Old", None),
+                    ],
+                )
+            })
+            .await
+            .unwrap();
+        let account = id.clone();
+        let stored = store.read(move |conn| list(conn, &account)).await.unwrap();
+        assert_eq!(stored.iter().find(|m| m.role == Some(Role::Sent)).unwrap().name, "Old");
     }
 
     #[tokio::test]

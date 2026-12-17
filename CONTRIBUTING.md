@@ -72,4 +72,12 @@ One pull request answers the issue:
 
 The same check on your computer: `cargo deny check advisories`, and `npm audit --package-lock-only` in `apps/desktop`.
 
-Fewer advisories reach `main` when the dependencies are kept up to date, because a fix often ships weeks before its advisory is published. Every Monday, Dependabot ([`dependabot.yml`](.github/dependabot.yml)) opens one pull request for the crates and one for the web packages, with their minor and patch releases; a major release comes in a pull request of its own. Once a month it opens one for the GitHub Actions. It only proposes releases at least two weeks old.
+Fewer advisories reach `main` when the dependencies are kept up to date, because a fix often ships weeks before its advisory is published. Every Monday, Dependabot ([`dependabot.yml`](.github/dependabot.yml)) opens one pull request for the crates and one for the web packages, with their minor and patch releases; a major release comes in a pull request of its own. Once a month it opens one for the GitHub Actions. It waits two weeks before proposing a release, but not always for what comes with it: for the crates, Cargo can fill the lock file with releases of the day.
+
+**Every version a pull request brings in must be two weeks old**, whoever opened it. The *Dependency age* job ([`check-dependency-age.mjs`](scripts/check-dependency-age.mjs)) looks up the publish date of each crate, web package and GitHub Action the pull request adds to `Cargo.lock`, `apps/desktop/package-lock.json` or the workflows, and names the newest version that is old enough. Take that one: `cargo update -p <name>@<version> --precise <older>`, `npm install <name>@<older>` in `apps/desktop`, or an older commit of the action. A security fix the maintainer agrees to take earlier goes in [`.github/dependency-age.json`](.github/dependency-age.json), with its reason and the day it was approved:
+
+```json
+{ "name": "rustls-webpki", "version": "0.103.16", "why": "fixes RUSTSEC-2026-0382", "approved": "2026-10-21" }
+```
+
+The same check on your computer: `node scripts/check-dependency-age.mjs`.

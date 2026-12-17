@@ -35,7 +35,6 @@ import { t } from "./i18n";
 import { composing } from "./ime";
 import { MOD_KEY, commandHint } from "./shortcuts";
 import { LinkRow, Option, Select, SubPageHead, Toggle } from "./SettingsControls";
-import { SignaturesPage } from "./SignaturesPage";
 import { blockSender, blockedSenders, senderImages, setSenderImages } from "./smart";
 import { exportDiagnostics, setConnectionLog, setDetailedLogs, supportSettings } from "./support";
 import { type PresetDef, type PresetPrefs, REMINDER_PRESETS, SEND_PRESETS, SNOOZE_PRESETS } from "./snooze";
@@ -1117,18 +1116,8 @@ function AutoCopyRow({ account, label }: { account: AccountSummary; label: strin
   );
 }
 
-export function ComposerPage({
-  accounts,
-  confirm,
-  onAccounts,
-}: {
-  accounts: AccountSummary[];
-  confirm: (request: ConfirmRequest) => Promise<boolean>;
-  onAccounts: () => void;
-}) {
+export function ComposerPage({ accounts, onAccounts }: { accounts: AccountSummary[]; onAccounts: () => void }) {
   const prefs = usePrefs();
-  const [signatures, setSignatures] = useState(false);
-  if (signatures) return <SignaturesPage accounts={accounts} confirm={confirm} onBack={() => setSignatures(false)} />;
   return (
     <>
       <h3>{t("Composer")}</h3>
@@ -1175,7 +1164,6 @@ export function ComposerPage({
       >
         <Toggle label={t("Suggest people as you type")} on={prefs.suggestPeople} onChange={(suggestPeople) => setPrefs({ suggestPeople })} />
       </Option>
-      <LinkRow icon="text" label={t("Signatures")} detail={t("Which one each address adds, and every signature")} onOpen={() => setSignatures(true)} />
       <LinkRow icon="user" label={t("Addresses")} detail={t("Send as an alias: in Accounts")} onOpen={onAccounts} />
       <h4 className="settings-subhead">{t("Always copy")}</h4>
       {accounts.map((account) => (

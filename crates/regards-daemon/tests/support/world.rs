@@ -40,9 +40,20 @@ pub struct Running {
 
 impl World {
     pub async fn new(grace: Duration) -> Self {
+        Self::with_folders(grace, None).await
+    }
+
+    /// [`World::new`] on an IMAP server whose folders the test changes and watches.
+    pub async fn with_folders(grace: Duration, folders: Option<&'static crate::fake_imap::Folders>) -> Self {
         let imap_pki = crate::fake_imap::pki(&["localhost"]);
-        let (imap_port, _) =
-            crate::fake_imap::fake_server(&imap_pki, "* OK ready\r\n", crate::fake_imap::PASSWORD).await;
+        let (imap_port, _) = crate::fake_imap::serve(
+            &imap_pki,
+            crate::fake_imap::Script {
+                folders,
+                ..crate::fake_imap::Script::new(crate::fake_imap::PASSWORD)
+            },
+        )
+        .await;
         let smtp_pki = crate::fake_smtp::pki();
         let (smtp_port, sent) = crate::fake_smtp::serve(
             &smtp_pki,

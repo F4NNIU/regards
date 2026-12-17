@@ -89,6 +89,18 @@ pub mod methods {
     /// Delete everything in Trash or Junk for good. It cannot be undone: the
     /// app confirms. `ui` only.
     pub const MAILBOX_EMPTY: &str = "mailbox.empty";
+    /// The folders an account files mail into (Sent, Drafts, Trash, Archive,
+    /// Junk), which folder each one is, and why the server would not make a
+    /// missing one ([`AccountRef`] → [`MailboxRolesResult`]). `ui` only.
+    pub const MAILBOX_ROLES: &str = "mailbox.roles";
+    /// Choose the folder for one of them, or leave it to the server's marks
+    /// and names again ([`MailboxSetRoleParams`] → [`MailboxRolesResult`]).
+    /// `ui` only.
+    pub const MAILBOX_SET_ROLE: &str = "mailbox.set_role";
+    /// Ask the server now to make the missing folder for one of them, for
+    /// example after it refused ([`MailboxRoleParams`] → [`MailboxRolesResult`]).
+    /// `ui` only.
+    pub const MAILBOX_MAKE_ROLE: &str = "mailbox.make_role";
     /// A page of a mailbox's messages, newest first. `ui` only for now.
     pub const MESSAGE_LIST: &str = "message.list";
     /// One message with its body, downloading it if needed. `ui` only for now.
@@ -1278,6 +1290,51 @@ pub struct SyncState {
     /// it waits for new mail again: new mail arrives only on a sync meanwhile.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub push_error: Option<String>,
+}
+
+/// Parameters of [`methods::MAILBOX_SET_ROLE`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MailboxSetRoleParams {
+    pub account_id: String,
+    /// Sent, Drafts, Trash, Archive or Junk.
+    pub role: Role,
+    /// The folder chosen for it; `None`: the one the server marks or names so.
+    #[serde(default)]
+    pub mailbox_id: Option<i64>,
+}
+
+/// Parameters of [`methods::MAILBOX_MAKE_ROLE`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MailboxRoleParams {
+    pub account_id: String,
+    /// Sent, Drafts, Trash, Archive or Junk.
+    pub role: Role,
+}
+
+/// Result of [`methods::MAILBOX_ROLES`], [`methods::MAILBOX_SET_ROLE`] and
+/// [`methods::MAILBOX_MAKE_ROLE`]: Sent, Drafts, Trash, Archive and Junk, in that order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MailboxRolesResult {
+    pub roles: Vec<MailboxRoleView>,
+}
+
+/// One of the folders an account files mail into.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MailboxRoleView {
+    pub role: Role,
+    /// The folder Regards files that mail in (for Archive on Gmail, All
+    /// Mail); `None`: the account has none.
+    pub mailbox_id: Option<i64>,
+    /// The person chose that folder; `false`: the server marks or names it
+    /// so, or Regards made it.
+    pub chosen: bool,
+    /// The folder Regards files it in when the person chose none: the one
+    /// the server marks or names so. `None`: there is none.
+    #[serde(default)]
+    pub automatic: Option<i64>,
+    /// Why the server would not make the missing folder, in its words, when
+    /// it refused since the daemon started.
+    pub refusal: Option<String>,
 }
 
 /// A mailbox as clients see it.
