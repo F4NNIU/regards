@@ -1,0 +1,54 @@
+# Keeps dependencies close to their latest release, two weeks behind.
+#
+# A fix often ships weeks before its advisory is published: Vite 8.3.7
+# came out on 9 November, the advisory it answers on 16 December
+# (GHSA-p4f5-76q4-ffq7, issue #445). Taking releases as they come, once
+# they are two weeks old (CONTRIBUTING.md §7), means such a fix is
+# already in when the advisory appears.
+#
+# Version updates only. Dependabot's security updates skip the cooldown,
+# so they stay off: an advisory is answered by hand, as §7 says.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Zurich
+    cooldown:
+      default-days: 14
+    groups:
+      crates:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    open-pull-requests-limit: 3
+
+  - package-ecosystem: npm
+    directory: /apps/desktop
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Zurich
+    cooldown:
+      default-days: 14
+    groups:
+      web-packages:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    open-pull-requests-limit: 3
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+      time: "06:00"
+      timezone: Europe/Zurich
+    cooldown:
+      default-days: 14
+    groups:
+      actions:
+        patterns: ["*"]
+    open-pull-requests-limit: 2
