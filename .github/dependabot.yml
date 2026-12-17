@@ -8,6 +8,11 @@
 #
 # Version updates only. Dependabot's security updates skip the cooldown,
 # so they stay off: an advisory is answered by hand, as §7 says.
+#
+# The cooldown covers the version Dependabot names, not always the rest of
+# the lock file: for the crates, Cargo can bring releases of the day along.
+# The "Dependency age" job (advisories.yml) checks every version; a young
+# one is stepped back on the pull request's branch before merging.
 version: 2
 updates:
   - package-ecosystem: cargo

@@ -7,6 +7,8 @@ name: Advisories
 #   issue closes by itself when the check passes again;
 # - on a pull request that changes the dependencies or the policy, where it
 #   must pass like any other check.
+# On a pull request, a third job checks that every version it brings in was
+# published at least two weeks earlier (scripts/check-dependency-age.mjs).
 # What to do about a failure: CONTRIBUTING.md, "Advisories". Actions are pinned
 # as in ci.yml.
 
@@ -19,7 +21,9 @@ on:
       - Cargo.lock
       - deny.toml
       - apps/desktop/package-lock.json
-      - .github/workflows/advisories.yml
+      - .github/workflows/**
+      - .github/dependency-age.json
+      - scripts/check-dependency-age.mjs
 
 permissions:
   contents: read
@@ -59,6 +63,32 @@ jobs:
       - name: Known vulnerabilities in the web packages
         working-directory: apps/desktop
         run: npm audit --package-lock-only --audit-level=moderate
+
+  # Every crate, web package and action the pull request brings in was
+  # published at least two weeks earlier, or is an approved exception in
+  # .github/dependency-age.json. Dependabot's cooldown alone lets young crates
+  # into Cargo.lock. Not on main: the rule is about what comes in.
+  age:
+    name: Dependency age
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The merge commit and its first parent, main: what the pull request
+          # brings in is the difference between the two.
+          fetch-depth: 2
+          # Nothing here pushes with git: do not leave the token in its config.
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Every new version is two weeks old
+        env:
+          # The dates of the actions' commits, from GitHub's API.
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/check-dependency-age.mjs HEAD^1
 
   # One issue for as long as main fails the check, not one red run on every
   # pull request. Not for a pull request, nor for a run started by hand on
