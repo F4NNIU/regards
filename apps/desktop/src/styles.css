@@ -4976,6 +4976,28 @@ body.dragging-recipient .address-chip-name {
   margin: 0;
 }
 
+/* A laid-out table (a signature's): no lines or room of its own, as mail
+   shows it. Its widths, padding and lines come from mailLayout.ts. */
+.compose-body table[data-layout] {
+  margin: 0;
+}
+
+.compose-body table[data-layout] th,
+.compose-body table[data-layout] td {
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  font-weight: inherit;
+}
+
+/* While writing, the table faintly outlined, to see where it ends. Around
+   it, not its cells: a cell's own line stays as it goes out. */
+.compose-body[contenteditable="true"] table[data-layout] {
+  outline: 1px dashed var(--border);
+  outline-offset: 3px;
+}
+
 .compose-body .selectedCell {
   background: var(--selection, var(--hover));
 }

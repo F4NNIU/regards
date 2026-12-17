@@ -67,6 +67,17 @@ Agents may now help with signatures, as they do with a voice ([ADR-0020](0020-vo
 - `signature.save` and `signature.remove` stay `ui` only.
 - **Tools:** `signatures` and `suggest_signature` in the CLI and MCP server. The skill tells agents that drafts get the signature by themselves.
 
+## Amendment: laid-out signatures (2026-12-17)
+
+The owner wants signatures that look professional, as signature makers lay them out: a round logo beside the text, a coloured line between, links in a brand colour without underline. Written HTML (`sanitize_outgoing`, `sanitize_signature`) now keeps, each checked strictly:
+- **Tables:** a width, collapsed borders.
+- **Cells:** a width, alignment, padding up to 48 px, a solid line along a side, a background.
+- **Pictures:** rounded corners.
+- **Links:** a colour, and no underline.
+- **Text:** sizes from 10 to 32 px, letter spacing, capitals.
+
+The app's CSP allows no inline styles, so the editor marks them with `data-` attributes, like colours (`mailLayout.ts`). It shows them through rules it adds to a style sheet of its own, for the values in use. A table that came without lines (`border` absent or `0`) is laid out: it goes out without lines, and while writing only a faint outline shows where it ends. A table made in the composer keeps its lines. Paragraphs in cells go out without margins, as the composer shows them.
+
 ## Alternatives considered
 
 - **Keep one signature per address.** Nothing to build, but no formal and short versions, and a signature written again for each alias. Rejected.

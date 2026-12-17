@@ -7,6 +7,7 @@ import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { IMAGE_TYPES } from "./images";
+import { showLayout } from "./mailLayout";
 import { commandOf, pressedNames } from "./shortcuts";
 // ProseMirror's base styles as files: the app's CSP allows no injected <style>.
 import "prosemirror-view/style/prosemirror.css";
@@ -47,7 +48,19 @@ const InlineImage = Image.extend({
  * those offered below); the HTML kept and sent has them as styles
  * (`toStoredHtml`).
  */
+const COLOUR_MARKS = ["colour", "highlight", "font", "size", "spacing", "caps"];
 const Colours = TextStyle.extend({
+  // Tiptap reads a span only with a `style`; marked ones have none.
+  parseHTML() {
+    return [
+      {
+        tag: "span",
+        consuming: false,
+        getAttrs: (element: HTMLElement) =>
+          element.hasAttribute("style") || COLOUR_MARKS.some((name) => element.hasAttribute(`data-${name}`)) ? {} : false,
+      },
+    ];
+  },
   addAttributes() {
     const kept = (name: string) => ({
       default: null,
@@ -55,7 +68,49 @@ const Colours = TextStyle.extend({
       renderHTML: (attributes: Record<string, unknown>) =>
         attributes[name] ? { [`data-${name}`]: attributes[name] as string } : {},
     });
-    return { ...this.parent?.(), colour: kept("colour"), highlight: kept("highlight"), font: kept("font"), size: kept("size") };
+    return {
+      ...this.parent?.(),
+      // Letter spacing and capitals, as a signature may have them.
+      ...Object.fromEntries(COLOUR_MARKS.map((name) => [name, kept(name)])),
+    };
+  },
+});
+
+/** A `data-` attribute the editor keeps as it is. */
+const marked = (name: string, key = name) => ({
+  default: null,
+  parseHTML: (element: HTMLElement) => element.getAttribute(`data-${name}`),
+  renderHTML: (attributes: Record<string, unknown>) => (attributes[key] ? { [`data-${name}`]: attributes[key] as string } : {}),
+});
+
+/**
+ * A layout, as a signature has it (mailLayout.ts): a table without lines
+ * and its width; a cell's width, alignment, padding, lines and background;
+ * a picture's rounded corners; a link's colour, underlined or not. Marked
+ * with `data-` attributes, as colours are, and shown by `showLayout`.
+ */
+const Layout = Extension.create({
+  name: "layout",
+  addGlobalAttributes() {
+    return [
+      { types: ["table"], attributes: { layout: marked("layout"), width: marked("width") } },
+      {
+        types: ["tableCell", "tableHeader"],
+        attributes: {
+          width: marked("width"),
+          valign: marked("valign"),
+          align: marked("align"),
+          padding: marked("padding"),
+          lineTop: marked("line-top", "lineTop"),
+          lineRight: marked("line-right", "lineRight"),
+          lineBottom: marked("line-bottom", "lineBottom"),
+          lineLeft: marked("line-left", "lineLeft"),
+          background: marked("background"),
+        },
+      },
+      { types: ["image"], attributes: { radius: marked("radius"), block: marked("block"), valign: marked("valign") } },
+      { types: ["link"], attributes: { colour: marked("colour"), plain: marked("plain") } },
+    ];
   },
 });
 
@@ -242,6 +297,7 @@ export function RichEditor({
       }),
       InlineImage,
       Colours,
+      Layout,
       Indent,
       Cited,
       // Simple tables: a header row, then rows; columns keep their own widths.
@@ -278,6 +334,11 @@ export function RichEditor({
       },
     },
     onUpdate: ({ editor }) => onChange(editor.getHTML()),
+    // Exact colours, widths and lines, as they will look in mail.
+    onCreate: ({ editor }) => showLayout(editor.view.dom),
+    onTransaction: ({ editor, transaction }) => {
+      if (transaction.docChanged) showLayout(editor.view.dom);
+    },
   });
   const active = useEditorState({
     editor,

@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { Editor } from "@tiptap/core";
 import type { Draft } from "./compose";
+import { TEXT_MARKS, cellParagraphsAsMail, layoutAsMarks, layoutAsStyles, layoutTableForMail, otherTextSize } from "./mailLayout";
 
 /**
  * Images in a message's text (plan §5.9). The daemon keeps each as an
@@ -67,6 +68,15 @@ const keyOf = (table: Record<string, string>, value: string | undefined) =>
 const attribute = (tag: string, name: string) => new RegExp(`(?:^|\\s)${name}="([^"]*)"`).exec(tag)?.[1];
 const HEX = /^#[0-9a-f]{6}$/i;
 
+/** A picture's layout (rounded, on its own line), as a style or as the editor marks it: kept when its tag is rebuilt. */
+function pictureLayout(tag: string): string {
+  return ["style", "data-radius", "data-block", "data-valign"]
+    .map((name) => [name, attribute(tag, name)] as const)
+    .filter(([, value]) => value !== undefined)
+    .map(([name, value]) => ` ${name}="${value}"`)
+    .join("");
+}
+
 /** A resized image's width and height, as whole pixels (the editor may give fractions). */
 function size(tag: string): string {
   return ["width", "height"]
@@ -88,16 +98,17 @@ export function toStoredHtml(html: string): string {
       const cid = attribute(tag, "data-cid");
       // Not one of the message's own: sending leaves it out.
       if (!cid) return tag;
-      return `<img src="cid:${cid}" alt="${attribute(tag, "alt") ?? ""}"${size(tag)}>`;
+      return `<img src="cid:${cid}" alt="${attribute(tag, "alt") ?? ""}"${size(tag)}${pictureLayout(tag)}>`;
     }),
   );
 }
 
 /** The editor's marks (text styles, indents) as mail styles, and its tables as mail draws them; a signature is kept so. */
-export const stylesForMail = (html: string) => listItemsAsMail(tablesForMail(indentsAsStyles(coloursAsStyles(html))));
+export const stylesForMail = (html: string) =>
+  cellParagraphsAsMail(listItemsAsMail(tablesForMail(layoutAsStyles(indentsAsStyles(coloursAsStyles(html))))));
 
 /** Mail styles as the editor marks them: a kept message or signature, to edit. */
-export const stylesForEditor = (html: string) => indentsAsMarks(coloursAsMarks(html));
+export const stylesForEditor = (html: string) => indentsAsMarks(coloursAsMarks(layoutAsMarks(html)));
 
 /**
  * Mail clients give every paragraph its own margins, including the one
@@ -118,9 +129,12 @@ function listItemsAsMail(html: string): string {
   });
 }
 
-/** Tables with lines and room in mail programs, without the editor's column sizes. */
+/**
+ * Tables with lines and room in mail programs, without the editor's column
+ * sizes; a laid-out one (a signature's) without lines, as it was written.
+ */
 function tablesForMail(html: string): string {
-  return html.replace(COLGROUP, "").replace(TABLE, '<table border="1" cellpadding="6" cellspacing="0">');
+  return html.replace(COLGROUP, "").replace(TABLE, (tag) => layoutTableForMail(tag) ?? '<table border="1" cellpadding="6" cellspacing="0">');
 }
 
 /** The editor's indents (`data-indent`) as the margins mail carries, and back. */
@@ -158,7 +172,7 @@ export function toEditorHtml(html: string, images: DraftImage[]): string {
     html.replace(IMG, (tag) => {
       const cid = /\bsrc="cid:([^"]+)"/.exec(tag)?.[1];
       if (!cid) return tag;
-      return `<img src="${bytes.get(cid) ?? ""}" alt="${attribute(tag, "alt") ?? ""}" data-cid="${cid}"${size(tag)}>`;
+      return `<img src="${bytes.get(cid) ?? ""}" alt="${attribute(tag, "alt") ?? ""}" data-cid="${cid}"${size(tag)}${pictureLayout(tag)}>`;
     }),
   );
 }
@@ -174,7 +188,11 @@ export function coloursAsStyles(html: string): string {
       ["color", colour && HEX.test(colour) ? colour : undefined],
       ["background-color", highlight && HEX.test(highlight) ? highlight : undefined],
       ["font-family", font ? FONT_STYLES[font] : undefined],
-      ["font-size", size ? SIZE_STYLES[size] : undefined],
+      ["font-size", size ? (SIZE_STYLES[size] ?? otherTextSize(size)) : undefined],
+      ...TEXT_MARKS.map((mark) => {
+        const value = attribute(tag, mark.attribute);
+        return [mark.property, value !== undefined && mark.valid(value) ? value : undefined];
+      }),
     ].filter(([, value]) => value);
     return styles.length > 0 ? `<span style="${styles.map(([name, value]) => `${name}: ${value}`).join("; ")}">` : tag;
   });
@@ -188,12 +206,16 @@ export function coloursAsMarks(html: string): string {
     const colour = /(?:^|;)\s*color:\s*(#[0-9a-f]{6})/i.exec(style)?.[1];
     const highlight = /(?:^|;)\s*background-color:\s*(#[0-9a-f]{6})/i.exec(style)?.[1];
     const font = keyOf(FONT_STYLES, declared("font-family"));
-    const size = keyOf(SIZE_STYLES, declared("font-size"));
+    const size = keyOf(SIZE_STYLES, declared("font-size")) ?? otherTextSize(declared("font-size")?.toLowerCase());
     const marks = [
       ["data-colour", colour],
       ["data-highlight", highlight],
       ["data-font", font],
       ["data-size", size],
+      ...TEXT_MARKS.map((mark) => {
+        const value = declared(mark.property)?.toLowerCase();
+        return [mark.attribute, value !== undefined && mark.valid(value) ? value : undefined];
+      }),
     ].filter(([, value]) => value);
     if (marks.length === 0) return tag;
     return `<span${marks.map(([name, value]) => ` ${name}="${value}"`).join("")}>`;
@@ -212,7 +234,7 @@ export async function attachPictures(draftId: number, html: string): Promise<str
     if (!found) continue;
     const [, mime, kind, data] = found;
     const { content_id } = await attachImage(draftId, { name: `signature-${at + 1}.${kind}`, mime, data });
-    const marked = `<img src="data:${mime};base64,${data}" alt="${attribute(tag, "alt") ?? ""}" data-cid="${content_id}"${size(tag)}>`;
+    const marked = `<img src="data:${mime};base64,${data}" alt="${attribute(tag, "alt") ?? ""}" data-cid="${content_id}"${size(tag)}${pictureLayout(tag)}>`;
     out = out.replace(tag, () => marked);
   }
   return out;
