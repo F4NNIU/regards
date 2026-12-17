@@ -8,12 +8,20 @@
 //! Each is tried once per account while the daemon runs, so a server that
 //! refuses is not asked at every sync. Its answer is kept for Settings; a
 //! sent message's copy, and the person, can ask again.
+//!
+//! Settings › Accounts › Folders shows which folder each one is, and lets the
+//! person choose another (`mailbox.roles`, `mailbox.set_role`) or ask the
+//! server again (`mailbox.make_role`). `ui` only.
 
 use crate::{State, folders, sync};
-use regards_core::mailbox::{Role, missing_roles};
+use regards_core::mailbox::{FILED, Role, missing_roles};
 use regards_imap::{ImapError, Session, utf7};
-use regards_store::accounts;
+use regards_ipc::protocol::{
+    AccountRef, MailboxRoleParams, MailboxRoleView, MailboxRolesResult, MailboxSetRoleParams, RpcError, codes,
+};
 use regards_store::mailboxes::{self, Mailbox, Reconciled};
+use regards_store::{StoreError, accounts};
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -163,4 +171,122 @@ async fn create(
         Err(ImapError::Protocol(refusal)) => Ok(Err(refusal)),
         Err(other) => Err(other),
     }
+}
+
+/// `mailbox.roles`: which folder each of Sent, Drafts, Trash, Archive and Junk is.
+pub(crate) async fn roles(state: &State, params: AccountRef) -> Result<Value, RpcError> {
+    Ok(json!(view(state, &params.account_id).await?))
+}
+
+/// `mailbox.set_role`: the folder the person chose for a role, or with no
+/// folder the one the server marks or names so again. A folder that is the
+/// inbox, cannot hold mail or already is another role is refused.
+pub(crate) async fn set_role(state: &State, params: MailboxSetRoleParams) -> Result<Value, RpcError> {
+    let role = filed(params.role)?;
+    let (account_id, mailbox_id) = (params.account_id.clone(), params.mailbox_id);
+    state
+        .store
+        .write(move |tx| {
+            if accounts::get(tx, &account_id)?.is_none() {
+                return Err(StoreError::Conflict("no such account".into()));
+            }
+            let Some(mailbox_id) = mailbox_id else {
+                return mailboxes::choose_role(tx, &account_id, role, None);
+            };
+            let folder = mailboxes::get(tx, mailbox_id)?
+                .filter(|folder| folder.account_id == account_id)
+                .ok_or_else(|| StoreError::Conflict("no such folder in this account".into()))?;
+            if !folder.selectable {
+                return Err(StoreError::Conflict("that folder cannot hold mail".into()));
+            }
+            match folder.role {
+                Some(other) if other != role => Err(StoreError::Conflict(format!(
+                    "that folder is already the account's {}",
+                    other.as_str()
+                ))),
+                _ => mailboxes::choose_role(tx, &account_id, role, Some(&folder.remote_name)),
+            }
+        })
+        .await
+        .map_err(|error| match error {
+            StoreError::Conflict(message) => RpcError::new(codes::CONFLICT, message),
+            other => crate::session::internal(other),
+        })?;
+    tracing::info!(account = %params.account_id, role = role.as_str(), chosen = mailbox_id.is_some(), "folder role set");
+    Ok(json!(view(state, &params.account_id).await?))
+}
+
+/// `mailbox.make_role`: ask the server now to make the account's missing
+/// folder for a role, even if it refused before.
+pub(crate) async fn make_role(state: &State, params: MailboxRoleParams) -> Result<Value, RpcError> {
+    let role = filed(params.role)?;
+    view(state, &params.account_id).await?;
+    let failed = |error: sync::SyncError| RpcError::new(codes::SYNC_FAILED, error.to_string());
+    let mut session = sync::login(state, &params.account_id).await.map_err(failed)?;
+    let made = make_missing(state, &mut session, &params.account_id, Some(role)).await;
+    session.logout().await;
+    made.map_err(failed)?;
+    Ok(json!(view(state, &params.account_id).await?))
+}
+
+fn filed(role: Role) -> Result<Role, RpcError> {
+    if FILED.contains(&role) {
+        Ok(role)
+    } else {
+        Err(RpcError::new(
+            codes::INVALID_PARAMS,
+            "only Sent, Drafts, Trash, Archive and Junk have a folder to choose",
+        ))
+    }
+}
+
+async fn view(state: &State, account_id: &str) -> Result<MailboxRolesResult, RpcError> {
+    let id = account_id.to_owned();
+    let found = state
+        .store
+        .read(move |conn| {
+            if accounts::get(conn, &id)?.is_none() {
+                return Ok(None);
+            }
+            Ok(Some((mailboxes::list(conn, &id)?, mailboxes::role_choices(conn, &id)?)))
+        })
+        .await
+        .map_err(crate::session::internal)?;
+    let (folders, choices) = found.ok_or_else(|| RpcError::new(codes::NOT_FOUND, "no such account"))?;
+    let holding = |role: Role| {
+        folders
+            .iter()
+            .find(|folder| folder.role == Some(role) && folder.selectable)
+    };
+    // What each folder would be without the person's choices.
+    let automatic = mailboxes::automatic_roles(&folders);
+    let by_itself = |role: Role| {
+        folders
+            .iter()
+            .zip(&automatic)
+            .find(|(folder, automatic)| **automatic == Some(role) && folder.selectable)
+            .map(|(folder, _)| folder.id)
+    };
+    let roles = FILED
+        .into_iter()
+        .map(|role| {
+            // Archiving on Gmail moves to All Mail.
+            let folder = holding(role).or_else(|| (role == Role::Archive).then(|| holding(Role::All)).flatten());
+            MailboxRoleView {
+                role,
+                mailbox_id: folder.map(|folder| folder.id),
+                automatic: by_itself(role).or_else(|| (role == Role::Archive).then(|| by_itself(Role::All)).flatten()),
+                chosen: folder.is_some_and(|folder| {
+                    choices
+                        .iter()
+                        .any(|(chosen, remote_name)| *chosen == role && *remote_name == folder.remote_name)
+                }),
+                refusal: match folder {
+                    Some(_) => None,
+                    None => state.special.refusal(account_id, role),
+                },
+            }
+        })
+        .collect();
+    Ok(MailboxRolesResult { roles })
 }

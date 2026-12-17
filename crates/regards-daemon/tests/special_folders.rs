@@ -14,10 +14,11 @@ use fake_imap::Folders;
 use regards_core::headers::Person;
 use regards_core::mailbox::Role;
 use regards_daemon::DEFAULT_LATE_SEND_GRACE;
-use regards_ipc::Client;
 use regards_ipc::protocol::{
-    AccountRef, DraftCreateParams, DraftSendParams, DraftSendResult, DraftView, MailboxListResult, SyncResult, methods,
+    AccountRef, DraftCreateParams, DraftSendParams, DraftSendResult, DraftView, MailboxListResult, MailboxRoleParams,
+    MailboxRoleView, MailboxRolesResult, MailboxSetRoleParams, SyncResult, codes, methods,
 };
+use regards_ipc::{Client, ClientError};
 use std::time::{Duration, Instant};
 use world::World;
 
@@ -163,5 +164,150 @@ async fn a_sent_message_keeps_its_copy_when_the_account_had_no_sent_folder() {
     assert!(made < copied, "made before the copy: {noted:?}");
     let listed = synced_mailboxes(&mut running.desktop, &account.id).await;
     assert_eq!(folder_of(&listed, Role::Sent), Some("Sent"));
+    running.handle.abort();
+}
+
+async fn set_role(
+    desktop: &mut Client,
+    account_id: &str,
+    role: Role,
+    mailbox_id: Option<i64>,
+) -> Result<MailboxRolesResult, ClientError> {
+    desktop
+        .call(
+            methods::MAILBOX_SET_ROLE,
+            MailboxSetRoleParams {
+                account_id: account_id.into(),
+                role,
+                mailbox_id,
+            },
+        )
+        .await
+}
+
+fn role(view: &MailboxRolesResult, role: Role) -> &MailboxRoleView {
+    view.roles.iter().find(|shown| shown.role == role).unwrap()
+}
+
+fn code(outcome: Result<MailboxRolesResult, ClientError>) -> i32 {
+    match outcome {
+        Err(ClientError::Rpc(error)) => error.code,
+        other => panic!("not refused: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn the_person_chooses_the_folder_for_a_role_or_asks_the_server_again() {
+    let folders = Folders::leak(&[
+        INBOX,
+        SPAM,
+        r#"(\HasNoChildren) "/" Archives"#,
+        r#"(\HasNoChildren) "/" Invoices"#,
+        r#"(\Noselect \HasChildren) "/" Projects"#,
+    ]);
+    folders.refuse(&["Drafts"]);
+    let world = World::with_folders(DEFAULT_LATE_SEND_GRACE, Some(folders)).await;
+    let mut running = world.start().await;
+    let desktop = &mut running.desktop;
+    let account = world.add_account(desktop).await;
+    let listed = synced_mailboxes(desktop, &account.id).await;
+    let id = |name: &str| listed.mailboxes.iter().find(|m| m.name == name).unwrap().id;
+
+    // What the server has, what Regards made, and what it refused.
+    let view: MailboxRolesResult = desktop
+        .call(
+            methods::MAILBOX_ROLES,
+            AccountRef {
+                account_id: account.id.clone(),
+            },
+        )
+        .await
+        .unwrap();
+    let shown: Vec<Role> = view.roles.iter().map(|shown| shown.role).collect();
+    assert_eq!(
+        shown,
+        [Role::Sent, Role::Drafts, Role::Trash, Role::Archive, Role::Junk]
+    );
+    let archive = role(&view, Role::Archive);
+    assert_eq!((archive.mailbox_id, archive.chosen), (Some(id("Archives")), false));
+    assert_eq!(archive.automatic, Some(id("Archives")));
+    assert_eq!(role(&view, Role::Junk).mailbox_id, Some(id("Spam")));
+    let drafts = role(&view, Role::Drafts);
+    assert_eq!(drafts.mailbox_id, None);
+    assert!(
+        drafts
+            .refusal
+            .as_deref()
+            .is_some_and(|why| why.contains("Permission denied")),
+        "{drafts:?}"
+    );
+
+    // Another folder for Archive: at once, and it stays through a sync.
+    let view = set_role(desktop, &account.id, Role::Archive, Some(id("Invoices")))
+        .await
+        .unwrap();
+    let archive = role(&view, Role::Archive);
+    assert_eq!((archive.mailbox_id, archive.chosen), (Some(id("Invoices")), true));
+    assert_eq!(
+        archive.automatic,
+        Some(id("Archives")),
+        "what Regards would pick by itself"
+    );
+    let _: SyncResult = desktop
+        .call(
+            methods::ACCOUNT_SYNC,
+            AccountRef {
+                account_id: account.id.clone(),
+            },
+        )
+        .await
+        .unwrap();
+    let listed = synced_mailboxes(desktop, &account.id).await;
+    assert_eq!(folder_of(&listed, Role::Archive), Some("Invoices"));
+    assert_eq!(
+        count(&folders.noted(), "CREATE Archive"),
+        0,
+        "nothing made for a role the person filled"
+    );
+
+    // Not the inbox, nor a folder that holds no mail or is already another role.
+    assert_eq!(
+        code(set_role(desktop, &account.id, Role::Sent, Some(id("INBOX"))).await),
+        codes::CONFLICT
+    );
+    assert_eq!(
+        code(set_role(desktop, &account.id, Role::Trash, Some(id("Invoices"))).await),
+        codes::CONFLICT
+    );
+    assert_eq!(
+        code(set_role(desktop, &account.id, Role::Trash, Some(id("Projects"))).await),
+        codes::CONFLICT
+    );
+    assert_eq!(
+        code(set_role(desktop, &account.id, Role::Inbox, None).await),
+        codes::INVALID_PARAMS
+    );
+
+    // Left to Regards again: the server's own folder.
+    let view = set_role(desktop, &account.id, Role::Archive, None).await.unwrap();
+    let archive = role(&view, Role::Archive);
+    assert_eq!((archive.mailbox_id, archive.chosen), (Some(id("Archives")), false));
+
+    // The server makes Drafts now that it is asked again.
+    folders.refuse(&[]);
+    let view: MailboxRolesResult = desktop
+        .call(
+            methods::MAILBOX_MAKE_ROLE,
+            MailboxRoleParams {
+                account_id: account.id.clone(),
+                role: Role::Drafts,
+            },
+        )
+        .await
+        .unwrap();
+    let drafts = role(&view, Role::Drafts);
+    assert!(drafts.mailbox_id.is_some(), "{drafts:?}");
+    assert_eq!(drafts.refusal, None);
+    assert_eq!(count(&folders.noted(), "CREATE Drafts"), 2);
     running.handle.abort();
 }

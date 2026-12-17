@@ -120,6 +120,35 @@ if (params.get("sendfail") === "1" && accounts[0]) {
 if ((params.get("autocopy") === "bcc" || params.get("autocopy") === "cc") && accounts[0]) {
   (accounts[0].account as { auto_copy?: unknown }).auto_copy = { kind: params.get("autocopy"), address: "archive@example.org" };
 }
+// For each role a person chose a folder for (`account:role`), the folder the role had before: the
+// server's own, which takes it back when the choice is undone. And the roles a server would not make a folder for.
+const roleChosen = new Map<string, number | null>();
+const roleRefused = new Map<string, string>();
+const FILED = ["sent", "drafts", "trash", "archive", "junk"] as const;
+// `?drafts=refused`: the first account has no Drafts, and its server would not make one.
+if (params.get("drafts") === "refused" && accounts[0]) {
+  accounts[0].mailboxes = accounts[0].mailboxes.filter((m) => m.role !== "drafts");
+  roleRefused.set(`${accounts[0].account.id}:drafts`, "the server said NO [NOPERM] Permission denied");
+}
+const folderRoleView = (accountId: string) => {
+  const owner = accounts.find((a) => a.account.id === accountId);
+  if (!owner) throw "no such account";
+  return {
+    roles: FILED.map((role) => {
+      const folder =
+        owner.mailboxes.find((m) => m.role === role) ?? (role === "archive" ? owner.mailboxes.find((m) => m.role === "all") : undefined);
+      const key = `${accountId}:${role}`;
+      const chosen = folder !== undefined && roleChosen.has(key);
+      return {
+        role,
+        mailbox_id: folder?.id ?? null,
+        chosen,
+        automatic: chosen ? (roleChosen.get(key) ?? null) : (folder?.id ?? null),
+        refusal: folder ? null : (roleRefused.get(`${accountId}:${role}`) ?? null),
+      };
+    }),
+  };
+};
 // The address a sign-in was started for, and with whom; `?signin=1` signs the first account out of Microsoft.
 let oauthEmail: string | null = null;
 let oauthProvider: "microsoft" | "google" = "microsoft";
@@ -1600,6 +1629,51 @@ function handle(cmd: string, args: Args): unknown {
       messages = messages.filter((m) => m.mailboxId !== folder.id);
       changed();
       return { deleted };
+    }
+    case "mailbox_roles":
+      return folderRoleView(String(args.accountId));
+    case "mailbox_set_role": {
+      const accountId = String(args.accountId);
+      const owner = accounts.find((a) => a.account.id === accountId);
+      const role = args.role as (typeof FILED)[number];
+      if (!owner) throw "no such account";
+      if (!FILED.includes(role)) throw `only Sent, Drafts, Trash, Archive and Junk can be chosen`;
+      const key = `${accountId}:${role}`;
+      if (args.mailboxId == null) {
+        // Back to the server's own folder.
+        if (roleChosen.has(key)) {
+          const own = owner.mailboxes.find((m) => m.id === roleChosen.get(key));
+          for (const m of owner.mailboxes) if (m.role === role) m.role = null;
+          if (own && !own.role) own.role = role;
+          roleChosen.delete(key);
+        }
+      } else {
+        const folder = owner.mailboxes.find((m) => m.id === args.mailboxId);
+        if (!folder) throw "that folder is not in this account";
+        if (!folder.selectable) throw "that folder holds no mail";
+        if (folder.role && folder.role !== role) throw `that folder is the account's ${folder.role} already`;
+        if (!roleChosen.has(key)) roleChosen.set(key, owner.mailboxes.find((m) => m.role === role)?.id ?? null);
+        for (const m of owner.mailboxes) if (m.role === role) m.role = null;
+        folder.role = role;
+        roleRefused.delete(key);
+      }
+      changed();
+      return folderRoleView(accountId);
+    }
+    case "mailbox_make_role": {
+      const accountId = String(args.accountId);
+      const owner = accounts.find((a) => a.account.id === accountId);
+      const role = args.role as (typeof FILED)[number];
+      if (!owner) throw "no such account";
+      if (!FILED.includes(role)) throw `only Sent, Drafts, Trash, Archive and Junk are made`;
+      if (!owner.mailboxes.some((m) => m.role === role)) {
+        const name = { sent: "Sent", drafts: "Drafts", trash: "Trash", archive: "Archive", junk: "Junk" }[role];
+        const made = { id: nextId++, name, delimiter: "/", role, selectable: true, unread: 0 };
+        owner.mailboxes.push(made as (typeof owner.mailboxes)[number]);
+        roleRefused.delete(`${accountId}:${role}`);
+        changed();
+      }
+      return new Promise((resolve) => window.setTimeout(() => resolve(folderRoleView(accountId)), 700));
     }
     case "mailbox_list": {
       const owner = accounts.find((a) => a.account.id === args.accountId);
