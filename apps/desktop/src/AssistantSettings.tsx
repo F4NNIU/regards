@@ -214,7 +214,7 @@ export function AssistantPage() {
           )}
           {local && !looking && servers !== null && !found && (
             <div className="assistant-missing" role="status">
-              <Icon name="alert" size={17} />
+              <Icon name="warning" size={17} />
               <div>
                 <strong>{t("No model server is answering on this computer")}</strong>
                 <span>
