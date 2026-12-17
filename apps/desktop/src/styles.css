@@ -8,14 +8,16 @@
   --pill: #ebf5f1;
   --pill-strong: #d8ece4;
   --warm: #d7812a;
-  /* The warning card: a straw tint, a hairline of amber, and a darker amber
-     for its icon. Text on it stays --text; --warm-text is for the few words
-     that must be amber (6.5:1 on white and on --warm-soft). */
-  --warm-text: #7a5200;
-  --warm-icon: #9a6700;
-  --warm-soft: #fff8e1;
-  --warm-line: rgb(212 167 44 / 0.4);
-  --warm-hover: rgb(212 167 44 / 0.1);
+  /* The warning card, as Apple draws it: a neutral grey with no outline, and
+     only its icon in colour (the filled "warning" icon, its mark in
+     --on-warm). Text on it stays --text; --warm-text is for the few words
+     that must be orange (5.2:1 on white, 4.6:1 on --warm-soft). */
+  --warm-text: #b25000;
+  --warm-icon: #ff9500;
+  --on-warm: #ffffff;
+  --warm-soft: #f2f2f4;
+  --warm-line: transparent;
+  --warm-hover: rgb(16 26 21 / 0.05);
   --blue: #3b7dd8;
   --blue-soft: #e6eefa;
   --violet: #8b5cc8;
@@ -117,11 +119,12 @@
     --pill: #1d2b26;
     --pill-strong: #24372f;
     --warm: #eb9a48;
-    --warm-text: #d29922;
-    --warm-icon: #d29922;
-    --warm-soft: #2a2007;
-    --warm-line: rgb(187 128 9 / 0.4);
-    --warm-hover: rgb(187 128 9 / 0.12);
+    --warm-text: #ff9f0a;
+    --warm-icon: #ff9f0a;
+    --on-warm: #1c1c1e;
+    --warm-soft: #2c2c2e;
+    --warm-line: transparent;
+    --warm-hover: rgb(255 255 255 / 0.06);
     --blue: #7eaaf0;
     --blue-soft: #1c2738;
     --violet: #b694e0;
@@ -167,11 +170,12 @@
   --pill: #1d2b26;
   --pill-strong: #24372f;
   --warm: #eb9a48;
-  --warm-text: #d29922;
-  --warm-icon: #d29922;
-  --warm-soft: #2a2007;
-  --warm-line: rgb(187 128 9 / 0.4);
-  --warm-hover: rgb(187 128 9 / 0.12);
+  --warm-text: #ff9f0a;
+  --warm-icon: #ff9f0a;
+  --on-warm: #1c1c1e;
+  --warm-soft: #2c2c2e;
+  --warm-line: transparent;
+  --warm-hover: rgb(255 255 255 / 0.06);
   --blue: #7eaaf0;
   --blue-soft: #1c2738;
   --violet: #b694e0;
@@ -7792,7 +7796,7 @@ button.sender-row:hover:not(:disabled) {
 .hold-repeat > .icon {
   flex: none;
   margin-top: 1px;
-  color: var(--warm);
+  color: var(--warm-icon);
 }
 
 /* What an agent wrote for a voice or a note, in full, as it would be kept. */
