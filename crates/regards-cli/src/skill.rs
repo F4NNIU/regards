@@ -49,6 +49,25 @@ Each of the person's addresses starts new mail, replies and forwards with one of
 
 When the person asks for a new signature or a change, suggest it with `regards suggest-signature save --name <NAME> --text <TEXT> --html <HTML> --default-for <ADDRESS>` (with `--signature-id` to change one). Give the plain text with the HTML. It waits for the person, who sees it as it will look and may edit it before approving. Tell them so.
 
+A signature can be laid out like a business card. What its HTML keeps:
+
+- **Layout:** `<table border="0" cellpadding="0" cellspacing="0">` goes out without lines (a logo beside the text). On `<td>`: `width` (pixels or %), `vertical-align`, `text-align`, `padding` (up to 48px), lines such as `border-left: 2px solid #1d7a61` (1 to 6px), `background-color`. `<p style="margin: 0">` keeps lines tight.
+- **Text:** `<strong>`, `<em>`, `<u>`. On `<span style>`: `color` and `background-color` as `#rrggbb`, `font-size` 10 to 32px, `letter-spacing` 0.5 to 4px, `text-transform: uppercase`, and `font-family` written exactly as `Arial, Helvetica, sans-serif`, `Georgia, 'Times New Roman', serif` or `'Courier New', Courier, monospace`.
+- **Links:** `https:` and `mailto:`, with `style="color: #1d7a61; text-decoration: none"` if wanted.
+- **Pictures:** a logo or icon goes inside the HTML, as `<img src="data:image/png;base64,…" width="64" height="64" alt="…">` (PNG, JPEG, GIF or WebP, about 190 KB at most each), round with `style="border-radius: 50%"`, on a line of its own with `display: block`. A picture from the web is removed, never fetched.
+
+Everything else is dropped. For example:
+
+```html
+<table border="0" cellpadding="0" cellspacing="0"><tr>
+<td style="padding-right: 14px; vertical-align: middle"><img src="data:image/png;base64,…" width="64" height="64" alt="Lumen Access" style="border-radius: 50%; display: block"></td>
+<td style="border-left: 2px solid #1d7a61; padding-left: 14px; vertical-align: middle">
+<p style="margin: 0"><strong><span style="font-size: 16px">Sam Rivera</span></strong></p>
+<p style="margin: 0"><span style="font-size: 11px; letter-spacing: 1px; text-transform: uppercase; color: #6b6b6b">Director</span></p>
+<p style="margin: 0"><a href="https://lumen.example" style="color: #1d7a61; text-decoration: none">lumen.example</a></p>
+</td></tr></table>
+```
+
 ## Using it
 
 Run `regards <command> --json`. Every command prints one JSON object. Dates are ISO 8601 (UTC). Pass times as ISO 8601 too (`2026-10-20T09:00:00+02:00`), and people as `Name <address>` or addresses.
