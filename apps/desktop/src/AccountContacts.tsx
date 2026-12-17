@@ -267,7 +267,7 @@ export function AccountContacts({
               </div>
               {source.needs_password ? (
                 <div className="contacts-warn" role="status">
-                  <Icon name="alert" size={18} />
+                  <Icon name="warning" size={18} />
                   <div>
                     <strong>{t("The server refused the password.")}</strong>
                     <span>{t("Enter it again to keep the contacts in step.")}</span>
@@ -279,7 +279,7 @@ export function AccountContacts({
               ) : (
                 source.last_error && (
                   <div className="contacts-warn" role="status">
-                    <Icon name="alert" size={18} />
+                    <Icon name="warning" size={18} />
                     <div>
                       <strong>{t("The last sync failed.")}</strong>
                       <span>{serviceError(source.last_error)}</span>
@@ -543,7 +543,7 @@ function ConnectFlow({
     <form className="account-form login-form contacts-flow" onSubmit={find}>
       {notFound && (
         <div className="contacts-warn" role="status">
-          <Icon name="alert" size={18} />
+          <Icon name="warning" size={18} />
           <div>
             <strong>{t("No contacts server was found for {domain}.", { domain })}</strong>
             <span>{t("Enter its address: your provider's help pages give it, under CardDAV.")}</span>

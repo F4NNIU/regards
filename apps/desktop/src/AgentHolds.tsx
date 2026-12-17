@@ -211,7 +211,7 @@ function HoldCard({
       </div>
       {repeated !== null && (
         <p className="hold-repeat" role="alert">
-          <Icon name="alert" size={14} />
+          <Icon name="warning" size={14} />
           <span>{repeated}</span>
         </p>
       )}
