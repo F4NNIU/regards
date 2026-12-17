@@ -240,7 +240,7 @@ fn valid_name(name: &str, delimiter: char) -> Result<String, RpcError> {
 
 /// Where the account's own folders live: some servers keep them all inside
 /// the inbox (`INBOX.Receipts`), and refuse new ones elsewhere.
-fn personal_prefix(folders: &[Mailbox], delimiter: char) -> Vec<u8> {
+pub(crate) fn personal_prefix(folders: &[Mailbox], delimiter: char) -> Vec<u8> {
     let prefix = format!("INBOX{delimiter}").into_bytes();
     let others: Vec<&Mailbox> = folders
         .iter()

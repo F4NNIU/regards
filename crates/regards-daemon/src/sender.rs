@@ -9,8 +9,8 @@
 //!   `queued` with backoff from 5 s to 10 min), not sent for good (`failed`),
 //!   or perhaps sent (`uncertain`, never retried without the user).
 //! - **Afterwards:** the message it answers is marked `\Answered`, and a copy
-//!   goes to the Sent folder unless the provider keeps its own (Gmail,
-//!   Microsoft).
+//!   goes to the Sent folder (made first if the account has none) unless the
+//!   provider keeps its own (Gmail, Microsoft).
 //! - **At startup**, an entry left `sending` by a crash becomes `uncertain`.
 //! - **Late** (ADR-0011 §2): a scheduled message found more than the grace
 //!   (an hour by default) past its time, because the computer was off or
@@ -328,7 +328,9 @@ fn keeps_sent_copies(imap_host: &str) -> bool {
     .any(|domain| host == *domain || host.ends_with(&format!(".{domain}")))
 }
 
-/// Put a sent message into the Sent folder (marked read), then forget the entry.
+/// Put a sent message into the Sent folder (marked read), then forget the
+/// entry. An account without a Sent folder gets one made first; while the
+/// server refuses, the copy is tried again later rather than skipped.
 async fn copy_to_sent(state: &Arc<State>, entry: &Entry) -> Result<(), StoreError> {
     let (id, account_id) = (entry.id, entry.account_id.clone());
     let found = state
@@ -346,12 +348,16 @@ async fn copy_to_sent(state: &Arc<State>, entry: &Entry) -> Result<(), StoreErro
         .await?;
     let (account, sent, mime) = found;
     let needs_copy = account.as_ref().is_some_and(|a| !keeps_sent_copies(&a.imap.host));
-    let (true, Some(sent), Some(mime)) = (needs_copy, sent, mime) else {
+    let (true, Some(mime)) = (needs_copy, mime) else {
         state.store.write(move |tx| outbox::finish(tx, id)).await?;
         return Ok(());
     };
     let copied: Result<(), sync::SyncError> = async {
         let mut session = sync::login(state, &entry.account_id).await?;
+        let sent = match sent {
+            Some(sent) => sent,
+            None => crate::special::sent_folder(state, &mut session, &entry.account_id).await?,
+        };
         session.append(&sent.remote_name, &[SystemFlag::Seen], &mime).await?;
         // The copy is made: whatever happens next must not make another one.
         // Showing it in Sent (and its conversation) at once is best effort;

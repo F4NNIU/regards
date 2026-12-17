@@ -1,0 +1,167 @@
+//! Accounts whose server lacks Sent, Drafts, Trash, Archive or Junk get them
+//! made (new Infomaniak mailboxes have only INBOX and Spam), against a fake
+//! IMAP server whose folders change: each is asked for once, and a sent
+//! message keeps its copy even when Sent could not be made at first.
+
+#[path = "../../regards-imap/tests/support/fake_imap.rs"]
+mod fake_imap;
+#[path = "../../regards-smtp/tests/support/fake_smtp.rs"]
+mod fake_smtp;
+#[path = "support/world.rs"]
+mod world;
+
+use fake_imap::Folders;
+use regards_core::headers::Person;
+use regards_core::mailbox::Role;
+use regards_daemon::DEFAULT_LATE_SEND_GRACE;
+use regards_ipc::Client;
+use regards_ipc::protocol::{
+    AccountRef, DraftCreateParams, DraftSendParams, DraftSendResult, DraftView, MailboxListResult, SyncResult, methods,
+};
+use std::time::{Duration, Instant};
+use world::World;
+
+const INBOX: &str = r#"(\HasNoChildren) "/" INBOX"#;
+const SPAM: &str = r#"(\HasNoChildren) "/" Spam"#;
+
+/// Poll `mailbox.list` until the first sync finished (or failed).
+async fn synced_mailboxes(desktop: &mut Client, account_id: &str) -> MailboxListResult {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        let result: MailboxListResult = desktop
+            .call(
+                methods::MAILBOX_LIST,
+                AccountRef {
+                    account_id: account_id.into(),
+                },
+            )
+            .await
+            .unwrap();
+        if !result.sync.running && (result.sync.last_success_at.is_some() || result.sync.last_error.is_some()) {
+            return result;
+        }
+        assert!(Instant::now() < deadline, "no sync result in time: {result:?}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+fn folder_of(listed: &MailboxListResult, role: Role) -> Option<&str> {
+    listed
+        .mailboxes
+        .iter()
+        .find(|folder| folder.role == Some(role) && folder.selectable)
+        .map(|folder| folder.name.as_str())
+}
+
+fn count(noted: &[String], line: &str) -> usize {
+    noted.iter().filter(|noted| *noted == line).count()
+}
+
+#[tokio::test]
+async fn an_account_with_only_inbox_and_spam_gets_the_rest_made_once() {
+    let folders = Folders::leak(&[INBOX, SPAM]);
+    folders.refuse(&["Drafts"]);
+    let world = World::with_folders(DEFAULT_LATE_SEND_GRACE, Some(folders)).await;
+    let mut running = world.start().await;
+    let account = world.add_account(&mut running.desktop).await;
+
+    let listed = synced_mailboxes(&mut running.desktop, &account.id).await;
+    assert_eq!(listed.sync.last_error, None, "a refused folder does not fail the sync");
+    assert_eq!(folder_of(&listed, Role::Sent), Some("Sent"));
+    assert_eq!(folder_of(&listed, Role::Trash), Some("Trash"));
+    assert_eq!(folder_of(&listed, Role::Archive), Some("Archive"));
+    assert_eq!(
+        folder_of(&listed, Role::Junk),
+        Some("Spam"),
+        "the server's own Spam is kept"
+    );
+    assert_eq!(folder_of(&listed, Role::Drafts), None, "the server refused it");
+    let noted = folders.noted();
+    for name in ["Sent", "Drafts", "Trash", "Archive"] {
+        assert_eq!(count(&noted, &format!("CREATE {name}")), 1, "{noted:?}");
+    }
+    for name in ["Sent", "Trash", "Archive"] {
+        assert_eq!(count(&noted, &format!("SUBSCRIBE {name}")), 1, "{noted:?}");
+    }
+    assert_eq!(count(&noted, "CREATE Junk"), 0);
+
+    // Syncing again asks for nothing more: not what was made, nor what was refused.
+    let again: SyncResult = running
+        .desktop
+        .call(
+            methods::ACCOUNT_SYNC,
+            AccountRef {
+                account_id: account.id.clone(),
+            },
+        )
+        .await
+        .unwrap();
+    assert!(!again.already_running);
+    assert_eq!(folders.noted(), noted);
+    running.handle.abort();
+}
+
+#[tokio::test]
+async fn a_sent_message_keeps_its_copy_when_the_account_had_no_sent_folder() {
+    let folders = Folders::leak(&[INBOX, SPAM]);
+    // The first sync cannot make Sent.
+    folders.refuse(&["Sent"]);
+    let mut world = World::with_folders(DEFAULT_LATE_SEND_GRACE, Some(folders)).await;
+    let mut running = world.start().await;
+    let account = world.add_account(&mut running.desktop).await;
+    let listed = synced_mailboxes(&mut running.desktop, &account.id).await;
+    assert_eq!(folder_of(&listed, Role::Sent), None);
+
+    // Now it can: sending makes it, and the copy goes there.
+    folders.refuse(&[]);
+    let draft: DraftView = running
+        .desktop
+        .call(
+            methods::DRAFT_CREATE,
+            DraftCreateParams {
+                account_id: account.id.clone(),
+                to: vec![Person {
+                    name: None,
+                    address: Some("bob@example.test".into()),
+                }],
+                subject: "Kept".into(),
+                body: "Hi".into(),
+                ..DraftCreateParams::default()
+            },
+        )
+        .await
+        .unwrap();
+    let _: DraftSendResult = running
+        .desktop
+        .call(
+            methods::DRAFT_SEND,
+            DraftSendParams {
+                id: draft.id,
+                undo_seconds: Some(0),
+                send_at: None,
+                remind_at: None,
+            },
+        )
+        .await
+        .unwrap();
+    world.next_message().await;
+
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while count(&folders.noted(), "APPEND Sent") == 0 {
+        assert!(Instant::now() < deadline, "no copy in Sent: {:?}", folders.noted());
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let noted = folders.noted();
+    assert_eq!(
+        count(&noted, "CREATE Sent"),
+        2,
+        "refused, then made for the copy: {noted:?}"
+    );
+    assert_eq!(count(&noted, "APPEND Sent"), 1, "{noted:?}");
+    let made = noted.iter().rposition(|line| line == "CREATE Sent").unwrap();
+    let copied = noted.iter().position(|line| line == "APPEND Sent").unwrap();
+    assert!(made < copied, "made before the copy: {noted:?}");
+    let listed = synced_mailboxes(&mut running.desktop, &account.id).await;
+    assert_eq!(folder_of(&listed, Role::Sent), Some("Sent"));
+    running.handle.abort();
+}

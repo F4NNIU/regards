@@ -45,6 +45,7 @@ mod sender;
 mod session;
 mod signatures;
 mod smart;
+mod special;
 mod sync;
 mod templates;
 mod unsubscribe;
@@ -142,6 +143,8 @@ pub(crate) struct State {
     pub(crate) backfills: backfill::Backfills,
     /// Sends what is queued in the outbox (ADR-0010 §3).
     pub(crate) outbox: sender::Outbox,
+    /// Sent, Trash, Archive … folders made for accounts that lacked them.
+    pub(crate) special: special::SpecialFolders,
     /// Brings snoozed messages back when their time comes (ADR-0011).
     pub(crate) scheduler: scheduler::Scheduler,
     pub(crate) limits: SyncLimits,
@@ -334,6 +337,7 @@ impl Daemon {
             queue: queue::Queue::default(),
             backfills: backfill::Backfills::default(),
             outbox: sender::Outbox::default(),
+            special: special::SpecialFolders::default(),
             scheduler: scheduler::Scheduler::default(),
             limits,
             late_send_grace,

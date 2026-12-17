@@ -5,7 +5,7 @@
 use rcgen::{
     BasicConstraints, CertificateParams, DnType, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, KeyUsagePurpose,
 };
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
@@ -94,6 +94,9 @@ pub struct Script {
     pub meanwhile: &'static str,
     /// Untagged lines sent in reply to IDLE before `+ idling`.
     pub before_idling: &'static str,
+    /// Folders that change: LIST answers from them instead of `list`, and
+    /// CREATE, SUBSCRIBE and APPEND are taken.
+    pub folders: Option<&'static Folders>,
 }
 
 impl Script {
@@ -106,6 +109,7 @@ impl Script {
             hostile: None,
             meanwhile: "",
             before_idling: "",
+            folders: None,
         }
     }
 }
@@ -226,7 +230,14 @@ where
                     format!("{tag} NO [AUTHENTICATIONFAILED] Authentication failed.\r\n")
                 }
             }
-            Some("LIST") => format!("{}{tag} OK List completed\r\n", script.list),
+            Some("LIST") => match script.folders {
+                Some(folders) => format!("{}{tag} OK List completed\r\n", folders.list()),
+                None => format!("{}{tag} OK List completed\r\n", script.list),
+            },
+            Some(verb @ ("CREATE" | "SUBSCRIBE" | "APPEND")) if script.folders.is_some() => {
+                let folder = args.get(2).cloned().unwrap_or_default();
+                script.folders.unwrap().answer(&tag, verb, &folder)
+            }
             // Every mailbox is empty: enough for a sync to run its course.
             Some("SELECT" | "EXAMINE") => format!(
                 "* 0 EXISTS\r\n* OK [UIDVALIDITY 1] UIDs valid\r\n* OK [UIDNEXT 1] Predicted next UID\r\n\
@@ -356,4 +367,61 @@ fn parse_words(command: &[u8]) -> Vec<String> {
         }
     }
     words
+}
+
+/// A server's folders as a test changes them: each listed with its LIST
+/// attributes (`(\HasNoChildren \Sent) "/" Sent`). CREATE adds one unless its
+/// name is refused; every CREATE, SUBSCRIBE and APPEND is noted with its folder.
+pub struct Folders {
+    listed: Mutex<Vec<String>>,
+    refused: Mutex<Vec<String>>,
+    noted: Mutex<Vec<String>>,
+}
+
+impl Folders {
+    /// Folders for the length of the test, with these LIST lines (without `* LIST `).
+    pub fn leak(listed: &[&str]) -> &'static Self {
+        Box::leak(Box::new(Self {
+            listed: Mutex::new(listed.iter().map(|line| (*line).to_owned()).collect()),
+            refused: Mutex::new(Vec::new()),
+            noted: Mutex::new(Vec::new()),
+        }))
+    }
+
+    /// CREATE of these names answers NO from now on; the others are made.
+    pub fn refuse(&self, names: &[&str]) {
+        *self.refused.lock().unwrap() = names.iter().map(|name| (*name).to_owned()).collect();
+    }
+
+    /// Every CREATE, SUBSCRIBE and APPEND so far, as `"CREATE Sent"`.
+    pub fn noted(&self) -> Vec<String> {
+        self.noted.lock().unwrap().clone()
+    }
+
+    fn list(&self) -> String {
+        self.listed
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|line| format!("* LIST {line}\r\n"))
+            .collect()
+    }
+
+    /// The tagged answer to `verb` on `folder`.
+    fn answer(&self, tag: &str, verb: &str, folder: &str) -> String {
+        self.noted.lock().unwrap().push(format!("{verb} {folder}"));
+        match verb {
+            "CREATE" if self.refused.lock().unwrap().iter().any(|name| name == folder) => {
+                format!("{tag} NO [NOPERM] Permission denied\r\n")
+            }
+            "CREATE" => {
+                self.listed
+                    .lock()
+                    .unwrap()
+                    .push(format!(r#"(\HasNoChildren) "/" "{folder}""#));
+                format!("{tag} OK Create completed\r\n")
+            }
+            _ => format!("{tag} OK {verb} completed\r\n"),
+        }
+    }
 }
