@@ -136,7 +136,7 @@ describe("a drag", () => {
   it("moves the shadow as the pointer moves, without waiting for a frame", () => {
     const { ghost, clock } = drag();
     window.dispatchEvent(pointer("pointermove", 140, 80));
-    expect(ghost.style.transform).toBe("translate3d(130px, 75px, 0)");
+    expect(ghost.style.transform).toBe("translate3d(130px, 75px, 0px)");
     // The frame the drag began with is still the only one asked for.
     expect(clock.waiting()).toBe(1);
   });
