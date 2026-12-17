@@ -106,11 +106,12 @@ pub fn render_with(raw: &[u8], allow_remote: bool, links: Option<&str>, clean_li
 }
 
 /// Formatting a message written in Regards may carry: text styles, lists,
-/// quotes, headings, web or mail links, a colour, highlight, font or size on
-/// some text (those the composer offers), a paragraph's indent, simple
-/// tables, and its own images (`cid:`, sent with it), at a size. Everything
-/// else (scripts, other styles, images from the web, frames, forms, event
-/// handlers) is removed before sending.
+/// quotes, headings, web or mail links (with a colour, underlined or not), a
+/// colour, highlight, font, size, letter spacing or capitals on some text, a
+/// paragraph's indent, tables (with lines, or laid out: widths, alignment,
+/// padding, a dividing line), and its own images (`cid:`, sent with it), at
+/// a size, rounded or not. Everything else (scripts, other styles, images
+/// from the web, frames, forms, event handlers) is removed before sending.
 pub fn sanitize_outgoing(html: &str) -> String {
     written(html, Pictures::Attached)
 }
@@ -183,7 +184,8 @@ fn written(html: &str, pictures: Pictures) -> String {
             "td",
         ])
         .add_tag_attributes("a", ["href"])
-        .add_tag_attributes("img", ["src", "alt", "width", "height"])
+        .add_tag_attributes("img", ["src", "alt", "width", "height", "style"])
+        .add_tag_attributes("a", ["style"])
         .add_tag_attributes("span", ["style"])
         // A paragraph's or heading's indent, and a list item's zero margin.
         .add_tag_attributes("p", ["style"])
@@ -191,9 +193,10 @@ fn written(html: &str, pictures: Pictures) -> String {
         .add_tag_attributes("h2", ["style"])
         .add_tag_attributes("h3", ["style"])
         // A table's lines, as mail programs draw them without styles.
-        .add_tag_attributes("table", ["border", "cellpadding", "cellspacing"])
-        .add_tag_attributes("th", ["colspan", "rowspan"])
-        .add_tag_attributes("td", ["colspan", "rowspan"])
+        // Or laid out, as a signature with its logo beside the text.
+        .add_tag_attributes("table", ["border", "cellpadding", "cellspacing", "style"])
+        .add_tag_attributes("th", ["colspan", "rowspan", "style"])
+        .add_tag_attributes("td", ["colspan", "rowspan", "style"])
         // `type="cite"`: quoted history, which readers fold (fold_quotes).
         .add_tag_attributes("blockquote", ["type"])
         .add_url_schemes(["http", "https", "mailto", "cid", "data"])
@@ -202,9 +205,13 @@ fn written(html: &str, pictures: Pictures) -> String {
             ("img", "src") if pictures == Pictures::Attached && !value.starts_with("cid:") => None,
             ("img", "src") if pictures == Pictures::Embedded && !embedded_picture(value) => None,
             ("img", "width" | "height") => pixels(value).map(Into::into),
+            ("img", "style") => picture_style(value).map(Into::into),
             ("a", "href") if value.starts_with("data:") => None,
+            ("a", "style") => link_style(value).map(Into::into),
             ("span", "style") => text_style(value).map(Into::into),
             ("p" | "h1" | "h2" | "h3", "style") => paragraph_style(value).map(Into::into),
+            ("table", "style") => table_style(value).map(Into::into),
+            ("th" | "td", "style") => cell_style(value).map(Into::into),
             ("table", _) => small_number(value, 0, 20).map(Into::into),
             ("th" | "td", _) => small_number(value, 1, 99).map(Into::into),
             ("blockquote", "type") if value != "cite" => None,
@@ -236,30 +243,183 @@ pub const FONT_FAMILIES: [&str; 3] = [
 /// The text sizes the composer offers besides the reader's own.
 pub const FONT_SIZES: [&str; 3] = ["12px", "18px", "24px"];
 
-/// Of a span's style, only its text colour and highlight, each a six-digit
-/// hex colour, and its font and size, as the composer offers them; `None`
-/// when nothing is left.
-fn text_style(style: &str) -> Option<String> {
-    let kept: Vec<String> = style
-        .split(';')
-        .filter_map(|declaration| {
-            let (name, value) = declaration.split_once(':')?;
-            let (name, value) = (name.trim().to_ascii_lowercase(), value.trim());
-            let hex = value.len() == 7 && value.starts_with('#') && value[1..].bytes().all(|b| b.is_ascii_hexdigit());
+/// Text sizes some text may have, in whole pixels: the composer's, and the
+/// in-between sizes a signature lays out with.
+const TEXT_PIXELS: std::ops::RangeInclusive<u16> = 10..=32;
+
+/// Each declaration of an inline style, its name in lower case.
+fn declarations(style: &str) -> impl Iterator<Item = (String, &str)> {
+    style.split(';').filter_map(|declaration| {
+        let (name, value) = declaration.split_once(':')?;
+        Some((name.trim().to_ascii_lowercase(), value.trim()))
+    })
+}
+
+/// A six-digit hex colour, in lower case.
+fn hex_colour(value: &str) -> Option<String> {
+    (value.len() == 7 && value.starts_with('#') && value[1..].bytes().all(|b| b.is_ascii_hexdigit()))
+        .then(|| value.to_ascii_lowercase())
+}
+
+/// Whole pixels from 0 to `most` (`0` may be written bare), as `12px`.
+fn whole_pixels(value: &str, most: u16) -> Option<String> {
+    let value = value.trim().to_ascii_lowercase();
+    if value == "0" {
+        return Some("0".to_owned());
+    }
+    let digits = value.strip_suffix("px")?;
+    let fine = (1..=4).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit());
+    let number: u16 = fine.then(|| digits.parse().ok()).flatten()?;
+    // Zero is zero, however written.
+    (number <= most).then(|| {
+        if number == 0 {
+            "0".to_owned()
+        } else {
+            format!("{number}px")
+        }
+    })
+}
+
+/// A width: whole pixels up to 1200, or a percentage from 1 to 100.
+fn width(value: &str) -> Option<String> {
+    let value = value.trim();
+    if let Some(digits) = value.strip_suffix('%') {
+        let fine = (1..=3).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit());
+        let number: u16 = fine.then(|| digits.parse().ok()).flatten()?;
+        return (1..=100).contains(&number).then(|| format!("{number}%"));
+    }
+    whole_pixels(value, 1200).filter(|kept| kept != "0")
+}
+
+/// A line along one side: `2px solid #1d7a61`, 1 to 6 pixels.
+fn side_line(value: &str) -> Option<String> {
+    let mut parts = value.split_whitespace();
+    let (thickness, kind, colour) = (parts.next()?, parts.next()?, parts.next()?);
+    if parts.next().is_some() || !kind.eq_ignore_ascii_case("solid") {
+        return None;
+    }
+    let thickness = whole_pixels(thickness, 6).filter(|kept| kept != "0")?;
+    Some(format!("{thickness} solid {}", hex_colour(colour)?))
+}
+
+/// Of a table's style, only its width and collapsed borders.
+fn table_style(style: &str) -> Option<String> {
+    let kept: Vec<String> = declarations(style)
+        .filter_map(|(name, value)| match name.as_str() {
+            "width" => width(value).map(|width| format!("width: {width}")),
+            "border-collapse" if value.eq_ignore_ascii_case("collapse") => Some("border-collapse: collapse".to_owned()),
+            _ => None,
+        })
+        .collect();
+    (!kept.is_empty()).then(|| kept.join("; "))
+}
+
+/// Of a table cell's style, only its width, alignment, padding (up to 48
+/// pixels a side), lines along its sides and background colour.
+fn cell_style(style: &str) -> Option<String> {
+    let kept: Vec<String> = declarations(style)
+        .filter_map(|(name, value)| {
+            let lower = value.to_ascii_lowercase();
+            let kept = match name.as_str() {
+                "width" => width(value)?,
+                "vertical-align" if ["top", "middle", "bottom"].contains(&lower.as_str()) => lower,
+                "text-align" if ["left", "center", "right"].contains(&lower.as_str()) => lower,
+                "padding" => {
+                    let sides: Vec<String> = value
+                        .split_whitespace()
+                        .map(|side| whole_pixels(side, 48))
+                        .collect::<Option<_>>()?;
+                    (1..=4).contains(&sides.len()).then(|| sides.join(" "))?
+                }
+                "padding-top" | "padding-right" | "padding-bottom" | "padding-left" => whole_pixels(value, 48)?,
+                "border-top" | "border-right" | "border-bottom" | "border-left" => side_line(value)?,
+                "background-color" => hex_colour(value)?,
+                _ => return None,
+            };
+            Some(format!("{name}: {kept}"))
+        })
+        .collect();
+    (!kept.is_empty()).then(|| kept.join("; "))
+}
+
+/// Of a picture's style, only its rounded corners (a circle at 50%), and
+/// whether it stands on a line of its own or in the middle of the text.
+fn picture_style(style: &str) -> Option<String> {
+    let kept: Vec<String> = declarations(style)
+        .filter_map(|(name, value)| {
+            let lower = value.to_ascii_lowercase();
             match name.as_str() {
-                "color" | "background-color" if hex => Some(format!("{name}: {}", value.to_ascii_lowercase())),
-                "font-family" => FONT_FAMILIES
-                    .iter()
-                    .find(|font| font.eq_ignore_ascii_case(value))
-                    .map(|font| format!("font-family: {font}")),
-                "font-size" => FONT_SIZES
-                    .contains(&value.to_ascii_lowercase().as_str())
-                    .then(|| format!("font-size: {}", value.to_ascii_lowercase())),
+                "border-radius" if lower == "50%" => Some("border-radius: 50%".to_owned()),
+                "border-radius" => whole_pixels(value, 999).map(|radius| format!("border-radius: {radius}")),
+                "display" if lower == "block" => Some("display: block".to_owned()),
+                "vertical-align" if ["top", "middle", "bottom"].contains(&lower.as_str()) => {
+                    Some(format!("vertical-align: {lower}"))
+                }
                 _ => None,
             }
         })
         .collect();
     (!kept.is_empty()).then(|| kept.join("; "))
+}
+
+/// Of a link's style, only its colour and whether it is underlined.
+fn link_style(style: &str) -> Option<String> {
+    let kept: Vec<String> = declarations(style)
+        .filter_map(|(name, value)| match name.as_str() {
+            "color" => hex_colour(value).map(|colour| format!("color: {colour}")),
+            "text-decoration" if value.eq_ignore_ascii_case("none") => Some("text-decoration: none".to_owned()),
+            _ => None,
+        })
+        .collect();
+    (!kept.is_empty()).then(|| kept.join("; "))
+}
+
+/// Of a span's style, only its text colour and highlight, each a six-digit
+/// hex colour, its font (as the composer offers them), its size (10 to 32
+/// pixels), its letter spacing (up to 4 pixels) and capitals; `None` when
+/// nothing is left.
+fn text_style(style: &str) -> Option<String> {
+    let kept: Vec<String> = declarations(style)
+        .filter_map(|(name, value)| match name.as_str() {
+            "color" | "background-color" => hex_colour(value).map(|colour| format!("{name}: {colour}")),
+            "font-family" => FONT_FAMILIES
+                .iter()
+                .find(|font| font.eq_ignore_ascii_case(value))
+                .map(|font| format!("font-family: {font}")),
+            "font-size" => text_size(value).map(|size| format!("font-size: {size}")),
+            "letter-spacing" => letter_spacing(value).map(|spacing| format!("letter-spacing: {spacing}")),
+            "text-transform" if value.eq_ignore_ascii_case("uppercase") => Some("text-transform: uppercase".to_owned()),
+            _ => None,
+        })
+        .collect();
+    (!kept.is_empty()).then(|| kept.join("; "))
+}
+
+/// A text size in whole pixels, within [`TEXT_PIXELS`].
+fn text_size(value: &str) -> Option<String> {
+    let size = whole_pixels(value, *TEXT_PIXELS.end())?;
+    let pixels: u16 = size.strip_suffix("px")?.parse().ok()?;
+    TEXT_PIXELS.contains(&pixels).then_some(size)
+}
+
+/// Letter spacing in half pixels, from 0.5 to 4: `1px`, `0.5px`.
+fn letter_spacing(value: &str) -> Option<String> {
+    let digits = value.trim().to_ascii_lowercase();
+    let digits = digits.strip_suffix("px")?;
+    let halves = match digits.split_once('.') {
+        None => digits.parse::<u8>().ok()?.checked_mul(2)?,
+        Some((whole, "5")) => whole.parse::<u8>().ok()?.checked_mul(2)?.checked_add(1)?,
+        Some((whole, "0")) => whole.parse::<u8>().ok()?.checked_mul(2)?,
+        Some(_) => return None,
+    };
+    let fine = digits.len() <= 3 && digits.bytes().all(|b| b.is_ascii_digit() || b == b'.');
+    (fine && (1..=8).contains(&halves)).then(|| {
+        if halves % 2 == 0 {
+            format!("{}px", halves / 2)
+        } else {
+            format!("{}.5px", halves / 2)
+        }
+    })
 }
 
 /// Of a paragraph's style, only its indent (one to four steps of 40 pixels)
@@ -1018,6 +1178,59 @@ mod tests {
         ] {
             assert!(!clean.contains(gone), "{gone} survived: {clean}");
         }
+    }
+
+    #[test]
+    fn written_layouts_keep_widths_alignment_padding_lines_and_rounded_pictures() {
+        // A signature as signature makers write it: a logo beside the text, a line between.
+        let written = "<table cellpadding=\"0\" cellspacing=\"0\" border=\"0\" \
+            style=\"width: 480px; border-collapse: collapse; position: absolute\"><tbody><tr>\
+            <td style=\"width: 96px; vertical-align: top; padding: 0 16px 0 0; border-right: 2px solid #1D7A61; \
+            position: fixed; background-image: url(https://t.test/x)\">\
+            <img src=\"cid:logo@regards\" width=\"80\" height=\"80\" style=\"border-radius: 50%; display: block; float: left\"></td>\
+            <td style=\"vertical-align: middle; padding-left: 16px; text-align: left; background-color: #f6f8f7\">\
+            <p style=\"margin: 0\"><span style=\"font-size: 16px; letter-spacing: 0.5px; text-transform: uppercase\">Sam Rivera</span></p>\
+            <p style=\"margin: 0\"><a href=\"https://lumen.example\" style=\"color: #1D7A61; text-decoration: none; font-size: 40px\">lumen.example</a></p>\
+            </td></tr></tbody></table>";
+        let clean = sanitize_outgoing(written);
+        for kept in [
+            "<table cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"width: 480px; border-collapse: collapse\">",
+            "<td style=\"width: 96px; vertical-align: top; padding: 0 16px 0 0; border-right: 2px solid #1d7a61\">",
+            "style=\"border-radius: 50%; display: block\"",
+            "<td style=\"vertical-align: middle; padding-left: 16px; text-align: left; background-color: #f6f8f7\">",
+            "<span style=\"font-size: 16px; letter-spacing: 0.5px; text-transform: uppercase\">Sam Rivera</span>",
+            "<a href=\"https://lumen.example\" style=\"color: #1d7a61; text-decoration: none\">lumen.example</a>",
+        ] {
+            assert!(clean.contains(kept), "{kept} is missing: {clean}");
+        }
+        for gone in ["absolute", "fixed", "url(", "t.test", "float", "40px"] {
+            assert!(!clean.contains(gone), "{gone} survived: {clean}");
+        }
+
+        // Beyond what a layout needs, or not quite what it says: dropped, the rest kept.
+        let odd = "<table style=\"width: 5000px; border-collapse: separate\"><tr>\
+            <td style=\"width: 0px; padding: 100px; padding-top: 12px; border-left: 2px dashed #000000; \
+            border-top: 9px solid #000000; border-bottom: 1px solid red; vertical-align: baseline; width: 101%\">a</td>\
+            <td style=\"padding: 1px 2px 3px 4px 5px; text-align: justify; width: 50%\">b</td></tr></table>\
+            <img src=\"cid:a@regards\" style=\"border-radius: 1000px; display: inline-block\">\
+            <span style=\"font-size: 9px; letter-spacing: 5px; letter-spacing: 0.25px; text-transform: lowercase\">c</span>\
+            <span style=\"font-size: 10px; letter-spacing: 4px\">d</span>";
+        let clean = sanitize_outgoing(odd);
+        assert!(
+            clean.contains("<table><tbody><tr><td style=\"padding-top: 12px\">a</td>"),
+            "{clean}"
+        );
+        assert!(clean.contains("<td style=\"width: 50%\">b</td>"), "{clean}");
+        assert!(clean.contains("<img src=\"cid:a@regards\">"), "{clean}");
+        assert!(clean.contains("<span>c</span>"), "{clean}");
+        assert!(
+            clean.contains("<span style=\"font-size: 10px; letter-spacing: 4px\">d</span>"),
+            "{clean}"
+        );
+        // A signature keeps the same layout, its pictures inside it.
+        let signature = sanitize_signature(&written.replace("cid:logo@regards", "data:image/png;base64,iVBORw0KGgo="));
+        assert!(signature.contains("border-right: 2px solid #1d7a61"), "{signature}");
+        assert!(signature.contains("data:image/png;base64,iVBORw0KGgo=\" width=\"80\" height=\"80\" style=\"border-radius: 50%; display: block\""), "{signature}");
     }
 
     #[test]
