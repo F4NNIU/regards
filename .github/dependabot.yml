@@ -43,6 +43,14 @@ updates:
       web-packages:
         patterns: ["*"]
         update-types: [minor, patch]
+    # `tauri build` refuses a tauri crate and an @tauri-apps/api of two
+    # different minor releases: alone, either pull request fails every
+    # bundle. So a new minor release of Tauri's web packages is taken with
+    # the crate, in the crates pull request (`npm install @tauri-apps/api@^2.N
+    # @tauri-apps/cli@^2.N` there); their patch releases still come here.
+    ignore:
+      - dependency-name: "@tauri-apps/*"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
     open-pull-requests-limit: 3
 
   - package-ecosystem: github-actions
