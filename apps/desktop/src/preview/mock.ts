@@ -128,7 +128,7 @@ const FILED = ["sent", "drafts", "trash", "archive", "junk"] as const;
 // `?drafts=refused`: the first account has no Drafts, and its server would not make one.
 if (params.get("drafts") === "refused" && accounts[0]) {
   accounts[0].mailboxes = accounts[0].mailboxes.filter((m) => m.role !== "drafts");
-  roleRefused.set(`${accounts[0].account.id}:drafts`, "the server said NO [NOPERM] Permission denied");
+  roleRefused.set(`${accounts[0].account.id}:drafts`, "CREATE failed: Permission denied");
 }
 const folderRoleView = (accountId: string) => {
   const owner = accounts.find((a) => a.account.id === accountId);

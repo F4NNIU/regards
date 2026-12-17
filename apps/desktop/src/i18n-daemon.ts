@@ -191,6 +191,8 @@ const ERRORS: [RegExp, (match: RegExpExecArray) => string][] = [
   [/^(.+) offers no contacts server that Regards can use$/, (m) => t("{provider} offers no contacts server that Regards can use", { provider: m[1] })],
   [/^the contacts server answered with an error \((\d+)\)$/, (m) => t("the contacts server answered with an error ({status})", { status: m[1] })],
   [/^a contacts file is limited to (\d+) MB$/, (m) => t("a contacts file is limited to {size} MB", { size: m[1] })],
+  // Folders the account lacked.
+  [/^there is a folder named “(.+)” already, which cannot be used$/, (m) => t("there is a folder named “{name}” already, which cannot be used", { name: m[1] })],
   // Files the person chose: what the system said stays in its own words.
   [/^cannot open the file: (.*)$/s, (m) => t("cannot open the file: {problem}", { problem: m[1] })],
   [/^cannot read the file: (.*)$/s, (m) => t("cannot read the file: {problem}", { problem: m[1] })],
