@@ -46,7 +46,7 @@ describe("picking a chip up", () => {
     expect(ghost).not.toBeNull();
     expect(ghost?.getAttribute("data-drag-ghost")).toBe("");
     expect(ghost?.getAttribute("aria-hidden")).toBe("true");
-    expect(ghost?.style.transform).toBe("translate3d(0px, 0px, 0)");
+    expect(ghost?.style.transform).toBe("translate3d(0px, 0px, 0px)");
     expect(document.body.classList.contains("dragging-recipient")).toBe(true);
     expect(api?.active?.drag).toEqual({ from: "to", identity: "ada@example.org" });
   });
