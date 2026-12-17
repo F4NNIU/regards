@@ -15,8 +15,8 @@ description: Read, search, organise and draft the person's email in Regards, the
 
 The person reads their mail in Regards. The `regards` command lets you act on it, as an agent: each account allows agents what its owner chose in Regards › Settings › Agents, and only they can change it.
 
-- **Read:** list, search and read mail, the person's voice and notes about people. Reading never marks it read.
-- **Triage:** also organise it (archive, move, label, flag, pin, snooze), write drafts, keep notes about people and suggest a voice.
+- **Read:** list, search and read mail, the person's voice, their signatures and notes about people. Reading never marks it read.
+- **Triage:** also organise it (archive, move, label, flag, pin, snooze), write drafts, keep notes about people and suggest a voice or a signature.
 - **Send:** also ask to send. Every send waits for the person to approve it in Regards.
 
 An account not open to agents is not there for you. When something is refused, the error says which setting the person can change.
@@ -42,6 +42,12 @@ Messages, conversations and drafts come with a `context`: the person's `voice` f
   2. Read 30 to 100 recent messages the person wrote from that address (`regards messages`, then `regards read`). Look only at their own words, not quoted text.
   3. Write a few lines on how they write: language and when they switch, tone, length, formal or familiar address, how they open and close, what they never promise. Describe how they write, never what they wrote about: no names, no facts, no quotes.
   4. Send it with `regards suggest-voice <ADDRESS> <TEXT>`. It waits for the person, who may edit it before approving. Tell them so.
+
+## Signatures
+
+Each of the person's addresses starts new mail, replies and forwards with one of their signatures, or none. `regards signatures` lists them. **Drafts get it by themselves: never type a signature into a draft.**
+
+When the person asks for a new signature or a change, suggest it with `regards suggest-signature save --name <NAME> --text <TEXT> --html <HTML> --default-for <ADDRESS>` (with `--signature-id` to change one). Give the plain text with the HTML. It waits for the person, who sees it as it will look and may edit it before approving. Tell them so.
 
 ## Using it
 

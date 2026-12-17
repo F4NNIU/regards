@@ -58,9 +58,9 @@ use regards_ipc::protocol::{
     Section, SenderBlockParams, SenderBlockedResult, SenderImagesParams, SenderImagesResult, SenderQuietParams,
     SenderSetParams, SenderSetResult, ServerCheckParams, ServerCheckResult, ServerSearchResult, ServerSettings,
     SetFlagsParams, SetFlagsResult, SetLabelsParams, SetLabelsResult, SignatureListResult, SignatureRef,
-    SignatureSaveParams, SignatureView, SmartOverviewResult, SnoozeParams, SyncResult, TemplateListResult, TemplateRef,
-    TemplateSaveParams, TemplateView, ThreadView, UndoParams, UndoResult, UnsubscribeParams, UnsubscribeResult, View,
-    ViewParams, codes, methods,
+    SignatureSaveParams, SignatureSuggestParams, SignatureView, SmartOverviewResult, SnoozeParams, SyncResult,
+    TemplateListResult, TemplateRef, TemplateSaveParams, TemplateView, ThreadView, UndoParams, UndoResult,
+    UnsubscribeParams, UnsubscribeResult, View, ViewParams, codes, methods,
 };
 use regards_ipc::{Client, ClientError, UiToken};
 use serde::{Deserialize, Serialize};
@@ -387,12 +387,18 @@ async fn hold_list(bridge: State<'_, Bridge>, pending: bool) -> Result<HoldListR
         .map_err(describe)
 }
 
-/// Approve a hold; `text`: a suggested voice as the person edited it.
+/// Approve a hold; `text`: a suggested voice as the person edited it,
+/// `signature`: a suggested signature as the person edited it.
 #[tauri::command]
-async fn hold_approve(bridge: State<'_, Bridge>, id: i64, text: Option<String>) -> Result<HoldView, String> {
+async fn hold_approve(
+    bridge: State<'_, Bridge>,
+    id: i64,
+    text: Option<String>,
+    signature: Option<SignatureSuggestParams>,
+) -> Result<HoldView, String> {
     let mut client = bridge.connect().await?.client;
     client
-        .call(methods::HOLD_APPROVE, HoldApproveParams { id, text })
+        .call(methods::HOLD_APPROVE, HoldApproveParams { id, text, signature })
         .await
         .map_err(describe)
 }

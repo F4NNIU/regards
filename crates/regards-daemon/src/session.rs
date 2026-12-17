@@ -16,7 +16,8 @@ use regards_ipc::protocol::{
     MessageIds, MessageListParams, MessageRef, MoveParams, MuteParams, NoteAddParams, NoteListParams, NoteRef,
     Notification, PROTOCOL_VERSIONS, PeopleSuggestParams, PinParams, Principal, PriorityParams, RemindParams, Request,
     Response, RpcError, SearchParams, SenderBlockParams, SenderSetParams, ServerStatusParams, SetFlagsParams,
-    SetLabelsParams, SnoozeParams, ViewParams, VoiceSuggestParams, codes, methods, negotiate, notifications,
+    SetLabelsParams, SignatureSuggestParams, SnoozeParams, ViewParams, VoiceSuggestParams, codes, methods, negotiate,
+    notifications,
 };
 use regards_ipc::transport::Stream;
 use regards_store::holds::Reason;
@@ -652,8 +653,12 @@ impl Session {
                 routes::remove(&self.state, params(request)?).await
             }
             methods::SIGNATURE_LIST => {
-                self.require_ui()?;
-                signatures::list(&self.state).await
+                if self.is_ui() {
+                    return signatures::list(&self.state).await;
+                }
+                // Only the signatures the addresses open to the agent use (ADR-0021, amended).
+                let open = self.scope(Access::Read, None).await?.unwrap_or_default();
+                signatures::list_for_agent(&self.state, open).await
             }
             methods::SIGNATURE_SAVE => {
                 self.require_ui()?;
@@ -662,6 +667,25 @@ impl Session {
             methods::SIGNATURE_REMOVE => {
                 self.require_ui()?;
                 signatures::remove(&self.state, params(request)?).await
+            }
+            methods::SIGNATURE_SUGGEST => {
+                let params: SignatureSuggestParams = params(request)?;
+                if self.is_ui() {
+                    return signatures::apply(&self.state, params, None).await;
+                }
+                // Only the person changes the signatures: an agent's suggestion waits.
+                // It names what it reads; each account it touches lets it triage.
+                let scope = self.scope(Access::Read, params.account_id.as_deref()).await?;
+                let (about, kept, touched) = signatures::held(&self.state, &params, scope).await?;
+                for account in &touched {
+                    self.allow_account(Access::Triage, account).await?;
+                }
+                // It waits as checked: its HTML sanitised, its addresses the person's own.
+                let asker = holds::Asker {
+                    params: &kept,
+                    ..self.asker(request)
+                };
+                Err(holds::hold(&self.state, asker, about).await)
             }
             methods::IDENTITY_SET_VOICE => {
                 self.require_ui()?;

@@ -209,3 +209,43 @@ pub(crate) fn view(identity: Identity) -> IdentityView {
         is_default: identity.is_default,
     }
 }
+
+/// The identity an address names: in the account given, or among `scope`
+/// (`None`: every account). An address in two of them needs the account.
+pub(crate) async fn resolve(
+    state: &State,
+    address: &str,
+    account_id: Option<String>,
+    scope: Option<Vec<String>>,
+) -> Result<Identity, RpcError> {
+    let address = address.trim().to_owned();
+    let found = state
+        .store
+        .read(move |conn| {
+            let accounts: Vec<String> = match (account_id, scope) {
+                (Some(account), _) => vec![account],
+                (None, Some(open)) => open,
+                (None, None) => accounts::list(conn)?.into_iter().map(|a| a.id).collect(),
+            };
+            let mut found = Vec::new();
+            for account in &accounts {
+                if let Some(identity) = identities::for_addresses(conn, account, &[address.as_str()])? {
+                    found.push(identity);
+                }
+            }
+            Ok(found)
+        })
+        .await
+        .map_err(crate::session::internal)?;
+    match <[Identity; 1]>::try_from(found) {
+        Ok([identity]) => Ok(identity),
+        Err(found) if found.is_empty() => Err(RpcError::new(
+            codes::NOT_FOUND,
+            "that is not one of the person's addresses in an account open to you",
+        )),
+        Err(_) => Err(RpcError::new(
+            codes::INVALID_PARAMS,
+            "that address is in more than one account: give account_id",
+        )),
+    }
+}

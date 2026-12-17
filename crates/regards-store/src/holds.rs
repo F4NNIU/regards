@@ -16,6 +16,8 @@ pub enum Reason {
     Voice,
     /// A note with a link, an address or bank details in it (ADR-0020).
     Note,
+    /// A suggested signature, or a change to the signatures (ADR-0021).
+    Signature,
 }
 
 impl Reason {
@@ -26,6 +28,7 @@ impl Reason {
             Self::Delete => "delete",
             Self::Voice => "voice",
             Self::Note => "note",
+            Self::Signature => "signature",
         }
     }
 
@@ -35,6 +38,7 @@ impl Reason {
             "delete" => Self::Delete,
             "voice" => Self::Voice,
             "note" => Self::Note,
+            "signature" => Self::Signature,
             _ => Self::Sending,
         }
     }
@@ -312,8 +316,9 @@ mod tests {
         assert!(store.read(|conn| list(conn, true, 2_101, 10)).await.unwrap().is_empty());
         assert_eq!(store.read(|conn| list(conn, false, 2_101, 10)).await.unwrap().len(), 2);
 
-        // A suggested voice and a note to look at wait too (ADR-0020).
-        for reason in [Reason::Voice, Reason::Note] {
+        // A suggested voice and a note to look at wait too (ADR-0020), and a
+        // suggested signature (ADR-0021).
+        for reason in [Reason::Voice, Reason::Note, Reason::Signature] {
             let new = NewHold {
                 reason,
                 draft: None,

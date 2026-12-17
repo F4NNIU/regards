@@ -1,8 +1,9 @@
 //! Holds (ADR-0012 §3): what an agent asks that waits for the person.
 //!
 //! - **Held:** an agent's send (Send access), changing more messages at once
-//!   than an agent may, deleting for good, a suggested voice, and a note
-//!   with a link, an address or bank details (ADR-0020). The agent gets
+//!   than an agent may, deleting for good, a suggested voice, a note
+//!   with a link, an address or bank details (ADR-0020), and a suggested
+//!   signature (ADR-0021). The agent gets
 //!   [`codes::HELD`] with the hold's id, and follows it with `hold.get`.
 //! - **The person** is told (a notice), and approves or rejects it in the
 //!   app; only the app decides. Approving runs the request as the agent
@@ -13,7 +14,7 @@ use crate::{State, actions, compose};
 use regards_core::headers::Person;
 use regards_ipc::protocol::{
     DraftSendParams, HoldApproveParams, HoldListParams, HoldListResult, HoldReason, HoldRef, HoldRepeat, HoldStatus,
-    HoldView, RpcError, codes, methods,
+    HoldView, RpcError, SignatureSuggestParams, codes, methods,
 };
 use regards_store::audit::{self, Decision};
 use regards_store::holds::{self, Hold, NewHold, Reason, Status};
@@ -231,10 +232,31 @@ pub(crate) async fn get(state: &State, params: HoldRef, scope: Option<Vec<String
     Ok(json!(found.1))
 }
 
-/// The person approves: it runs, as the agent asked; a suggested voice as
-/// the person edited it, if they did.
+/// The person approves: it runs, as the agent asked; a suggested voice or
+/// signature as the person edited it, if they did.
 pub(crate) async fn approve(state: &Arc<State>, params: HoldApproveParams) -> Result<Value, RpcError> {
     let (id, now) = (params.id, compose::now_ms());
+    if let Some(edit) = &params.signature {
+        let found = state
+            .store
+            .read(move |conn| holds::get(conn, id, now))
+            .await
+            .map_err(crate::session::internal)?;
+        match found {
+            Some(hold) if hold.hold.method == methods::SIGNATURE_SUGGEST => {
+                let asked: SignatureSuggestParams = serde_json::from_str(&hold.hold.params)
+                    .map_err(|error| RpcError::new(codes::INVALID_PARAMS, error.to_string()))?;
+                crate::signatures::check_edit(state, asked, edit.clone()).await?;
+            }
+            Some(_) => {
+                return Err(RpcError::new(
+                    codes::INVALID_PARAMS,
+                    "only a suggested signature can be changed this way before it is approved",
+                ));
+            }
+            None => return Err(RpcError::new(codes::NOT_FOUND, "no such hold")),
+        }
+    }
     if let Some(text) = &params.text {
         let found = state
             .store
@@ -267,7 +289,7 @@ pub(crate) async fn approve(state: &Arc<State>, params: HoldApproveParams) -> Re
     let Some(hold) = decided else {
         return Err(not_waiting(state, id).await);
     };
-    let outcome = run(state, &hold, params.text).await;
+    let outcome = run(state, &hold, params.text, params.signature).await;
     match &outcome {
         // An agent's change, though approved: undoable for a day like its others.
         Ok(result) => {
@@ -317,9 +339,14 @@ async fn not_waiting(state: &State, id: i64) -> RpcError {
     }
 }
 
-/// Run an approved request as the agent made it; `text`, a suggested voice
-/// as the person edited it.
-async fn run(state: &Arc<State>, hold: &Hold, text: Option<String>) -> Result<Value, RpcError> {
+/// Run an approved request as the agent made it; `text` and `signature`, a
+/// suggested voice or signature as the person edited it.
+async fn run(
+    state: &Arc<State>,
+    hold: &Hold,
+    text: Option<String>,
+    signature: Option<SignatureSuggestParams>,
+) -> Result<Value, RpcError> {
     let params: Value = serde_json::from_str(&hold.hold.params)
         .map_err(|error| crate::session::internal(StoreError::Corrupt(format!("held request: {error}"))))?;
     fn parse<T: serde::de::DeserializeOwned>(params: Value) -> Result<T, RpcError> {
@@ -341,6 +368,7 @@ async fn run(state: &Arc<State>, hold: &Hold, text: Option<String>) -> Result<Va
         methods::MESSAGE_SNOOZE => actions::snooze(state, parse(params)?).await,
         methods::MESSAGE_REMIND => actions::remind(state, parse(params)?).await,
         methods::VOICE_SUGGEST => crate::voice::apply(state, parse(params)?, text).await,
+        methods::SIGNATURE_SUGGEST => crate::signatures::apply(state, parse(params)?, signature).await,
         methods::NOTE_ADD => {
             let session = Some(hold.hold.session.clone());
             crate::notes::add(state, parse(params)?, regards_store::notes::Author::Agent, session).await
@@ -409,6 +437,7 @@ fn view(hold: Hold, repeats: Option<HoldRepeat>) -> HoldView {
             Reason::Delete => HoldReason::Delete,
             Reason::Voice => HoldReason::Voice,
             Reason::Note => HoldReason::Note,
+            Reason::Signature => HoldReason::Signature,
         },
         draft_id: hold.draft.map(|(id, _)| id),
         status: status_view(status),
