@@ -31,6 +31,15 @@ describe("a switch in a menu", () => {
   });
 });
 
+describe("a pop-up's title", () => {
+  it("heads the entries as a line of its own, not an entry", () => {
+    const request = { anchor: { x: 0, y: 0 }, label: "Account", title: "work@example.org", entries: [{ label: "Copy address", onSelect: vi.fn() }] };
+    render(<Menu request={request} onClose={vi.fn()} />);
+    expect(screen.getByText("work@example.org").className).toBe("menu-title");
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Copy address"]);
+  });
+});
+
 describe("the palette's filter field and an input method (#355)", () => {
   // The highlighted entry is scrolled into view; jsdom draws nothing to scroll.
   Element.prototype.scrollIntoView ??= () => {};

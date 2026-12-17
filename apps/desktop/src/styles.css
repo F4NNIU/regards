@@ -9692,6 +9692,19 @@ button.sender-row:hover:not(:disabled) {
   overflow-y: auto;
 }
 
+/* What a pop-up menu is about, above its entries (an account's whole address): it can be selected. */
+.menu-title {
+  flex: none;
+  overflow: hidden;
+  margin: 0;
+  padding: 4px 10px 6px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: text;
+}
+
 .menu-item {
   display: flex;
   align-items: center;

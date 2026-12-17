@@ -2292,6 +2292,9 @@ export function App() {
     onDrop: dropOn,
     folderMenu,
     onNewFolder: (accountId: string) => newFolder(accountId, null),
+    onCopyAddress: (address: string) => {
+      navigator.clipboard?.writeText(address).then(() => setSaid(t("Copied {address}", { address })), failed);
+    },
     saved: {
       searches: savedSearches,
       active: savedNow ? savedNow.id : null,
