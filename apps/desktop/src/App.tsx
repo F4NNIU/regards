@@ -259,6 +259,8 @@ export function App() {
     accountId?: string;
     replyingTo?: number | null;
   } | null>(null);
+  // Closes the composer as its × does: going to another folder leaves it, saved in Drafts.
+  const closeComposer = useRef<(() => Promise<void>) | null>(null);
   const [queued, setQueued] = useState<Queued | null>(null);
   // The assistant: offered once a provider is chosen in Settings; what was asked of it.
   const assistantKind = useAssistantKind();
@@ -948,6 +950,7 @@ export function App() {
   const actionsFor = useCallback((target: Target) => messageActions(target, host), [host]);
 
   const changeView = useCallback((next: View) => {
+    void closeComposer.current?.();
     setView(next);
     setSearch(null);
     setOpen(null);
@@ -1332,6 +1335,7 @@ export function App() {
     [smartOn, inGroups, shownFeed],
   );
   const openSaved = (saved: SavedSearch) => {
+    void closeComposer.current?.();
     if (layout.mode === "single") setOpen(null);
     setSearch({ query: saved.query, accountId: saved.account_id });
   };
@@ -2368,7 +2372,9 @@ export function App() {
             draftId={composer.id}
             mode={composer.mode}
             onMode={(mode) => setComposer({ ...composer, mode })}
-            onClose={() => setComposer(null)}
+            closeRef={closeComposer}
+            // Saving can take a moment: a draft opened meanwhile stays open.
+            onClose={() => setComposer((now) => (now?.id === composer.id ? null : now))}
             onDiscarded={setUndo}
             onQueued={(result) => {
               sentFrom(composer, result.done);
