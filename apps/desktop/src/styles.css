@@ -3817,9 +3817,15 @@ button.list-title:hover {
   white-space: nowrap;
 }
 
-/* In the dark theme the page darkens itself, on the card's own colour. */
+/* In the dark theme the page darkens itself, on the card's own colour.
+   The frame says light, as the empty page it shows until ours arrives.
+   WebKit (macOS) fills a frame whose page's colour scheme differs from the
+   frame's own with an opaque base colour: white under that light page, so
+   the dark app's frame flashed white while a message loaded (#444). Under
+   our dark page, the base it paints is dark. */
 .html-body.dark {
   background: transparent;
+  color-scheme: light;
 }
 
 .text-body {
