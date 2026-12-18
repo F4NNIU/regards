@@ -94,6 +94,7 @@ export function Composer({
   onSignatures,
   onPopOut,
   saveRef,
+  closeRef,
 }: {
   draftId: number;
   mode: "full" | "panel";
@@ -103,6 +104,11 @@ export function Composer({
   onPopOut?: (subject: string) => void;
   /** Given a way to save what is written now: a window of its own saves before it closes. */
   saveRef?: MutableRefObject<(() => Promise<boolean>) | null>;
+  /**
+   * Given a way to close it as its × does (saved, or let go if untouched),
+   * while it is open: the main window closes it on going to another folder.
+   */
+  closeRef?: MutableRefObject<(() => Promise<void>) | null>;
   onClose: () => void;
   /** The bin deleted it: offer `undo`, which makes it again. */
   onDiscarded?: (undo: UndoInfo) => void;
@@ -472,6 +478,13 @@ export function Composer({
   useEffect(() => {
     if (saveRef) saveRef.current = flush;
   }, [flush, saveRef]);
+  useEffect(() => {
+    if (!closeRef) return;
+    closeRef.current = close;
+    return () => {
+      if (closeRef.current === close) closeRef.current = null;
+    };
+  }, [close, closeRef]);
 
   useShortcuts({ Escape: () => void close() }, { modal: true });
 
