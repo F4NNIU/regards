@@ -3801,7 +3801,6 @@ dependencies = [
  "imap-codec",
  "imap-next",
  "imap-types",
- "nom",
  "rcgen",
  "regards-core",
  "regards-net",
