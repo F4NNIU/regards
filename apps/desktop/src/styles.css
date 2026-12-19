@@ -1381,6 +1381,12 @@ button.link:hover {
   box-shadow: inset 0 0 0 1.5px var(--rail-accent);
 }
 
+/* An account being dragged to another place: still in its place, faint. */
+.side-item.carried,
+.side-switch-item.carried {
+  opacity: 0.35;
+}
+
 .side-chevron {
   position: absolute;
   top: 50%;
@@ -7346,6 +7352,122 @@ button.sender-row:hover:not(:disabled) {
 
 .account-card .account-text {
   flex: 1 1 auto;
+}
+
+/* Several accounts: a card is dragged to another place by any part of it but
+   its buttons. Its grip shows under the pointer, well clear of the picture's ring. */
+.account-card.movable {
+  position: relative;
+  padding-left: 28px;
+  transition: background-color 0.4s;
+  user-select: none;
+}
+
+.account-grip {
+  position: absolute;
+  top: 50%;
+  left: 4px;
+  color: var(--muted);
+  opacity: 0;
+  transform: translateY(-50%);
+  transition: opacity 0.12s;
+  pointer-events: none;
+}
+
+/* Not while one is being dragged: the card under the pointer is no handle then. */
+body:not(.dragging-account) .account-card.movable:hover .account-grip {
+  opacity: 0.75;
+}
+
+/* Being dragged: still in its place, faint. */
+.account-card.carried {
+  opacity: 0.35;
+}
+
+/* Just moved: lit a moment, so the eye finds where it went. */
+.account-card.lit {
+  background: var(--pill);
+  transition: none;
+}
+
+/* An account in the air: nothing to select, and the cursor says it is held. */
+body.dragging-account,
+body.dragging-account :is(button, .account-card) {
+  cursor: grabbing;
+  user-select: none;
+}
+
+/* A photo would start the browser's own drag of the image. */
+[data-account-zone] img {
+  -webkit-user-drag: none;
+}
+
+/* What follows the pointer: the account's picture and name. Placed and moved
+   by transform alone. Dark over the sidebar; the picture alone from the switcher. */
+.account-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 100;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 12px 0 6px;
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: var(--shadow-md);
+  font-size: var(--text-md);
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.account-ghost:not(.picture) .avatar {
+  width: 24px;
+  height: 24px;
+  font-size: 9.5px;
+  box-shadow: none;
+}
+
+.account-ghost.row {
+  background: var(--rail-3);
+  color: var(--rail-strong);
+  box-shadow: var(--shadow-lg);
+}
+
+.account-ghost.picture {
+  height: auto;
+  padding: 0;
+  border-radius: 50%;
+  background: none;
+  box-shadow: var(--shadow-lg);
+}
+
+/* Where the account would land: a line between two, inset from the edges. */
+.account-drop-line {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 99;
+  box-sizing: border-box;
+  padding: 0 6px;
+  border-radius: 2px;
+  background: var(--accent);
+  background-clip: content-box;
+  pointer-events: none;
+}
+
+.account-drop-line.row {
+  padding: 0 10px;
+  background-color: var(--rail-accent);
+}
+
+.account-drop-line.picture {
+  padding: 3px 0;
+  background-color: var(--rail-accent);
 }
 
 .account-actions {

@@ -1,5 +1,6 @@
 import { type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import type { MailboxSummary, Role } from "./accounts";
+import { inZone, moved, widened } from "./accountOrder";
 import { Avatar } from "./Avatar";
 import type { OutboxEntry } from "./compose";
 import { Icon, type IconName } from "./icons";
@@ -13,6 +14,7 @@ import { useOnline } from "./online";
 import { MARKED_ICONS, MARKED_LABELS, ROLE_ICONS, ROLE_LABELS, type View, depth, leafName, sameView, sortFolders, viewKey } from "./views";
 import { useDialogFocus } from "./dialogFocus";
 import type { SavedSearch } from "./search";
+import { useAccountDrag } from "./useAccountDrag";
 
 /** What dragging messages carries: the messages, and the account and folder each is in. */
 export const DRAG_TYPE = "application/x-regards-messages";
@@ -82,6 +84,7 @@ export function Sidebar({
   onNewFolder,
   onAddAccount,
   onCopyAddress,
+  onReorderAccounts,
   saved,
   resizer,
 }: {
@@ -118,6 +121,8 @@ export function Sidebar({
   onAddAccount?: () => void;
   /** Put an account's address on the clipboard, and say so: from its menu, or Ctrl+C on its row. */
   onCopyAddress?: (address: string) => void;
+  /** Put the accounts in this order: one dragged to another place, or moved from its menu. */
+  onReorderAccounts?: (ids: string[]) => void;
   saved?: SavedList;
   /** The edge that makes the open sidebar wider or narrower. */
   resizer?: ReactNode;
@@ -143,6 +148,15 @@ export function Sidebar({
   }, [accounts.length]);
   const nameOf = (account: { id: string; email: string }) => accountLabel(appPrefs, account);
   const me = accounts[0]?.account;
+  // An account dragged to another place, wherever it is listed: the one order every list follows.
+  const ids = accounts.map((a) => a.account.id);
+  const movable = many && onReorderAccounts !== undefined;
+  const drag = useAccountDrag((shown, id) => onReorderAccounts?.(widened(ids, shown, id)));
+  const accountHandle = (zone: string, account: AccountMail, look: "row" | "picture") =>
+    movable ? drag.handle(zone, account.account.id, nameOf(account.account), look) : {};
+  const carried = (zone: string, account: AccountMail) => drag.carried?.zone === zone && drag.carried.id === account.account.id;
+  // What opens under an account (its folders) is part of its place in the list.
+  const zoneOf = (zone: string | undefined, account: AccountMail) => (zone && movable ? inZone(zone, account.account.id) : {});
   const waitingText =
     agentsWaiting === 0
       ? null
@@ -222,9 +236,18 @@ export function Sidebar({
   // Wherever an account shows by its name or picture: right-click for its menu, its whole address heading it.
   const accountMenu = (event: MouseEvent, account: AccountMail) => {
     const { id, email } = account.account;
+    const up = movable ? moved(ids, id, -1) : null;
+    const down = movable ? moved(ids, id, 1) : null;
     const entries: MenuEntry[] = [
       ...(onCopyAddress ? [{ label: t("Copy address"), icon: "copy" as const, hint: keyText("Mod+c"), onSelect: () => onCopyAddress(email) }] : []),
       ...(onNewFolder ? [{ label: t("New folder…"), icon: "folder" as const, onSelect: () => onNewFolder(id) }] : []),
+      ...(movable
+        ? [
+            "separator" as const,
+            { label: t("Move up"), icon: "chevronUp" as const, disabled: !up, onSelect: () => up && onReorderAccounts?.(up) },
+            { label: t("Move down"), icon: "chevronDown" as const, disabled: !down, onSelect: () => down && onReorderAccounts?.(down) },
+          ]
+        : []),
       "separator",
       { label: t("Account settings…"), icon: "settings", onSelect: onSettings },
     ];
@@ -371,7 +394,7 @@ export function Sidebar({
   };
 
   /** One of an account's folders: small under its account ("own"), deeper under the inbox's ("nested"), or a row like the main ones. */
-  const folderItem = (account: AccountMail, mailbox: MailboxSummary, as: "own" | "nested" | "main") => {
+  const folderItem = (account: AccountMail, mailbox: MailboxSummary, as: "own" | "nested" | "main", zone?: string) => {
     const target: View = { kind: "mailbox", mailboxId: mailbox.id, accountId: account.account.id };
     const key = viewKey(target);
     const active = sameView(view, target);
@@ -392,7 +415,7 @@ export function Sidebar({
       </>
     );
     return (
-      <li key={key} className={as === "main" ? "side-entry" : `side-entry account-folder ${as}`}>
+      <li key={key} className={as === "main" ? "side-entry" : `side-entry account-folder ${as}`} {...zoneOf(zone, account)}>
         {mailbox.selectable ? (
           <button
             type="button"
@@ -421,7 +444,7 @@ export function Sidebar({
         {foldChevron(account)}
         <button
           type="button"
-          className="side-item"
+          className={carried("section", account) ? "side-item carried" : "side-item"}
           title={first ? t("Its mail is coming in") : account.account.email}
           onClick={() => {
             changes.fold(id, false);
@@ -429,6 +452,7 @@ export function Sidebar({
             if (target) go(target);
           }}
           {...accountProps(account)}
+          {...accountHandle("section", account, "row")}
         >
           <Avatar
             person={{ name: account.account.display_name, address: account.account.email }}
@@ -477,11 +501,12 @@ export function Sidebar({
             {others.length > 0 && foldChevron(account)}
             <button
               type="button"
-              className={active ? "side-item active" : "side-item"}
+              className={["side-item", active ? "active" : "", carried(r, account) ? "carried" : ""].join(" ").trim()}
               title={expanded ? (first ? t("Its mail is coming in") : undefined) : nameOf(account.account)}
               onClick={() => target && go(target)}
               {...(target ? dragProps(target) : {})}
               {...accountProps(account)}
+              {...accountHandle(r, account, "row")}
             >
               <Avatar person={person} size="xs" ring colour={accountColour(appPrefs, account.account.id)} />
               {expanded && <span className="label">{nameOf(account.account)}</span>}
@@ -492,7 +517,7 @@ export function Sidebar({
               ) : null}
             </button>
           </li>,
-          ...(folded.has(account.account.id) ? [] : others.map((other) => folderItem(account, other, "nested"))),
+          ...(folded.has(account.account.id) ? [] : others.map((other) => folderItem(account, other, "nested", r))),
         ];
       }),
       r === "inbox" && addAccount,
@@ -643,7 +668,7 @@ export function Sidebar({
                   <button
                     key={account.account.id}
                     type="button"
-                    className={account === scoped ? "side-switch-item on" : "side-switch-item"}
+                    className={["side-switch-item", account === scoped ? "on" : "", carried("switcher", account) ? "carried" : ""].join(" ").trim()}
                     title={nameOf(account.account)}
                     aria-label={nameOf(account.account)}
                     aria-pressed={account === scoped}
@@ -653,6 +678,7 @@ export function Sidebar({
                       if (target) go(target);
                     }}
                     {...accountProps(account)}
+                    {...accountHandle("switcher", account, "picture")}
                   >
                     <Avatar
                       person={{ name: account.account.display_name, address: account.account.email }}
@@ -718,7 +744,7 @@ export function Sidebar({
                 <ul className="side-list">
                   {accounts.map((account) => [
                     accountHead(account),
-                    folded.has(account.account.id) ? null : foldersOf(account).map((m) => folderItem(account, m, "own")),
+                    folded.has(account.account.id) ? null : foldersOf(account).map((m) => folderItem(account, m, "own", "section")),
                   ])}
                   {addAccount}
                 </ul>
