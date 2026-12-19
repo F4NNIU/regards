@@ -329,20 +329,15 @@ pub fn set_traits(tx: &Transaction<'_>, mailbox_id: i64, uid: u32, traits: u32) 
 
 /// Per section: how many messages the inbox holds, and how many are unread.
 /// What is set aside or snoozed is left out, as from the inbox itself.
-pub fn overview(
-    conn: &Connection,
-    inbox_id: i64,
-    account_id: &str,
-    now: i64,
-) -> Result<Vec<(Section, u32, u32)>, StoreError> {
+pub fn overview(conn: &Connection, inbox_id: i64, account_id: &str) -> Result<Vec<(Section, u32, u32)>, StoreError> {
     let mut statement = conn.prepare_cached(
         "SELECT section, COUNT(*), SUM(seen = 0) FROM messages \
          WHERE mailbox_id = ?1 AND moving_to IS NULL AND deleted = 0 AND section IS NOT NULL \
          AND NOT EXISTS (SELECT 1 FROM marks k WHERE k.account_id = ?2 AND k.message_id = messages.message_id_header \
-             AND (k.aside_at IS NOT NULL OR k.snoozed_until > ?3)) \
+             AND (k.aside_at IS NOT NULL OR k.snoozed_until IS NOT NULL)) \
          GROUP BY section",
     )?;
-    let rows = statement.query_map(params![inbox_id, account_id, now], |row| {
+    let rows = statement.query_map(params![inbox_id, account_id], |row| {
         let section: String = row.get(0)?;
         Ok((section, row.get::<_, u32>(1)?, row.get::<_, u32>(2)?))
     })?;
@@ -536,7 +531,7 @@ mod tests {
 
         // Counts per section, the unread among them.
         let (inbox, a) = (f.inbox, f.account.clone());
-        let counts = f.store.read(move |c| overview(c, inbox, &a, 0)).await.unwrap();
+        let counts = f.store.read(move |c| overview(c, inbox, &a)).await.unwrap();
         assert_eq!(
             counts,
             [

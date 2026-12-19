@@ -46,7 +46,6 @@ pub(crate) async fn list(state: &State, params: MessageListParams) -> Result<Val
         received_at: c.received_at,
         id: c.id,
     });
-    let now = crate::compose::now_ms();
     let page = state
         .store
         .read(move |conn| {
@@ -54,10 +53,10 @@ pub(crate) async fn list(state: &State, params: MessageListParams) -> Result<Val
                 return Ok(None);
             };
             // The inbox leaves out what is set aside or snoozed (plan §5.5–5.6).
-            let parked = (mailbox.role == Some(Role::Inbox)).then_some((mailbox.account_id.as_str(), now));
+            let parked = (mailbox.role == Some(Role::Inbox)).then_some(mailbox.account_id.as_str());
             // One extra row tells whether another page exists.
             let rows = match parked {
-                Some((account, now)) => {
+                Some(account) => {
                     let screening = smart::screening(conn)?;
                     let (only, except) = shown_sections(section, screening);
                     let sections = messages::Sections {
@@ -65,7 +64,7 @@ pub(crate) async fn list(state: &State, params: MessageListParams) -> Result<Val
                         except,
                         seen,
                     };
-                    let mut rows = messages::inbox_page(conn, mailbox_id, limit + 1, before, account, now, &sections)?;
+                    let mut rows = messages::inbox_page(conn, mailbox_id, limit + 1, before, account, &sections)?;
                     if with_done && section.is_none() && seen.is_none() {
                         rows.extend(done_page(conn, &mailbox, limit + 1, before)?);
                         rows.sort_by_key(|row| std::cmp::Reverse((row.listed_at, row.id)));
@@ -210,13 +209,12 @@ pub(crate) async fn view(state: &State, params: ViewParams) -> Result<Value, Rpc
         received_at: c.received_at,
         id: c.id,
     });
-    let now = crate::compose::now_ms();
     let account_id = params.account_id;
     let (mut rows, info) = state
         .store
         .read(move |conn| {
             let rows = match mark {
-                Some(mark) => messages::marked(conn, &account_id, mark, now, limit + 1, before)?,
+                Some(mark) => messages::marked(conn, &account_id, mark, limit + 1, before)?,
                 None if replies => messages::invitation_replies(conn, &account_id, limit + 1, before)?,
                 None => messages::invitations(conn, &account_id, limit + 1, before)?,
             };

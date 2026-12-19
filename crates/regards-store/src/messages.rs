@@ -183,9 +183,6 @@ pub fn apply_flags(tx: &Transaction<'_>, mailbox_id: i64, changes: &[FlagChange]
     Ok(changed)
 }
 
-/// Unread messages per folder of an account, by folder id, where it shows
-/// (a message being moved counts in its target). The inbox leaves out what
-/// is set aside or snoozed past `now`, as it does in its list.
 /// The unread messages filed in a folder (not those on their way out of
 /// it), of one Smart Inbox section if asked: for "Mark all as read".
 pub fn unread_in(conn: &Connection, mailbox_id: i64, section: Option<Section>) -> Result<Vec<i64>, StoreError> {
@@ -199,21 +196,23 @@ pub fn unread_in(conn: &Connection, mailbox_id: i64, section: Option<Section>) -
     Ok(ids)
 }
 
+/// Unread messages per folder of an account, by folder id, where it shows
+/// (a message being moved counts in its target). The inbox leaves out what
+/// is set aside or snoozed, as it does in its list ([`inbox_sql`]).
 pub fn unread_counts(
     conn: &Connection,
     account_id: &str,
     inbox_id: Option<i64>,
-    now: i64,
 ) -> Result<std::collections::HashMap<i64, u32>, StoreError> {
     let mut statement = conn.prepare_cached(
         "SELECT COALESCE(m.moving_to, m.mailbox_id) AS shown, COUNT(*) FROM messages m \
          WHERE m.seen = 0 AND m.deleted = 0 AND m.mailbox_id IN (SELECT id FROM mailboxes WHERE account_id = ?1) \
          AND NOT (COALESCE(m.moving_to, m.mailbox_id) IS ?2 AND EXISTS (SELECT 1 FROM marks k \
              WHERE k.account_id = ?1 AND k.message_id = m.message_id_header \
-             AND (k.aside_at IS NOT NULL OR k.snoozed_until > ?3))) \
+             AND (k.aside_at IS NOT NULL OR k.snoozed_until IS NOT NULL))) \
          GROUP BY shown",
     )?;
-    let rows = statement.query_map(params![account_id, inbox_id, now], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    let rows = statement.query_map(params![account_id, inbox_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
@@ -562,30 +561,35 @@ pub fn done_page(
 }
 
 /// The inbox's page query: [`list_sql`] without what account ?5 has set
-/// aside or snoozed past ?6 (now), and with what came back to the inbox (a
-/// snooze that ended, a reminder come due) listed by when it came back, so it
-/// is on top. A reminder shows its message from wherever it is filed (Sent,
-/// usually). Rows end with `listed_at`, the time they are listed by.
+/// aside or snoozed, and with what came back to the inbox (a snooze that
+/// ended, a reminder come due) listed by when it came back, so it is on top.
+/// A reminder shows its message from wherever it is filed (Sent, usually).
+/// Rows end with `listed_at`, the time they are listed by.
+///
+/// A snoozed message is out until the scheduler wakes it, not until its
+/// time: waking marks it unread in the same write (ADR-0011 §3), so it never
+/// shows here still read, as it did between its time and the scheduler's turn.
+/// Reminders already come due that way (`reminded_at`).
 ///
 /// The third half walks the marks of what came back, newest first; a copy in
 /// the inbox is preferred over one elsewhere, and copies on their way out are
 /// left out.
 ///
-/// With `section`, only that Smart Inbox section (?7): the first half then
+/// With `section`, only that Smart Inbox section (?6): the first half then
 /// walks `messages_by_section`.
 fn inbox_sql(sections: &Sections<'_>) -> String {
     // Listed by its own time: not parked, and not come back since it arrived.
     const PLAIN: &str = "NOT EXISTS (SELECT 1 FROM marks k WHERE k.account_id = ?5 \
-        AND k.message_id = messages.message_id_header AND (k.aside_at IS NOT NULL OR k.snoozed_until > ?6 \
+        AND k.message_id = messages.message_id_header AND (k.aside_at IS NOT NULL OR k.snoozed_until IS NOT NULL \
         OR k.reminded_at IS NOT NULL OR k.surfaced_at > messages.received_at))";
-    // Sections from ?7 on: those shown, then the one left out.
+    // Sections from ?6 on: those shown, then the one left out.
     let mut only = String::new();
     if !sections.only.is_empty() {
-        let places: Vec<String> = (0..sections.only.len()).map(|i| format!("?{}", 7 + i)).collect();
+        let places: Vec<String> = (0..sections.only.len()).map(|i| format!("?{}", 6 + i)).collect();
         only = format!("AND messages.section IN ({})", places.join(", "));
     }
     if sections.except.is_some() {
-        only.push_str(&format!(" AND messages.section IS NOT ?{}", 7 + sections.only.len()));
+        only.push_str(&format!(" AND messages.section IS NOT ?{}", 6 + sections.only.len()));
     }
     // A literal, so that unread pages can use the `messages_unseen` index.
     match sections.seen {
@@ -613,7 +617,7 @@ fn inbox_sql(sections: &Sections<'_>) -> String {
                  AND (COALESCE(m.moving_to, m.mailbox_id) = ?1 OR k.reminded_at IS NOT NULL) \
                  ORDER BY COALESCE(m.moving_to, m.mailbox_id) = ?1 DESC, m.id LIMIT 1) \
              WHERE k.account_id = ?5 AND k.surfaced_at IS NOT NULL AND k.aside_at IS NULL \
-             AND (k.snoozed_until IS NULL OR k.snoozed_until <= ?6) \
+             AND k.snoozed_until IS NULL \
              AND (k.reminded_at IS NOT NULL OR k.surfaced_at > messages.received_at) \
              AND (k.surfaced_at, messages.id) < (?2, ?3) {only} \
              ORDER BY k.surfaced_at DESC, messages.id DESC LIMIT ?4) \
@@ -631,18 +635,18 @@ pub fn list(
     list_without_parked(conn, mailbox_id, limit, before, None)
 }
 
-/// [`list`], as the inbox of `parked` (an account, and the time now) is
-/// shown: without what is set aside or snoozed, and with what came back on
-/// top ([`inbox_sql`]). Each message's `listed_at` is its place in the list,
-/// and the cursor's `received_at` is the last one's `listed_at`.
+/// [`list`], as the inbox of the account `parked` is shown: without what is
+/// set aside or snoozed, and with what came back on top ([`inbox_sql`]).
+/// Each message's `listed_at` is its place in the list, and the cursor's
+/// `received_at` is the last one's `listed_at`.
 pub fn list_without_parked(
     conn: &Connection,
     mailbox_id: i64,
     limit: u32,
     before: Option<Cursor>,
-    parked: Option<(&str, i64)>,
+    parked: Option<&str>,
 ) -> Result<Vec<Message>, StoreError> {
-    let Some((account, now)) = parked else {
+    let Some(account) = parked else {
         let (received_at, id) = before.map_or((i64::MAX, i64::MAX), |c| (c.received_at, c.id));
         let messages = conn
             .prepare_cached(&list_sql())?
@@ -651,7 +655,7 @@ pub fn list_without_parked(
             .collect::<Result<Vec<_>, _>>()?;
         return Ok(messages);
     };
-    inbox_page(conn, mailbox_id, limit, before, account, now, &Sections::default())
+    inbox_page(conn, mailbox_id, limit, before, account, &Sections::default())
 }
 
 /// A page of an inbox, as [`list_without_parked`] shows it, of one Smart
@@ -662,7 +666,6 @@ pub fn inbox_page(
     limit: u32,
     before: Option<Cursor>,
     account: &str,
-    now: i64,
     sections: &Sections<'_>,
 ) -> Result<Vec<Message>, StoreError> {
     use rusqlite::types::Value;
@@ -677,7 +680,6 @@ pub fn inbox_page(
         id.into(),
         i64::from(limit).into(),
         account.to_owned().into(),
-        now.into(),
     ];
     values.extend(sections.only.iter().map(|s| Value::from(s.as_str().to_owned())));
     values.extend(sections.except.map(|s| Value::from(s.as_str().to_owned())));
@@ -698,20 +700,20 @@ pub struct Sections<'a> {
 /// Where `listed_at` follows [`COLUMNS`] in [`inbox_sql`].
 const LISTED_AT: usize = COLUMN_COUNT;
 
-/// The account's messages carrying `mark` (snoozed: until after `now`), one per
-/// Message-ID, newest first: the Pinned, Set aside, Snoozed and Reminders views.
+/// The account's messages carrying `mark` (snoozed: until the scheduler
+/// wakes them, as the inbox shows them), one per Message-ID, newest first:
+/// the Pinned, Set aside, Snoozed and Reminders views.
 pub fn marked(
     conn: &Connection,
     account_id: &str,
     mark: crate::marks::Mark,
-    now: i64,
     limit: u32,
     before: Option<Cursor>,
 ) -> Result<Vec<Message>, StoreError> {
     let condition = match mark {
         crate::marks::Mark::Pinned => "k.pinned_at IS NOT NULL",
         crate::marks::Mark::Aside => "k.aside_at IS NOT NULL",
-        crate::marks::Mark::Snoozed => "k.snoozed_until > ?2",
+        crate::marks::Mark::Snoozed => "k.snoozed_until IS NOT NULL",
         crate::marks::Mark::Remind => "k.remind_at IS NOT NULL",
         crate::marks::Mark::Reminded => "k.reminded_at IS NOT NULL",
         crate::marks::Mark::Surfaced => "k.surfaced_at IS NOT NULL",
@@ -725,10 +727,10 @@ pub fn marked(
              SELECT MIN(m.id) FROM messages m JOIN mailboxes b ON b.id = m.mailbox_id \
              JOIN marks k ON k.account_id = b.account_id AND k.message_id = m.message_id_header \
              WHERE b.account_id = ?1 AND m.deleted = 0 AND {condition} GROUP BY m.message_id_header) \
-         AND (received_at, id) < (?3, ?4) ORDER BY received_at DESC, id DESC LIMIT ?5"
+         AND (received_at, id) < (?2, ?3) ORDER BY received_at DESC, id DESC LIMIT ?4"
     ))?;
     let messages = statement
-        .query_map(params![account_id, now, received_at, id, limit], from_row)?
+        .query_map(params![account_id, received_at, id, limit], from_row)?
         .map(|row| row?)
         .collect::<Result<Vec<_>, _>>()?;
     Ok(messages)
@@ -955,7 +957,7 @@ mod tests {
                     let mut statement = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
                     let step = |row: &Row<'_>| row.get::<_, String>(3);
                     let details = if inbox {
-                        statement.query_map(params![1, i64::MAX, i64::MAX, 50, "account", 0], step)?
+                        statement.query_map(params![1, i64::MAX, i64::MAX, 50, "account"], step)?
                     } else {
                         statement.query_map(params![1, i64::MAX, i64::MAX, 50], step)?
                     };
@@ -971,7 +973,7 @@ mod tests {
                     })
                 ))?;
                 let section: Vec<String> = statement
-                    .query_map(params![1, i64::MAX, i64::MAX, 50, "account", 0, "people"], |row| {
+                    .query_map(params![1, i64::MAX, i64::MAX, 50, "account", "people"], |row| {
                         row.get::<_, String>(3)
                     })?
                     .collect::<Result<_, _>>()?;
@@ -1280,7 +1282,7 @@ mod tests {
         assert_eq!(subjects(listed), ["m3", "m2"], "m1 is in m2's row");
         let a = account.clone();
         let page = store
-            .read(move |c| inbox_page(c, inbox, 10, None, &a, 0, &Sections::default()))
+            .read(move |c| inbox_page(c, inbox, 10, None, &a, &Sections::default()))
             .await
             .unwrap();
         assert_eq!(subjects(page), ["m3", "m2"]);
@@ -1291,7 +1293,7 @@ mod tests {
             ..Sections::default()
         };
         let page = store
-            .read(move |c| inbox_page(c, inbox, 10, None, &a, 0, &unread))
+            .read(move |c| inbox_page(c, inbox, 10, None, &a, &unread))
             .await
             .unwrap();
         assert_eq!(subjects(page), ["m3", "m1"]);
@@ -1304,7 +1306,7 @@ mod tests {
             .unwrap();
         let a = account.clone();
         let page = store
-            .read(move |c| inbox_page(c, inbox, 10, None, &a, 0, &Sections::default()))
+            .read(move |c| inbox_page(c, inbox, 10, None, &a, &Sections::default()))
             .await
             .unwrap();
         assert_eq!(subjects(page), ["m3"]);
@@ -1445,7 +1447,7 @@ mod tests {
                     except: None,
                     seen,
                 };
-                let rows = inbox_page(c, mailbox, 50, None, "account", 0, &sections)?;
+                let rows = inbox_page(c, mailbox, 50, None, "account", &sections)?;
                 Ok(rows.into_iter().map(|m| m.subject).collect::<Vec<_>>())
             })
         };
@@ -1489,23 +1491,54 @@ mod tests {
             .await
             .unwrap();
         let subjects = |list: Vec<Message>| list.into_iter().map(|m| m.subject).collect::<Vec<_>>();
+        // The inbox as it is listed, and its unread count.
+        let inbox = move |c: &Connection, a: &str| {
+            let listed = list_without_parked(c, mailbox, 10, None, Some(a))?;
+            let unread = unread_counts(c, a, Some(mailbox))?.get(&mailbox).copied();
+            Ok((listed.into_iter().map(|m| m.subject).collect::<Vec<_>>(), unread))
+        };
+        // m2 is set aside; m3 is snoozed until later. m4's time has passed, but
+        // the scheduler has not woken it: it stays out until it does, since
+        // waking is what marks it unread (it used to show here still read,
+        // between its time and the scheduler's turn). Pinned m1 stays.
         let a = account.clone();
-        let inbox = store
-            .read(move |c| list_without_parked(c, mailbox, 10, None, Some((&a, 1_000))))
-            .await
-            .unwrap();
-        // m2 is set aside and m3 snoozed until later; m4's snooze is over; pinned m1 stays.
-        assert_eq!(subjects(inbox), ["m4", "m1"]);
+        let (listed, unread) = store.read(move |c| inbox(c, &a)).await.unwrap();
+        assert_eq!(listed, ["m1"]);
+        assert_eq!(unread, Some(1));
         assert_eq!(
             subjects(store.read(move |c| list(c, mailbox, 10, None)).await.unwrap()),
             ["m4", "m3", "m2", "m1"],
             "other folders show everything"
         );
-        for (mark, expected) in [(Mark::Pinned, "m1"), (Mark::Aside, "m2"), (Mark::Snoozed, "m3")] {
+        for (mark, expected) in [
+            (Mark::Pinned, &["m1"][..]),
+            (Mark::Aside, &["m2"]),
+            (Mark::Snoozed, &["m4", "m3"]),
+        ] {
             let a = account.clone();
-            let view = store.read(move |c| marked(c, &a, mark, 1_000, 10, None)).await.unwrap();
-            assert_eq!(subjects(view), [expected], "{mark:?}");
+            let view = store.read(move |c| marked(c, &a, mark, 10, None)).await.unwrap();
+            assert_eq!(subjects(view), expected, "{mark:?}");
         }
+
+        // Woken as the scheduler does it: the snooze ends and it comes back, on top.
+        let a = account.clone();
+        store
+            .write(move |tx| {
+                marks::set(tx, &a, "m4@x", Mark::Snoozed, None)?;
+                marks::set(tx, &a, "m4@x", Mark::Surfaced, Some(6_000))
+            })
+            .await
+            .unwrap();
+        let a = account.clone();
+        let (listed, unread) = store.read(move |c| inbox(c, &a)).await.unwrap();
+        assert_eq!(listed, ["m4", "m1"]);
+        assert_eq!(unread, Some(2));
+        let a = account.clone();
+        let snoozed = store
+            .read(move |c| marked(c, &a, Mark::Snoozed, 10, None))
+            .await
+            .unwrap();
+        assert_eq!(subjects(snoozed), ["m3"]);
     }
 
     #[tokio::test]
@@ -1655,7 +1688,7 @@ mod tests {
             let store = store.clone();
             async move {
                 store
-                    .read(move |c| list_without_parked(c, inbox, limit, before, Some((&a, 20_000))))
+                    .read(move |c| list_without_parked(c, inbox, limit, before, Some(&a)))
                     .await
                     .unwrap()
             }
@@ -1759,7 +1792,7 @@ mod tests {
         );
         let a = account.clone();
         let view = store
-            .read(move |c| marked(c, &a, Mark::Remind, 20_000, 10, None))
+            .read(move |c| marked(c, &a, Mark::Remind, 10, None))
             .await
             .unwrap();
         assert_eq!(view.len(), 1);
