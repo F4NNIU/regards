@@ -13,6 +13,7 @@ import {
   listMessages,
   listView,
 } from "./accounts";
+import { arranged, settleOrder, usePendingOrder } from "./accountOrder";
 import { useChanges } from "./changes";
 import { type Draft, type OutboxEntry, listDrafts, listOutbox } from "./compose";
 import { type DaemonStatus, fetchDaemonStatus } from "./daemon";
@@ -33,7 +34,7 @@ export type MailState =
   | { state: "ready"; accounts: AccountMail[] }
   | { state: "failed"; message: string };
 
-/** Every account with its folders and sync state, kept current by the change feed. */
+/** Every account with its folders and sync state, in the order chosen, kept current by the change feed. */
 export function useMail(): MailState {
   const [mail, setMail] = useState<MailState>({ state: "loading" });
   const generation = useRef(0);
@@ -57,7 +58,15 @@ export function useMail(): MailState {
 
   useEffect(refresh, [refresh]);
   useChanges(refresh);
-  return mail;
+  // A new order shows at once, before the daemon lists the accounts in it.
+  const order = usePendingOrder();
+  useEffect(() => {
+    if (mail.state === "ready") settleOrder(mail.accounts.map((entry) => entry.account.id));
+  }, [mail]);
+  return useMemo(
+    () => (mail.state === "ready" && order ? { ...mail, accounts: arranged(mail.accounts, (entry) => entry.account.id, order) } : mail),
+    [mail, order],
+  );
 }
 
 /** Where a list reads messages from (a folder, or an account's pinned ones, say), a page at a time. */

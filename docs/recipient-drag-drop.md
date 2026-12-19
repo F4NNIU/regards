@@ -156,19 +156,22 @@ the double click with that. The browser is kept out by CSS instead:
 
 Press a chip, leave the window, release out there: no `pointerup` ever arrives,
 so the wait stays. A `pointermove` past 5px would then start a drag no button is
-behind, and nothing would end it. `moved()` reads `buttons & 1` and stops on a
+behind, and nothing would end it. `awaitDrag()` (pointerDrag.ts) reads `buttons & 1` and stops on a
 pointer that only hovers, before it measures the distance.
 
 ## 6. Modules
 
 ```
-AddressInput.tsx      the chip's pointerdown, the 5px threshold, the keys, what a drag looks like
+AddressInput.tsx      the chip's pointerdown (awaitDrag: the 5px threshold), the keys, what a drag looks like
         │ onDragBegin(drag, chip, event)
         ▼
 useRecipientDrag.ts   one session, the ghost's copy, a place turned into one onDrop, cleared on unmount
         │ recipientDragSession({…})
         ▼
-recipientDrag.ts      fieldAt / dropIndexAt / sameDrop, and the session: ghost, frames, Escape, clearing
+recipientDrag.ts      fieldAt / dropIndexAt / sameDrop, and the session for a chip
+        │ pointerDragSession({…, same: sameDrop})
+        ▼
+pointerDrag.ts        the session: ghost, frames, Escape, scroll, clearing; awaitDrag() before it
         │
         ▼
 recipientMoves.ts     moveRecipient(): the fields' text, written anew
@@ -178,8 +181,9 @@ recipientMoves.ts     moveRecipient(): the fields' text, written anew
 |---|---|
 | `recipientMoves.ts` | `RecipientField`, `RecipientFields`, `RecipientDrag`, `recipientKey()`, `moveRecipient()`, `RECIPIENT_ORDER`. |
 | `recipientDrag.ts` | `fieldAt()` (the element stack), `dropIndexAt()` (by line), `sameDrop()`, `recipientDragSession()`. |
+| `pointerDrag.ts` | `pointerDragSession()`: the ghost moved on every `pointermove`, the place found once a frame (and again on scroll), found again on release, Escape, `pointercancel`, window blur, one `dispose()`. `awaitDrag()`: 5px with the button still down. Account cards and rows are dragged with the same two (`useAccountDrag.ts`). |
 | `useRecipientDrag.ts` | `active` (the drag and its place), `begin()`: copies the chip into a ghost, opens one session, hands the place to `onDrop`; `dispose()` on unmount. |
-| `AddressInput.tsx` | `pickUp()`: left button, not the ×, 5px before `onDragBegin`; `moved()`: nothing starts on a pointer with no button behind it. `chipKeys()`: `Mod`+arrows. `.dragging` / `.drop-target` / the landing line, from `activeDrag`. |
+| `AddressInput.tsx` | `pickUp()`: left button, not the ×, then `awaitDrag()`: 5px before `onDragBegin`, and nothing starts on a pointer with no button behind it. `chipKeys()`: `Mod`+arrows. `.dragging` / `.drop-target` / the landing line, from `activeDrag`. |
 | `Composer.tsx` | `useRecipientDrag()`; `move()` writes the three fields in one `setFields`, and nothing when `moveRecipient()` gives `null`; picking up and the keyboard both show Cc and Bcc; the focus goes back to the person after a keyboard move; the move is announced. |
 | `styles.css` | the chip's `cursor: grab`, `touch-action`, `user-select`, `-webkit-user-drag`; `.dragging`, `.ghost`, `.drop-target` and the landing line — a tint and the line only, never the height of `.address-line`, or the chips shift under the pointer. |
 | `i18n-fr.ts`, `i18n-zh.ts` | `"{person} moved to {field}."`; the two tables must hold the same keys (a test checks). |

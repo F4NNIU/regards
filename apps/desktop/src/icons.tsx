@@ -123,6 +123,17 @@ const PATHS = {
       <path d="M20 12H10a6 6 0 0 0-6 6v1" />
     </>
   ),
+  /** Six dots: what can be dragged to another place. */
+  grip: (
+    <>
+      <circle cx="9" cy="6" r="1.6" fill="currentColor" stroke="none" />
+      <circle cx="15" cy="6" r="1.6" fill="currentColor" stroke="none" />
+      <circle cx="9" cy="12" r="1.6" fill="currentColor" stroke="none" />
+      <circle cx="15" cy="12" r="1.6" fill="currentColor" stroke="none" />
+      <circle cx="9" cy="18" r="1.6" fill="currentColor" stroke="none" />
+      <circle cx="15" cy="18" r="1.6" fill="currentColor" stroke="none" />
+    </>
+  ),
   more: (
     <>
       <circle cx="5.5" cy="12" r="1.3" fill="currentColor" stroke="none" />

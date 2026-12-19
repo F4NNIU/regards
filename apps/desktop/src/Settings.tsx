@@ -1,5 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { type AccountSummary, removeAccount, syncAccount, updateAccount } from "./accounts";
+import { inZone, moved, reorderAccounts } from "./accountOrder";
+import { type AccountDragLook, useAccountDrag } from "./useAccountDrag";
 import { AccountContacts } from "./AccountContacts";
 import { AccountFolders } from "./AccountFolders";
 import { AgentActivity } from "./AgentActivity";
@@ -198,19 +200,65 @@ export function Settings({
   );
 }
 
-function AccountsTab({ mail, confirm }: { mail: MailState; confirm: (request: ConfirmRequest) => Promise<boolean> }) {
+/** Where Settings' account cards are dragged among themselves. */
+const CARDS = "settings";
+
+export function AccountsTab({ mail, confirm }: { mail: MailState; confirm: (request: ConfirmRequest) => Promise<boolean> }) {
   const [adding, setAdding] = useState(false);
   const accounts = mail.state === "ready" ? mail.accounts : [];
+  const ids = accounts.map((entry) => entry.account.id);
+  // The card just moved lights up a moment, so the eye finds where it went.
+  const [lit, setLit] = useState<string | null>(null);
+  const unlit = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(unlit.current), []);
+  const [orderError, setOrderError] = useState<string | null>(null);
+  const order = (next: string[], id: string) => {
+    setOrderError(null);
+    setLit(id);
+    clearTimeout(unlit.current);
+    unlit.current = setTimeout(() => setLit(null), 700);
+    reorderAccounts(next).catch((error: unknown) => setOrderError(String(error)));
+  };
+  const drag = useAccountDrag(order);
+  const many = accounts.length > 1;
   return (
     <>
       <h3>{t("Accounts")}</h3>
       {mail.state === "failed" && <p className="error" role="alert">{mail.message}</p>}
       {accounts.length > 0 && (
         <ul className="account-list">
-          {accounts.map((entry) => (
-            <AccountRow key={entry.account.id} entry={entry} confirm={confirm} many={accounts.length > 1} />
-          ))}
+          {accounts.map((entry) => {
+            const id = entry.account.id;
+            const step = (by: -1 | 1) => {
+              const next = moved(ids, id, by);
+              return next ? () => order(next, id) : null;
+            };
+            return (
+              <AccountRow
+                key={id}
+                entry={entry}
+                confirm={confirm}
+                many={many}
+                order={
+                  many
+                    ? {
+                        handle: (label: string, look: AccountDragLook) => drag.handle(CARDS, id, label, look),
+                        carried: drag.carried?.id === id,
+                        lit: lit === id,
+                        up: step(-1),
+                        down: step(1),
+                      }
+                    : null
+                }
+              />
+            );
+          })}
         </ul>
+      )}
+      {orderError && (
+        <p className="error" role="alert">
+          {orderError}
+        </p>
       )}
       {adding ? (
         <AddAccount onDone={() => setAdding(false)} onCancel={() => setAdding(false)} />
@@ -475,15 +523,31 @@ function AccountName({ account }: { account: AccountSummary }) {
   );
 }
 
+/** Moving a card among the others: by dragging it, or Move up and Move down in its ⋯ menu. */
+interface CardOrder {
+  /** Props that make the card the handle it is dragged by. */
+  handle: (label: string, look: AccountDragLook) => object;
+  /** Being dragged: faint in its place. */
+  carried: boolean;
+  /** Just moved: lit a moment. */
+  lit: boolean;
+  /** One place up, or down; null at that end. */
+  up: (() => void) | null;
+  down: (() => void) | null;
+}
+
 function AccountRow({
   entry,
   confirm,
   many,
+  order,
 }: {
   entry: AccountMail;
   confirm: (request: ConfirmRequest) => Promise<boolean>;
   /** Several accounts: the unified inbox can leave this one out. */
   many: boolean;
+  /** With several accounts: how this one moves among them. */
+  order: CardOrder | null;
 }) {
   const { account, sync } = entry;
   const [syncing, setSyncing] = useState(false);
@@ -546,10 +610,16 @@ function AccountRow({
               ? t("Synced at {time}", { time: new Date(sync.last_success_at).toLocaleTimeString(appLocale()) })
               : t("Not synced yet");
   const name = account.display_name || account.email;
+  // What opens under the card is part of its place: a card dropped there goes past it all.
+  const zone = order ? inZone(CARDS, account.id) : {};
 
   return (
     <>
-    <li className="account-row account-card">
+    <li
+      className={["account-row account-card", order ? "movable" : "", order?.carried ? "carried" : "", order?.lit ? "lit" : ""].join(" ").trim()}
+      {...(order ? order.handle(name, "card") : {})}
+    >
+      {order && <Icon name="grip" size={16} className="account-grip" />}
       <Avatar person={{ name: account.display_name, address: account.email }} size="lg" ring />
       <div className="account-text">
         <strong>{name}</strong>
@@ -605,6 +675,13 @@ function AccountRow({
               anchor: anchorOf(event.currentTarget, "end"),
               label: t("More actions for {account}", { account: name }),
               entries: [
+                ...(order
+                  ? [
+                      { label: t("Move up"), icon: "chevronUp" as const, disabled: !order.up, onSelect: () => order.up?.() },
+                      { label: t("Move down"), icon: "chevronDown" as const, disabled: !order.down, onSelect: () => order.down?.() },
+                      "separator" as const,
+                    ]
+                  : []),
                 { label: addresses ? t("Hide addresses") : t("Addresses"), icon: "people", onSelect: () => setAddresses(!addresses) },
                 { label: options ? t("Hide details") : t("Details"), icon: "settings", onSelect: () => setOptions(!options) },
                 "separator",
@@ -619,17 +696,17 @@ function AccountRow({
       {menu && <Menu request={menu} onClose={() => setMenu(null)} />}
     </li>
     {oauth.flow && (
-      <li>
+      <li {...zone}>
         <OauthWaiting flow={oauth.flow} onCancel={oauth.cancel} />
       </li>
     )}
     {addresses && (
-      <li>
+      <li {...zone}>
         <IdentitiesEditor accountId={account.id} />
       </li>
     )}
     {options && (
-      <li className="account-options">
+      <li className="account-options" {...zone}>
         <AccountName account={account} />
         {!provider && <AccountLogin key={password} account={account} open={password > 0 ? "password" : null} />}
         <label className="account-title">

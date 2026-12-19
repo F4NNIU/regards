@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // The sidebar rendered: each account's folders, in the three ways Settings › Appearance offers.
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AccountSummary, MailboxSummary } from "./accounts";
 import type { AccountMail } from "./mail";
@@ -14,6 +14,8 @@ const { DEFAULT_PREFS, setPrefs } = await import("./prefs");
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
+  document.body.className = "";
   setPrefs({ sidebarAccounts: DEFAULT_PREFS.sidebarAccounts });
 });
 
@@ -44,7 +46,7 @@ const full = account("full", "work@example.org", [
   box(15, "Clients/Schools"),
 ]);
 
-function show(prefs: Partial<SidebarPrefs> = {}) {
+function show(prefs: Partial<SidebarPrefs> = {}, onReorderAccounts?: (ids: string[]) => void) {
   const onView = vi.fn<(view: View) => void>();
   const changes = {
     star: vi.fn(),
@@ -83,6 +85,7 @@ function show(prefs: Partial<SidebarPrefs> = {}) {
       onNewFolder={onNewFolder}
       onAddAccount={vi.fn()}
       onCopyAddress={onCopyAddress}
+      onReorderAccounts={onReorderAccounts}
     />,
   );
   return { onView, changes, onNewFolder, onMenu, onCopyAddress, onSettings };
@@ -203,5 +206,129 @@ describe("under the inbox", () => {
     fireEvent.click(screen.getAllByRole("button", { name: "Show accounts" })[0]);
     expect(screen.getByText("Clients")).toBeTruthy();
     expect(screen.getByText("Junk")).toBeTruthy();
+  });
+});
+
+type Place = { left: number; top: number; right: number; bottom: number };
+
+/** Lay each account's rows out here: jsdom lays out nothing. */
+function layOut(places: Record<string, Place>) {
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const id = this.getAttribute("data-account-id");
+    const place = (id && places[id]) || { left: 0, top: 0, right: 0, bottom: 0 };
+    return { ...place, width: place.right - place.left, height: place.bottom - place.top, x: place.left, y: place.top, toJSON: () => ({}) } as DOMRect;
+  });
+}
+
+const pointer = (type: string, x: number, y: number, buttons: number) =>
+  new PointerEvent(type, { clientX: x, clientY: y, pointerId: 1, isPrimary: true, buttons, bubbles: true, cancelable: true });
+
+/** Press `handle`, move past the 5px a click allows, then on to (x, y). */
+function carry(handle: Element, x: number, y: number) {
+  fireEvent.pointerDown(handle, { button: 0, buttons: 1, isPrimary: true, pointerId: 1, clientX: 10, clientY: 10 });
+  act(() => {
+    window.dispatchEvent(pointer("pointermove", 10, 30, 1));
+    window.dispatchEvent(pointer("pointermove", x, y, 1));
+  });
+}
+/** The place under the pointer is found in the next frame. */
+const frame = () => act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+const letGo = (x: number, y: number) => act(() => void window.dispatchEvent(pointer("pointerup", x, y, 0)));
+
+describe("the order of the accounts", () => {
+  it("moves an account up or down from its menu, not past either end", () => {
+    const onReorderAccounts = vi.fn();
+    const { onMenu } = show({}, onReorderAccounts);
+    const request = rightClick(screen.getByTitle("hello@example.org"), onMenu);
+    expect(request.entries.map((one) => (one === "separator" ? "—" : one.label))).toEqual([
+      "Copy address",
+      "New folder…",
+      "—",
+      "Move up",
+      "Move down",
+      "—",
+      "Account settings…",
+    ]);
+    expect(entry(request, "Move up").disabled).toBe(true);
+    entry(request, "Move down").onSelect();
+    expect(onReorderAccounts).toHaveBeenCalledWith(["full", "small"]);
+  });
+
+  it("drags an account below another in the list of accounts, its folders with it", async () => {
+    const onReorderAccounts = vi.fn();
+    const { changes } = show({}, onReorderAccounts);
+    layOut({ small: { left: 0, top: 0, right: 200, bottom: 60 }, full: { left: 0, top: 70, right: 200, bottom: 200 } });
+    const head = screen.getByTitle("hello@example.org");
+    carry(head, 100, 190);
+    expect(document.querySelector(".account-ghost.row > .avatar")).not.toBeNull();
+    expect(document.querySelector(".account-ghost.row > :not(.avatar)")?.textContent).toBe("hello@example.org");
+    expect(head.classList.contains("carried")).toBe(true);
+    await frame();
+    expect(document.querySelector<HTMLElement>(".account-drop-line")?.hidden).toBe(false);
+    letGo(100, 190);
+    expect(onReorderAccounts).toHaveBeenCalledWith(["full", "small"]);
+    expect(document.querySelector(".account-ghost")).toBeNull();
+    expect(document.querySelector(".account-drop-line")).toBeNull();
+    expect(document.body.classList.contains("dragging-account")).toBe(false);
+    // Let go over the account it was picked up from: no click opens it.
+    fireEvent.click(head);
+    expect(changes.fold).not.toHaveBeenCalled();
+  });
+
+  it("moves nothing let go where the account already is, or far from the accounts", async () => {
+    const onReorderAccounts = vi.fn();
+    show({}, onReorderAccounts);
+    layOut({ small: { left: 0, top: 0, right: 200, bottom: 60 }, full: { left: 0, top: 70, right: 200, bottom: 200 } });
+    const head = screen.getByTitle("hello@example.org");
+    carry(head, 100, 40);
+    await frame();
+    expect(document.querySelector<HTMLElement>(".account-drop-line")?.hidden).toBe(true);
+    letGo(100, 40);
+    carry(head, 600, 190);
+    letGo(600, 190);
+    expect(onReorderAccounts).not.toHaveBeenCalled();
+  });
+
+  it("is called off by Escape, and the button let go after it clicks nothing", () => {
+    const onReorderAccounts = vi.fn();
+    const { changes } = show({}, onReorderAccounts);
+    layOut({ small: { left: 0, top: 0, right: 200, bottom: 60 }, full: { left: 0, top: 70, right: 200, bottom: 200 } });
+    const head = screen.getByTitle("hello@example.org");
+    carry(head, 100, 190);
+    act(() => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    expect(document.querySelector(".account-ghost")).toBeNull();
+    letGo(10, 10);
+    fireEvent.click(head);
+    expect(onReorderAccounts).not.toHaveBeenCalled();
+    expect(changes.fold).not.toHaveBeenCalled();
+  });
+
+  it("still opens an account clicked once the drag is over", async () => {
+    const { changes } = show({}, vi.fn());
+    layOut({ small: { left: 0, top: 0, right: 200, bottom: 60 }, full: { left: 0, top: 70, right: 200, bottom: 200 } });
+    const head = screen.getByTitle("hello@example.org");
+    carry(head, 100, 190);
+    letGo(100, 190);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    fireEvent.click(head);
+    expect(changes.fold).toHaveBeenCalledWith("small", false);
+  });
+
+  it("drags a picture along the row, one account at a time", () => {
+    setPrefs({ sidebarAccounts: "switcher" });
+    const onReorderAccounts = vi.fn();
+    show({}, onReorderAccounts);
+    layOut({ small: { left: 40, top: 0, right: 66, bottom: 26 }, full: { left: 72, top: 0, right: 98, bottom: 26 } });
+    carry(screen.getByRole("button", { name: "work@example.org" }), 45, 13);
+    expect(document.querySelector(".account-ghost.picture")).not.toBeNull();
+    letGo(45, 13);
+    expect(onReorderAccounts).toHaveBeenCalledWith(["full", "small"]);
+  });
+
+  it("cannot be changed without somewhere to save it", () => {
+    const { onMenu } = show();
+    const request = rightClick(screen.getByTitle("hello@example.org"), onMenu);
+    expect(request.entries.some((one) => one !== "separator" && one.label === "Move up")).toBe(false);
+    expect(screen.getByTitle("hello@example.org").getAttribute("data-account-zone")).toBeNull();
   });
 });
