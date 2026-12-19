@@ -36,10 +36,10 @@ use regards_core::secret::Secret;
 use regards_ipc::launcher::{self, Connected, LaunchError, Launcher};
 use regards_ipc::protocol::{
     AccessGrantParams, AccessRequestListResult, AccessRequestRef, AccessRequestView, AccountAddParams,
-    AccountLoginParams, AccountRef, AccountRemoveParams, AccountSummary, AccountUpdateParams, AgentAccess,
-    AgentAccessParams, AgentActivityParams, AgentActivityResult, AgentSendParams, AsideParams, AttachmentFiles,
-    AttachmentPreview, AttachmentRef, AttachmentSaveAllParams, AttachmentSaveParams, CheckedServer, ClientKind,
-    ConnectionSecurity, ConversationIdsResult, CopyResult, DeleteResult, DiscoverParams, DiscoverResult,
+    AccountLoginParams, AccountOrderParams, AccountRef, AccountRemoveParams, AccountSummary, AccountUpdateParams,
+    AgentAccess, AgentAccessParams, AgentActivityParams, AgentActivityResult, AgentSendParams, AsideParams,
+    AttachmentFiles, AttachmentPreview, AttachmentRef, AttachmentSaveAllParams, AttachmentSaveParams, CheckedServer,
+    ClientKind, ConnectionSecurity, ConversationIdsResult, CopyResult, DeleteResult, DiscoverParams, DiscoverResult,
     DraftAttachFileParams, DraftAttachImageParams, DraftCreateParams, DraftDetachParams, DraftForwardParams,
     DraftImageAttached, DraftImagesResult, DraftListParams, DraftListResult, DraftRef, DraftReplyParams,
     DraftSendParams, DraftSendResult, DraftSetFromParams, DraftUpdateParams, DraftUseTemplateParams, DraftView,
@@ -922,6 +922,16 @@ async fn account_update(bridge: State<'_, Bridge>, id: String, display_name: Str
     let mut client = bridge.connect().await?.client;
     client
         .call(methods::ACCOUNT_UPDATE, AccountUpdateParams { id, display_name })
+        .await
+        .map_err(describe)
+}
+
+/// Puts the accounts in this order; answers with them in it.
+#[tauri::command]
+async fn account_reorder(bridge: State<'_, Bridge>, ids: Vec<String>) -> Result<Vec<AccountSummary>, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(methods::ACCOUNT_REORDER, AccountOrderParams { ids })
         .await
         .map_err(describe)
 }
@@ -2648,6 +2658,7 @@ fn main() {
             prefetch_get,
             prefetch_set,
             account_set_auto_copy,
+            account_reorder,
             mail_app::mail_app_status,
             mail_app::make_mail_app,
             badge::badge_settings,

@@ -5,10 +5,10 @@
 use crate::{State, sender, sync};
 use regards_imap::{ImapError, ImapServer};
 use regards_ipc::protocol::{
-    AccountAddParams, AccountCheckDetails, AccountCheckFailure, AccountLoginParams, AccountRef, AccountRemoveParams,
-    AccountResyncResult, AccountSummary, AccountUpdateParams, AgentAccess, AgentAccessParams, AgentSendParams,
-    AutoCopyParams, CheckedServer, ConnectionSecurity, MailboxListResult, MailboxSummary, RpcError, ServerSettings,
-    SignIn, SyncResult, codes,
+    AccountAddParams, AccountCheckDetails, AccountCheckFailure, AccountLoginParams, AccountOrderParams, AccountRef,
+    AccountRemoveParams, AccountResyncResult, AccountSummary, AccountUpdateParams, AgentAccess, AgentAccessParams,
+    AgentSendParams, AutoCopyParams, CheckedServer, ConnectionSecurity, MailboxListResult, MailboxSummary, RpcError,
+    ServerSettings, SignIn, SyncResult, codes,
 };
 use regards_smtp::{Credentials, SubmitError};
 use regards_store::StoreError;
@@ -202,6 +202,18 @@ pub(crate) async fn update(state: &State, params: AccountUpdateParams) -> Result
         .value
         .ok_or_else(|| RpcError::new(codes::NOT_FOUND, "no such account"))?;
     summary_of(state, renamed).await
+}
+
+/// `account.reorder`: the order every screen lists the accounts in. Answers
+/// with the accounts in their new order.
+pub(crate) async fn reorder(state: &State, params: AccountOrderParams) -> Result<Value, RpcError> {
+    let ids = params.ids;
+    state
+        .store
+        .write(move |tx| accounts::reorder(tx, &ids))
+        .await
+        .map_err(store_error)?;
+    list(state, false).await
 }
 
 /// `account.set_login`: a password account's new user name, password or

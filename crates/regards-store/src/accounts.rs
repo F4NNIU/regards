@@ -253,6 +253,23 @@ pub fn set_auto_copy(tx: &Transaction<'_>, id: &str, copy: Option<&AutoCopy>) ->
     Ok(changed > 0)
 }
 
+/// Put the accounts in this order, the one every screen lists them in. Ids
+/// that name no account are skipped; accounts left out keep their order after these.
+pub fn reorder(tx: &Transaction<'_>, ids: &[String]) -> Result<(), StoreError> {
+    let known: Vec<String> = list(tx)?.into_iter().map(|account| account.id).collect();
+    let mut ordered: Vec<&String> = Vec::with_capacity(known.len());
+    for id in ids.iter().filter(|id| known.contains(id)).chain(&known) {
+        if !ordered.contains(&id) {
+            ordered.push(id);
+        }
+    }
+    let mut statement = tx.prepare_cached("UPDATE accounts SET position = ?2 WHERE id = ?1")?;
+    for (position, id) in ordered.into_iter().enumerate() {
+        statement.execute(params![id, position as i64])?;
+    }
+    Ok(())
+}
+
 /// Rename an account. Its identity for its own address follows when it
 /// still had the old name (not one set for it). `None` if there is no such account.
 pub fn rename(tx: &Transaction<'_>, id: &str, display_name: &str) -> Result<Option<Account>, StoreError> {
@@ -423,6 +440,42 @@ mod tests {
             },
             imap_capabilities: vec!["IMAP4rev1".into(), "IDLE".into()],
         }
+    }
+
+    #[tokio::test]
+    async fn reorder_keeps_the_order_given_and_the_rest_after() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = Store::open(&DataDirs::at(temp.path())).await.unwrap();
+        let mut ids = Vec::new();
+        for email in ["ada@example.test", "bob@example.test", "cy@example.test"] {
+            ids.push(
+                store
+                    .write(move |tx| insert(tx, new_account(email)))
+                    .await
+                    .unwrap()
+                    .value
+                    .id,
+            );
+        }
+        let emails = |accounts: Vec<Account>| accounts.into_iter().map(|account| account.email).collect::<Vec<_>>();
+
+        // Cy first, Ada next; an unknown id and a repeat change nothing; Bob keeps his place after them.
+        let wanted = vec![ids[2].clone(), "no-such-id".into(), ids[0].clone(), ids[2].clone()];
+        store.write(move |tx| reorder(tx, &wanted)).await.unwrap();
+        assert_eq!(
+            emails(store.read(list).await.unwrap()),
+            ["cy@example.test", "ada@example.test", "bob@example.test"]
+        );
+        let positions: Vec<i64> = store.read(list).await.unwrap().iter().map(|a| a.position).collect();
+        assert_eq!(positions, [0, 1, 2]);
+
+        // A new account comes last.
+        let dee = store
+            .write(|tx| insert(tx, new_account("dee@example.test")))
+            .await
+            .unwrap()
+            .value;
+        assert_eq!(dee.position, 3);
     }
 
     #[tokio::test]

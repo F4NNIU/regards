@@ -1,6 +1,7 @@
 //! Identities end to end (plan §5.9), against fake IMAP and SMTP servers: an
 //! account sends as its own address or an alias, each with its signature,
-//! and a draft's signature follows when it changes who it is from.
+//! and a draft's signature follows when it changes who it is from. Also the
+//! accounts' own name and the order the app lists them in.
 
 #[path = "../../regards-imap/tests/support/fake_imap.rs"]
 mod fake_imap;
@@ -12,10 +13,10 @@ mod world;
 use regards_core::headers::{self, Person};
 use regards_daemon::DEFAULT_LATE_SEND_GRACE;
 use regards_ipc::protocol::{
-    AccountRef, AccountSummary, AccountUpdateParams, AgentAccess, AgentAccessParams, AutoCopy, AutoCopyParams,
-    CopyKind, DraftCheckResult, DraftCreateParams, DraftRef, DraftSendParams, DraftSendResult, DraftSetFromParams,
-    DraftUpdateParams, DraftView, IdentityListResult, IdentityRef, IdentitySaveParams, IdentityView, SendCheck, codes,
-    methods,
+    AccountOrderParams, AccountRef, AccountSummary, AccountUpdateParams, AgentAccess, AgentAccessParams, AutoCopy,
+    AutoCopyParams, CopyKind, DraftCheckResult, DraftCreateParams, DraftRef, DraftSendParams, DraftSendResult,
+    DraftSetFromParams, DraftUpdateParams, DraftView, IdentityListResult, IdentityRef, IdentitySaveParams,
+    IdentityView, SendCheck, codes, methods,
 };
 use regards_ipc::{Client, ClientError};
 use serde_json::Value;
@@ -496,6 +497,46 @@ async fn a_draft_says_what_to_ask_before_it_goes() {
                 .await
         ),
         codes::NOT_FOUND
+    );
+    handle.abort();
+}
+
+#[tokio::test]
+async fn accounts_keep_the_order_the_app_gives_them() {
+    let world = World::new(DEFAULT_LATE_SEND_GRACE).await;
+    let Running {
+        endpoint,
+        mut desktop,
+        handle,
+    } = world.start().await;
+    let ada = world.add_account(&mut desktop).await;
+    let bob = world.add_account_as(&mut desktop, "Bob", "bob@example.test").await;
+    let cy = world.add_account_as(&mut desktop, "Cy", "cy@example.test").await;
+    let emails = |listed: Vec<AccountSummary>| listed.into_iter().map(|a| a.email).collect::<Vec<_>>();
+    let listed: Vec<AccountSummary> = desktop.call(methods::ACCOUNT_LIST, Value::Null).await.unwrap();
+    assert_eq!(
+        emails(listed),
+        ["ada@example.test", "bob@example.test", "cy@example.test"]
+    );
+
+    // Cy, then Ada; an unknown id is skipped and Bob, left out, comes after them.
+    let order = AccountOrderParams {
+        ids: vec![cy.id.clone(), "nobody".into(), ada.id.clone()],
+    };
+    let reordered: Vec<AccountSummary> = desktop.call(methods::ACCOUNT_REORDER, order).await.unwrap();
+    let wanted = ["cy@example.test", "ada@example.test", "bob@example.test"];
+    assert_eq!(emails(reordered), wanted);
+    let listed: Vec<AccountSummary> = desktop.call(methods::ACCOUNT_LIST, Value::Null).await.unwrap();
+    assert_eq!(emails(listed), wanted);
+
+    // Only the app orders them.
+    let mut agent = Client::connect(&endpoint, regards_ipc::protocol::ClientKind::Mcp)
+        .await
+        .unwrap();
+    let order = AccountOrderParams { ids: vec![bob.id] };
+    assert_eq!(
+        code(agent.call::<_, Value>(methods::ACCOUNT_REORDER, order).await),
+        codes::FORBIDDEN
     );
     handle.abort();
 }

@@ -103,6 +103,7 @@ async fn agents_cannot_add_or_remove_accounts() {
     for (method, body) in [
         (methods::ACCOUNT_ADD, add),
         (methods::ACCOUNT_REMOVE, json!({ "id": "x" })),
+        (methods::ACCOUNT_REORDER, json!({ "ids": ["x"] })),
         (
             methods::ACCOUNT_SET_LOGIN,
             json!({ "id": "x", "imap": { "host": "h", "port": 993, "security": "tls" },
