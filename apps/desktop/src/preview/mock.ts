@@ -1275,6 +1275,13 @@ function handle(cmd: string, args: Args): unknown {
       changed();
       return { auto_copy: args.autoCopy ?? null };
     }
+    case "account_reorder": {
+      const wanted = (args.ids as string[]).filter((id) => accounts.some((a) => a.account.id === id));
+      const order = [...new Set([...wanted, ...accounts.map((a) => a.account.id)])];
+      accounts.sort((a, b) => order.indexOf(a.account.id) - order.indexOf(b.account.id));
+      changed();
+      return accounts.map((a) => a.account);
+    }
     case "account_update": {
       const owner = accounts.find((a) => a.account.id === args.id);
       if (!owner) throw "No such account.";

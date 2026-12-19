@@ -132,6 +132,14 @@ export function updateAccount(id: string, displayName: string): Promise<AccountS
 }
 
 /**
+ * The order every screen lists the accounts in, first to last; any left out
+ * keep their order after these. Answers with the accounts in their new order.
+ */
+export function saveAccountOrder(ids: string[]): Promise<AccountSummary[]> {
+  return invoke<AccountSummary[]>("account_reorder", { ids });
+}
+
+/**
  * A password account's new sign-in. `password: null` keeps the one it has,
  * so only the servers or user name change. IMAP always uses TLS.
  */

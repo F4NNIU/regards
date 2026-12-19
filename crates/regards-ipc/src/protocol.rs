@@ -47,6 +47,9 @@ pub mod methods {
     pub const ACCOUNT_REMOVE: &str = "account.remove";
     /// Rename an account; the name it sends with follows if it was the same. `ui` only.
     pub const ACCOUNT_UPDATE: &str = "account.update";
+    /// The order accounts are listed in, by the app and to agents alike.
+    /// `ui` only.
+    pub const ACCOUNT_REORDER: &str = "account.reorder";
     /// A password account's new sign-in (user name, password, servers),
     /// checked with its IMAP server before it is kept. `ui` only.
     pub const ACCOUNT_SET_LOGIN: &str = "account.set_login";
@@ -762,6 +765,13 @@ pub struct AccountUpdateParams {
     pub id: String,
     /// Empty: the address.
     pub display_name: String,
+}
+
+/// Parameters of [`methods::ACCOUNT_REORDER`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountOrderParams {
+    /// Account ids, first to last; any left out keep their order after these.
+    pub ids: Vec<String>,
 }
 
 /// Parameters of [`methods::ACCOUNT_SET_LOGIN`]. `Debug` redacts the password.
