@@ -314,6 +314,10 @@ export function RichEditor({
       // Send's keys (Cmd/Ctrl+Enter, with Shift and Done, unless changed) before the
       // editor's own: a line break would otherwise take Cmd/Ctrl+Enter.
       handleKeyDown: (view, event) => {
+        // An input method's committing Enter is not a new paragraph: WebKit
+        // ends the composition before this keydown, so isComposing is false
+        // there, but keyCode 229 still marks it (see ime.ts).
+        if (event.key === "Enter" && composing(event)) return true;
         if (pressedNames(event).includes("Mod+Shift+V")) {
           pasteAsPlainText(view, pasted);
           return false;
