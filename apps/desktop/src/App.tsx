@@ -1119,7 +1119,15 @@ export function App() {
   const writeTo = (person: Person, accountId: string) =>
     startDraft(
       newDraft(accountId).then((draft) =>
-        saveDraft({ id: draft.id, to: [person], cc: [], bcc: [], subject: "", body: "", html: null }),
+        saveDraft({
+          id: draft.id,
+          to: [person],
+          cc: draft.cc,
+          bcc: draft.bcc,
+          subject: draft.subject,
+          body: draft.body,
+          html: draft.html,
+        }),
       ),
       "full",
     );
