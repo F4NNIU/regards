@@ -4645,6 +4645,13 @@ body.dragging-recipient .address-chip-name {
   outline: none;
 }
 
+/* The chip's 24px line-height reaches the avatar through `font: inherit` on
+   the name button. The 20px circle needs its own line-height so its initials
+   stay centred instead of sitting 2px low. */
+.address-chip .avatar {
+  line-height: 1;
+}
+
 .address-chip-remove {
   display: grid;
   place-items: center;
