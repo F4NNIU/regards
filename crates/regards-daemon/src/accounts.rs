@@ -602,7 +602,6 @@ fn invalid(message: &str) -> RpcError {
 pub(crate) async fn mailboxes(state: &State, params: AccountRef) -> Result<Value, RpcError> {
     ensure_exists(state, &params.account_id).await?;
     let id = params.account_id.clone();
-    let now = crate::compose::now_ms();
     let (stored, unread) = state
         .store
         .read(move |conn| {
@@ -611,7 +610,7 @@ pub(crate) async fn mailboxes(state: &State, params: AccountRef) -> Result<Value
                 .iter()
                 .find(|m| m.role == Some(regards_core::mailbox::Role::Inbox))
                 .map(|m| m.id);
-            let unread = regards_store::messages::unread_counts(conn, &id, inbox, now)?;
+            let unread = regards_store::messages::unread_counts(conn, &id, inbox)?;
             Ok((stored, unread))
         })
         .await
