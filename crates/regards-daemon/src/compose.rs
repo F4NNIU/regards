@@ -1337,9 +1337,30 @@ pub(crate) async fn send_again(state: &State, params: OutboxRef) -> Result<Value
     Ok(json!({ "queued": true }))
 }
 
-/// `outbox.dismiss`: forget a failed or uncertain message. A failed one's
-/// draft is kept for a while, so Undo (`undo` in the answer) brings it back
-/// to Drafts; one that did go out ("It was sent") has none.
+/// `outbox.copy_again`: try once more to put a sent message's copy in Sent,
+/// after the server kept refusing it. The message is not sent again.
+pub(crate) async fn copy_again(state: &State, params: OutboxRef) -> Result<Value, RpcError> {
+    let (id, now) = (params.id, now_ms());
+    let again = state
+        .store
+        .write(move |tx| outbox::copy_again(tx, id, now))
+        .await
+        .map_err(crate::session::internal)?
+        .value;
+    if !again {
+        return Err(RpcError::new(
+            codes::CONFLICT,
+            "only a sent message whose copy could not be saved in Sent can be copied again",
+        ));
+    }
+    state.outbox.wake();
+    Ok(json!({ "queued": true }))
+}
+
+/// `outbox.dismiss`: forget a failed or uncertain message, or a sent one
+/// whose copy could not be saved in Sent. A failed one's draft is kept for a
+/// while, so Undo (`undo` in the answer) brings it back to Drafts; one that
+/// did go out ("It was sent", or no copy in Sent) has none.
 pub(crate) async fn dismiss(state: &State, params: OutboxRef) -> Result<Value, RpcError> {
     let (id, now) = (params.id, now_ms());
     let dismissed = state
@@ -1372,7 +1393,7 @@ pub(crate) async fn dismiss(state: &State, params: OutboxRef) -> Result<Value, R
     let Some(undo) = dismissed else {
         return Err(RpcError::new(
             codes::CONFLICT,
-            "only failed or uncertain messages can be dismissed",
+            "only failed or uncertain messages, or sent ones not saved in Sent, can be dismissed",
         ));
     };
     Ok(json!({ "dismissed": true, "undo": undo }))
@@ -1617,6 +1638,7 @@ fn entry_view(entry: Entry) -> OutboxEntryView {
             EntryState::HandedOff => OutboxState::HandedOff,
             // Sent entries are not listed; a sending one shows as sending.
             EntryState::Sending | EntryState::Sent => OutboxState::Sending,
+            EntryState::CopyFailed => OutboxState::CopyFailed,
             EntryState::Failed => OutboxState::Failed,
             EntryState::Uncertain => OutboxState::Uncertain,
         },

@@ -28,6 +28,9 @@ pub enum State {
     HandedOff,
     Sending,
     Sent,
+    /// Sent, but the server kept refusing its copy for the Sent folder: it
+    /// waits for the person to try again or let it go (#494).
+    CopyFailed,
     Failed,
     Uncertain,
 }
@@ -40,6 +43,7 @@ impl State {
             "handed_off" => Self::HandedOff,
             "sending" => Self::Sending,
             "sent" => Self::Sent,
+            "copy_failed" => Self::CopyFailed,
             "failed" => Self::Failed,
             "uncertain" => Self::Uncertain,
             other => return Err(StoreError::Corrupt(format!("unknown outbox state {other:?}"))),
@@ -82,6 +86,8 @@ pub struct Entry {
     pub send_at: Option<i64>,
     pub next_attempt_at: i64,
     pub attempts: u32,
+    /// Tries at the Sent copy that the server answered and refused.
+    pub copy_attempts: u32,
     pub last_error: Option<String>,
     pub sent_at: Option<i64>,
     pub answering: Option<i64>,
@@ -251,12 +257,12 @@ pub fn send_again(tx: &Transaction<'_>, id: i64, now: i64) -> Result<bool, Store
     )? == 1)
 }
 
-/// The user says an uncertain entry did go out (or gives up on a failed
-/// one): forget it and its draft.
+/// The user says an uncertain entry did go out, gives up on a failed one, or
+/// lets a sent one go without its copy in Sent: forget it and its draft.
 pub fn dismiss(tx: &Transaction<'_>, id: i64) -> Result<bool, StoreError> {
     let draft: Option<Option<i64>> = tx
         .query_row(
-            "DELETE FROM outbox WHERE id = ?1 AND state IN ('failed', 'uncertain') RETURNING draft_id",
+            "DELETE FROM outbox WHERE id = ?1 AND state IN ('failed', 'uncertain', 'copy_failed') RETURNING draft_id",
             [id],
             |row| row.get(0),
         )
@@ -284,7 +290,8 @@ pub fn finish(tx: &Transaction<'_>, id: i64) -> Result<(), StoreError> {
 }
 
 const COLUMNS: &str = "id, account_id, draft_id, message_id, subject, recipients_json, envelope_from, envelope_to, \
-    state, undo_until, next_attempt_at, attempts, last_error, sent_at, answering, created_at, send_at, executor, by_agent";
+    state, undo_until, next_attempt_at, attempts, last_error, sent_at, answering, created_at, send_at, executor, by_agent, \
+    copy_attempts";
 
 pub fn get(conn: &Connection, id: i64) -> Result<Option<Entry>, StoreError> {
     conn.query_row(&format!("SELECT {COLUMNS} FROM outbox WHERE id = ?1"), [id], from_row)
@@ -340,13 +347,36 @@ pub fn waiting_here(conn: &Connection) -> Result<u32, StoreError> {
     )?)
 }
 
-/// The Sent copy failed: try it again at `next`.
-pub fn copy_later(tx: &Transaction<'_>, id: i64, next: i64) -> Result<(), StoreError> {
+/// The Sent copy failed: try it again at `next`. `refused`: the server
+/// answered and turned it down (counted towards [`copy_failed`]), rather
+/// than could not be reached.
+pub fn copy_later(tx: &Transaction<'_>, id: i64, error: &str, refused: bool, next: i64) -> Result<(), StoreError> {
     tx.execute(
-        "UPDATE outbox SET next_attempt_at = ?2, attempts = attempts + 1 WHERE id = ?1",
-        params![id, next],
+        "UPDATE outbox SET next_attempt_at = ?2, last_error = ?3, copy_attempts = copy_attempts + ?4 \
+         WHERE id = ?1 AND state = 'sent'",
+        params![id, next, error, u32::from(refused)],
     )?;
     Ok(())
+}
+
+/// The server refused the Sent copy once too often: the entry waits for the
+/// person, with why. False if it is no longer a sent entry.
+pub fn copy_failed(tx: &Transaction<'_>, id: i64, error: &str) -> Result<bool, StoreError> {
+    Ok(tx.execute(
+        "UPDATE outbox SET state = 'copy_failed', last_error = ?2, copy_attempts = copy_attempts + 1 \
+         WHERE id = ?1 AND state = 'sent'",
+        params![id, error],
+    )? == 1)
+}
+
+/// Try the Sent copy of a `copy_failed` entry again, now: once more, the
+/// person decided; refused again, it comes back to them at once.
+pub fn copy_again(tx: &Transaction<'_>, id: i64, now: i64) -> Result<bool, StoreError> {
+    Ok(tx.execute(
+        "UPDATE outbox SET state = 'sent', next_attempt_at = ?2, copy_attempts = MAX(copy_attempts - 1, 0) \
+         WHERE id = ?1 AND state = 'copy_failed'",
+        params![id, now],
+    )? == 1)
 }
 
 fn query(conn: &Connection, sql: &str, params: impl rusqlite::Params) -> Result<Vec<Entry>, StoreError> {
@@ -380,6 +410,7 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<Result<Entry, StoreError>> {
             executor: Executor::parse(&executor)
                 .ok_or_else(|| StoreError::Corrupt(format!("unknown outbox executor {executor:?}")))?,
             by_agent: row.get(18)?,
+            copy_attempts: row.get(19)?,
         })
     };
     Ok(parse())
@@ -557,6 +588,82 @@ mod tests {
         store.write(move |tx| finish(tx, id)).await.unwrap();
         assert!(store.read(move |c| drafts::get(c, draft)).await.unwrap().is_none());
         assert_eq!(store.read(move |c| mime(c, id)).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn a_refused_sent_copy_waits_for_the_person_with_its_reason() {
+        let (_temp, store, account, draft) = store_with_draft().await;
+        let a = account.clone();
+        let id = store
+            .write(move |tx| queue(tx, &entry(&a, draft, 0), 0))
+            .await
+            .unwrap()
+            .value;
+        // It took two tries to send: those are not the copy's.
+        assert!(store.write(move |tx| claim(tx, id, 0)).await.unwrap().value);
+        store.write(move |tx| retry_later(tx, id, "busy", 5)).await.unwrap();
+        assert!(store.write(move |tx| claim(tx, id, 5)).await.unwrap().value);
+        store.write(move |tx| sent(tx, id, "250 ok", 6)).await.unwrap();
+        let got = store.read(move |c| get(c, id)).await.unwrap().unwrap();
+        assert_eq!((got.attempts, got.copy_attempts, got.last_error), (2, 0, None));
+
+        // Unreachable: kept, not counted. Refused: kept and counted. Each says why.
+        store
+            .write(move |tx| copy_later(tx, id, "could not connect", false, 10))
+            .await
+            .unwrap();
+        store
+            .write(move |tx| copy_later(tx, id, "APPEND failed: [OVERQUOTA] full", true, 20))
+            .await
+            .unwrap();
+        let got = store.read(move |c| get(c, id)).await.unwrap().unwrap();
+        assert_eq!((got.state, got.copy_attempts), (State::Sent, 1));
+        assert_eq!(got.last_error.as_deref(), Some("APPEND failed: [OVERQUOTA] full"));
+        assert!(store.read(move |c| due(c, 19)).await.unwrap().is_empty());
+        assert_eq!(store.read(move |c| due(c, 20)).await.unwrap().len(), 1);
+        assert!(store.read(list).await.unwrap().is_empty(), "still trying: not shown");
+
+        // Refused once too often: shown in the Outbox, no longer tried, message kept.
+        assert!(
+            store
+                .write(move |tx| copy_failed(tx, id, "APPEND failed: full"))
+                .await
+                .unwrap()
+                .value
+        );
+        let shown = store.read(list).await.unwrap();
+        assert_eq!((shown[0].state, shown[0].copy_attempts), (State::CopyFailed, 2));
+        assert_eq!(shown[0].last_error.as_deref(), Some("APPEND failed: full"));
+        assert!(store.read(move |c| due(c, i64::MAX)).await.unwrap().is_empty());
+        assert_eq!(store.read(next_due_at).await.unwrap(), None);
+        assert!(store.read(move |c| mime(c, id)).await.unwrap().is_some());
+        // Neither taken back to Drafts nor sent again: it did go.
+        assert_eq!(store.write(move |tx| take_back(tx, id)).await.unwrap().value, None);
+        assert!(!store.write(move |tx| send_again(tx, id, 30)).await.unwrap().value);
+        assert!(!store.write(move |tx| copy_failed(tx, id, "again")).await.unwrap().value);
+
+        // Tried again: due now, with one try left before it comes back.
+        assert!(store.write(move |tx| copy_again(tx, id, 40)).await.unwrap().value);
+        assert!(
+            !store.write(move |tx| copy_again(tx, id, 40)).await.unwrap().value,
+            "once"
+        );
+        let got = store.read(move |c| get(c, id)).await.unwrap().unwrap();
+        assert_eq!(
+            (got.state, got.copy_attempts, got.next_attempt_at),
+            (State::Sent, 1, 40)
+        );
+        assert!(
+            store
+                .write(move |tx| copy_failed(tx, id, "still full"))
+                .await
+                .unwrap()
+                .value
+        );
+
+        // Let go: the entry and its message go.
+        assert!(store.write(move |tx| dismiss(tx, id)).await.unwrap().value);
+        assert!(store.read(move |c| get(c, id)).await.unwrap().is_none());
     }
 
     #[tokio::test]

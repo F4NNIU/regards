@@ -947,6 +947,10 @@ impl Session {
                 self.require_ui()?;
                 compose::dismiss(&self.state, params(request)?).await
             }
+            methods::OUTBOX_COPY_AGAIN => {
+                self.require_ui()?;
+                compose::copy_again(&self.state, params(request)?).await
+            }
             methods::MESSAGE_PIN => {
                 let params: PinParams = params(request)?;
                 self.allow_change(Access::Triage, &params.ids, request).await?;

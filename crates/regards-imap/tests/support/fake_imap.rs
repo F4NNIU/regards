@@ -371,10 +371,12 @@ fn parse_words(command: &[u8]) -> Vec<String> {
 
 /// A server's folders as a test changes them: each listed with its LIST
 /// attributes (`(\HasNoChildren \Sent) "/" Sent`). CREATE adds one unless its
-/// name is refused; every CREATE, SUBSCRIBE and APPEND is noted with its folder.
+/// name is refused; APPEND is taken unless appends are refused; every CREATE,
+/// SUBSCRIBE and APPEND is noted with its folder.
 pub struct Folders {
     listed: Mutex<Vec<String>>,
     refused: Mutex<Vec<String>>,
+    refused_appends: Mutex<Option<&'static str>>,
     noted: Mutex<Vec<String>>,
 }
 
@@ -384,6 +386,7 @@ impl Folders {
         Box::leak(Box::new(Self {
             listed: Mutex::new(listed.iter().map(|line| (*line).to_owned()).collect()),
             refused: Mutex::new(Vec::new()),
+            refused_appends: Mutex::new(None),
             noted: Mutex::new(Vec::new()),
         }))
     }
@@ -391,6 +394,12 @@ impl Folders {
     /// CREATE of these names answers NO from now on; the others are made.
     pub fn refuse(&self, names: &[&str]) {
         *self.refused.lock().unwrap() = names.iter().map(|name| (*name).to_owned()).collect();
+    }
+
+    /// Every APPEND answers this from now on (`"NO [OVERQUOTA] Full"`), or is
+    /// taken again (`None`).
+    pub fn refuse_appends(&self, answer: Option<&'static str>) {
+        *self.refused_appends.lock().unwrap() = answer;
     }
 
     /// Every CREATE, SUBSCRIBE and APPEND so far, as `"CREATE Sent"`.
@@ -420,6 +429,9 @@ impl Folders {
                     .unwrap()
                     .push(format!(r#"(\HasNoChildren) "/" "{folder}""#));
                 format!("{tag} OK Create completed\r\n")
+            }
+            "APPEND" if self.refused_appends.lock().unwrap().is_some() => {
+                format!("{tag} {}\r\n", self.refused_appends.lock().unwrap().unwrap())
             }
             _ => format!("{tag} OK {verb} completed\r\n"),
         }

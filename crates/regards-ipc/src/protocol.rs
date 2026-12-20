@@ -357,10 +357,14 @@ pub mod methods {
     pub const OUTBOX_RESCHEDULE: &str = "outbox.reschedule";
     /// Send a failed or uncertain message again: the user decided.
     pub const OUTBOX_SEND_AGAIN: &str = "outbox.send_again";
-    /// Forget a failed or uncertain message (for example: it did go out).
-    /// A failed one can be undone for a while (`undo` in the answer): it
-    /// comes back as a draft.
+    /// Forget a failed or uncertain message (for example: it did go out), or
+    /// let a sent one go without its copy in Sent (`copy_failed`). A failed
+    /// one can be undone for a while (`undo` in the answer): it comes back as
+    /// a draft.
     pub const OUTBOX_DISMISS: &str = "outbox.dismiss";
+    /// Try once more to put a `copy_failed` message's copy in the Sent
+    /// folder. It is not sent again; refused again, it comes back at once.
+    pub const OUTBOX_COPY_AGAIN: &str = "outbox.copy_again";
     /// What to tell the person that has not been shown yet: a snooze ended, a
     /// reminder came due, a send held or failed (ADR-0011). `ui` only.
     pub const NOTICE_LIST: &str = "notice.list";
@@ -2931,6 +2935,10 @@ pub enum OutboxState {
     /// computer on or off (from 1.1).
     HandedOff,
     Sending,
+    /// Sent, but the server kept refusing its copy for the Sent folder
+    /// (`last_error` says why). The message is kept until the person tries
+    /// again (`outbox.copy_again`) or lets it go (`outbox.dismiss`).
+    CopyFailed,
     /// Not sent; something must change first.
     Failed,
     /// It may or may not have gone out; the user decides.
@@ -2993,6 +3001,9 @@ pub enum NoticeKind {
     SendFailed,
     /// A message may or may not have been sent.
     SendUncertain,
+    /// A message went, but its copy could not be put in the Sent folder: it
+    /// waits in the Outbox (`outbox_id`).
+    CopyFailed,
     /// An agent asks something that waits for the person: the subject is
     /// what it asks ("Send “Plans” to Bob"), or the draft's subject.
     AgentAsks,
