@@ -9,6 +9,15 @@ const BAR_ROOM = 240;
 /** The bar's width before it is measured. */
 const BAR_GUESS = 200;
 
+/** Where the text holds the signature, in the first of its `forms` found whole. */
+function signatureBlocks(root: Element, forms: string[]): Element[] {
+  for (const form of forms) {
+    const blocks = signatureBlocksIn(root, form);
+    if (blocks.length > 0) return blocks;
+  }
+  return [];
+}
+
 /** The bar's height, and where it goes when there is no room beside the signature: just above it. */
 const BAR_ABOVE = 32;
 const fitsBeside = (frameRight: number, barWidth: number) => frameRight + 6 + barWidth + 8 <= window.innerWidth;
@@ -25,7 +34,7 @@ const same = (a: DOMRect | null, b: DOMRect | null) =>
  */
 export function SignatureHandle({
   root,
-  html,
+  forms,
   name,
   onMenu,
   onStep,
@@ -34,8 +43,8 @@ export function SignatureHandle({
 }: {
   /** The editor's element, where the signature is looked for. */
   root: () => Element | null;
-  /** The signature as the editor has it; empty: none. */
-  html: string;
+  /** The ways the text may hold the signature, as the editor has them (`signatureForms`); none: no signature. */
+  forms: string[];
   name: string;
   onMenu: (button: HTMLElement) => void;
   onStep: (by: 1 | -1) => void;
@@ -46,13 +55,13 @@ export function SignatureHandle({
   const bar = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!html || disabled) {
+    if (forms.length === 0 || disabled) {
       setFrame(null);
       return;
     }
     const place = (x: number, y: number) => {
       const element = root();
-      const blocks = element ? signatureBlocksIn(element, html) : [];
+      const blocks = element ? signatureBlocks(element, forms) : [];
       // The text's own extent, not the blocks' full width.
       const rects = blocks.flatMap((block) => {
         const range = document.createRange();
@@ -80,7 +89,7 @@ export function SignatureHandle({
       window.removeEventListener("scroll", away, true);
       document.documentElement.removeEventListener("mouseleave", away);
     };
-  }, [html, disabled, root]);
+  }, [forms, disabled, root]);
 
   if (!frame) return null;
   // Beside the first line; with no room there (a long line, a narrow window), just above the signature's right end.

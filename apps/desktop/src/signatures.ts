@@ -23,6 +23,17 @@ export interface Signature {
 export const editorSignature = (signature: Signature | null): string =>
   signature?.html ? stylesForEditor(signature.html) : textSignature(signature?.body ?? "");
 
+/**
+ * The ways a message's text may hold a signature, as the editor has them: as
+ * `editorSignature` puts it in, then, for a formatted one, its text alone, as
+ * a draft made with the text only holds it. None for none.
+ */
+export function signatureForms(signature: Signature | null): string[] {
+  if (!signature) return [];
+  const [formatted, text] = [editorSignature(signature), textSignature(signature.body)];
+  return [...new Set([formatted, text])].filter(Boolean);
+}
+
 /** Most characters a signature may have. */
 export const SIGNATURE_MAX = 5000;
 

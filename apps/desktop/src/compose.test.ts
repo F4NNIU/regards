@@ -2,9 +2,16 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
-const { fillPlaceholders, insertTemplateHtml, signatureBlocksIn, swapSignatureBlocks, swapSignatureHtml, textSignature, textToHtml } = await import(
-  "./compose"
-);
+const {
+  fillPlaceholders,
+  insertTemplateHtml,
+  signatureBlocksIn,
+  signatureFormIn,
+  swapSignatureBlocks,
+  swapSignatureHtml,
+  textSignature,
+  textToHtml,
+} = await import("./compose");
 
 describe("templates in a draft", () => {
   it("go where one writes: above the signature, in place of the empty first line", () => {
@@ -98,5 +105,23 @@ describe("formatted signatures", () => {
     editor.children[1].textContent = "Ada, Engines Limited";
     expect(signatureBlocksIn(editor, formatted)).toEqual([]);
     expect(signatureBlocksIn(editor, "")).toEqual([]);
+  });
+
+  it("are told from their text alone, as a draft made with the text only holds them", () => {
+    const text = textSignature("Ada Engines Ltd");
+    const forms = [formatted, text];
+    // Made by an agent: the text alone, above the quote.
+    const made = `<p>Yes!</p>${text}<p>On Mon, Bob wrote:</p><blockquote><p>Plans?</p></blockquote>`;
+    expect(signatureFormIn(made, forms)).toBe(text);
+    // Swapped for the formatted one: it holds that, and its text no longer stands alone.
+    const shown = swapSignatureBlocks(made, text, formatted);
+    expect(shown).toBe(made.replace(text, formatted));
+    expect(signatureFormIn(shown, forms)).toBe(formatted);
+    // A formatted one without pictures says what its text says: taken as itself, not swapped again.
+    const plainWords = "<p><strong>Ada</strong> Engines Ltd</p>";
+    expect(signatureFormIn(`<p>Yes!</p>${plainWords}`, [plainWords, text])).toBe(plainWords);
+    // Edited past recognising, or none at all.
+    expect(signatureFormIn("<p>Yes!</p><p>Ada, Engines Limited</p>", forms)).toBeNull();
+    expect(signatureFormIn("<p>Yes!</p>", [])).toBeNull();
   });
 });
