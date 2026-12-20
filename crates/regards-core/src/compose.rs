@@ -620,21 +620,27 @@ fn when(ms: i64, offset: Option<i32>) -> String {
     }
 }
 
-/// A reply's formatted version: `text` (what is written and the signature,
-/// plain) as paragraphs, then "On … wrote:" and the original's formatted
-/// text (see [`crate::html::quotable`]) in a `<blockquote type="cite">`.
-pub fn quote_html(text: &str, original: &str, from: Option<&Person>, date: Option<i64>, offset: Option<i32>) -> String {
+/// A reply's formatted version: `above` (what is written and the
+/// signature, as HTML: [`text_to_html`] or [`signed_html`]), then "On …
+/// wrote:" and the original's formatted text (see
+/// [`crate::html::quotable`]) in a `<blockquote type="cite">`.
+pub fn quote_html(
+    above: &str,
+    original: &str,
+    from: Option<&Person>,
+    date: Option<i64>,
+    offset: Option<i32>,
+) -> String {
     format!(
-        "{}<p>{}</p><blockquote type=\"cite\">{original}</blockquote>",
-        text_to_html(text),
+        "{above}<p>{}</p><blockquote type=\"cite\">{original}</blockquote>",
         escape_html(&attribution(from, date, offset))
     )
 }
 
-/// A forward's formatted version: `text` as paragraphs, the forwarded
-/// message's headers, then its formatted text.
+/// A forward's formatted version: `above` (HTML, as for [`quote_html`]),
+/// the forwarded message's headers, then its formatted text.
 pub fn forwarded_html(
-    text: &str,
+    above: &str,
     original: &str,
     from: Option<&Person>,
     to: &[Person],
@@ -646,7 +652,63 @@ pub fn forwarded_html(
         .iter()
         .map(|line| escape_html(line))
         .collect();
-    format!("{}<p>{}</p>{original}", text_to_html(text), header.join("<br>"))
+    format!("{above}<p>{}</p>{original}", header.join("<br>"))
+}
+
+/// `text` as the composer shows it ([`text_to_html`]), the signature it
+/// holds shown formatted: `signature`, its text as [`signature_block`]
+/// puts it in, becomes `formatted` (HTML). `None` when the text does not
+/// hold it from the start of a paragraph to the end of a line (none, or
+/// edited).
+pub fn signed_html(text: &str, signature: &str, formatted: &str) -> Option<String> {
+    let text = normalise(text);
+    let (at, end) = signature_in(&text, signature)?;
+    let above = if at == 0 {
+        String::new()
+    } else {
+        text_to_html(&text[..at])
+    };
+    // What follows, from its first line that says something.
+    let mut below = &text[end..];
+    while let Some((line, rest)) = below.split_once('\n')
+        && line.trim().is_empty()
+    {
+        below = rest;
+    }
+    let below = if below.trim().is_empty() {
+        String::new()
+    } else {
+        text_to_html(below)
+    };
+    Some(format!("{above}{formatted}{below}"))
+}
+
+/// Whether `text` holds the signature `signature` (its text), as
+/// [`signed_html`] finds it.
+pub fn holds_signature(text: &str, signature: &str) -> bool {
+    signature_in(&normalise(text), signature).is_some()
+}
+
+/// Where `text` (normalised) holds `signature` in lines of its own, from
+/// the start of a paragraph: the first place, start and end.
+fn signature_in(text: &str, signature: &str) -> Option<(usize, usize)> {
+    let signature = normalise(signature.trim_end());
+    let first = signature.chars().next().filter(|_| !signature.trim().is_empty())?;
+    let mut from = 0;
+    while let Some(found) = text[from..].find(&signature) {
+        let (at, end) = (from + found, from + found + signature.len());
+        // At the start, or after a blank line.
+        let opens = at == 0
+            || text[..at]
+                .strip_suffix('\n')
+                .is_some_and(|above| above.rsplit('\n').next().is_some_and(|line| line.trim().is_empty()));
+        let closes = end == text.len() || text[end..].starts_with('\n');
+        if opens && closes {
+            return Some((at, end));
+        }
+        from = at + first.len_utf8();
+    }
+    None
 }
 
 /// Plain text as the composer shows it (its `textToHtml`): paragraphs split
@@ -1334,6 +1396,53 @@ mod tests {
         assert_eq!(utc(951_782_400_000), "2000-02-29 00:00 UTC");
     }
     #[test]
+    fn a_formatted_signature_takes_its_texts_place_in_the_html() {
+        let card = "<table border=\"0\"><tr><td><p><b>Ada</b><br>Engines Ltd</p></td></tr></table>";
+        let sig = "Ada\nEngines Ltd\n";
+        // A new message: an empty line to write on, then the signature.
+        assert_eq!(
+            signed_html(&signature_block(sig), sig, card).as_deref(),
+            Some(format!("<p></p>{card}").as_str())
+        );
+        // Written above, a quote below.
+        let reply = format!(
+            "Yes!\r\n\r\nSee you.{}\n\nOn Mon, Bob wrote:\n> Plans?",
+            signature_block(sig)
+        );
+        assert_eq!(
+            signed_html(&reply, sig, card).as_deref(),
+            Some(
+                format!(
+                    "<p>Yes!</p><p>See you.</p>{card}<p>On Mon, Bob wrote:</p><blockquote><p>Plans?</p></blockquote>"
+                )
+                .as_str()
+            )
+        );
+        assert!(holds_signature(&reply, sig));
+        // Only in lines of its own, from the start of a paragraph.
+        for elsewhere in [
+            "Ada\nEngines Ltd, Paris",
+            "Hi\nAda\nEngines Ltd",
+            "Yes!",
+            "Ada\nEngines",
+        ] {
+            assert_eq!(signed_html(elsewhere, sig, card), None, "{elsewhere:?}");
+            assert!(!holds_signature(elsewhere, sig), "{elsewhere:?}");
+        }
+        assert_eq!(
+            signed_html("Hi\nAda\nEngines Ltd\n\nAda\nEngines Ltd", sig, card).as_deref(),
+            Some(format!("<p>Hi<br>Ada<br>Engines Ltd</p>{card}").as_str()),
+            "the first place it stands alone"
+        );
+        assert_eq!(
+            signed_html("Ada\nEngines Ltd", sig, card).as_deref(),
+            Some(card),
+            "at the very start"
+        );
+        assert_eq!(signed_html("Yes!\n\nAda", "  ", card), None, "no signature");
+    }
+
+    #[test]
     fn signatures_go_after_a_blank_line_and_swap_with_the_sender() {
         assert_eq!(signature_block(""), "");
         assert_eq!(signature_block("  \n"), "");
@@ -1428,9 +1537,11 @@ On x, Bob wrote:
         assert!(quote_at("Plans?", Some(&ada), at, Some(120)).contains("On 2026-10-22 15:00, Ada wrote:"));
         assert!(quote("Plans?", Some(&ada), at).contains("On 2026-10-22 13:00 UTC, Ada wrote:"));
         let html = quote_html(
-            "
+            &text_to_html(
+                "
 
 Ada",
+            ),
             "<p><b>Plans?</b></p>",
             Some(&ada),
             at,
@@ -1440,7 +1551,15 @@ Ada",
             html,
             "<p></p><p>Ada</p><p>On 2026-10-22 15:00, Ada wrote:</p><blockquote type=\"cite\"><p><b>Plans?</b></p></blockquote>"
         );
-        let forward = forwarded_html("", "<p>The plan</p>", Some(&ada), &[], "Plans", at, Some(-300));
+        let forward = forwarded_html(
+            &text_to_html(""),
+            "<p>The plan</p>",
+            Some(&ada),
+            &[],
+            "Plans",
+            at,
+            Some(-300),
+        );
         assert!(forward.starts_with("<p></p><p>---------- Forwarded message ----------<br>From: Ada &lt;ada.test&gt;<br>Date: 2026-10-22 08:00<br>Subject: Plans</p>"), "{forward}");
         assert!(forward.ends_with("<p>The plan</p>"));
         assert!(forwarded_at("Hi", Some(&ada), &[], "Plans", at, Some(120)).contains(

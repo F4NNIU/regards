@@ -1,7 +1,8 @@
 //! Signatures (ADR-0021) end to end: a list for every account, one default
-//! per address that new drafts get, and the signature text the address
-//! editor still sends becoming one of the list. Only the app manages them:
-//! an agent reads those its addresses use, and its suggestions wait.
+//! per address that new drafts get (a formatted one whole, its pictures the
+//! draft's own), and the signature text the address editor still sends
+//! becoming one of the list. Only the app manages them: an agent reads those
+//! its addresses use, and its suggestions wait.
 
 #[path = "../../regards-imap/tests/support/fake_imap.rs"]
 mod fake_imap;
@@ -10,13 +11,16 @@ mod fake_smtp;
 #[path = "support/world.rs"]
 mod world;
 
+use mail_parser::{MessageParser, MimeHeaders};
+use regards_core::encoding::base64;
 use regards_core::headers::Person;
 use regards_daemon::DEFAULT_LATE_SEND_GRACE;
 use regards_ipc::protocol::{
-    AccountRef, AgentAccess, AgentAccessParams, ClientKind, DraftCreateParams, DraftView, HoldApproveParams,
-    HoldListParams, HoldListResult, HoldReason, HoldStatus, HoldView, IdentityListResult, IdentitySaveParams,
-    IdentitySetSignatureParams, IdentityView, RpcError, SignatureAction, SignatureAddress, SignatureListResult,
-    SignatureRef, SignatureSaveParams, SignatureSuggestParams, SignatureView, codes, methods,
+    AccountRef, AgentAccess, AgentAccessParams, ClientKind, DraftCreateParams, DraftImagesResult, DraftRef,
+    DraftSendParams, DraftUpdateParams, DraftView, HoldApproveParams, HoldListParams, HoldListResult, HoldReason,
+    HoldStatus, HoldView, IdentityListResult, IdentitySaveParams, IdentitySetSignatureParams, IdentityView, RpcError,
+    SignatureAction, SignatureAddress, SignatureListResult, SignatureRef, SignatureSaveParams, SignatureSuggestParams,
+    SignatureView, codes, methods,
 };
 use regards_ipc::{Client, ClientError};
 use serde_json::Value;
@@ -318,6 +322,147 @@ async fn an_address_uses_one_of_the_list_and_new_drafts_get_it() {
         .call::<_, Value>(methods::SIGNATURE_REMOVE, SignatureRef { id: formal.id })
         .await;
     assert_eq!(refusal(refused).code, codes::FORBIDDEN);
+    handle.abort();
+}
+
+async fn get_draft(desktop: &mut Client, id: i64) -> DraftView {
+    desktop.call(methods::DRAFT_GET, DraftRef { id }).await.unwrap()
+}
+
+const LOGO: &[u8] = b"\x89PNG\r\n\x1a\n a round logo";
+
+#[tokio::test]
+async fn a_formatted_signature_goes_into_new_drafts_whole_and_stays_through_an_agents_edit() {
+    let mut world = World::new(DEFAULT_LATE_SEND_GRACE).await;
+    let Running {
+        endpoint,
+        mut desktop,
+        handle,
+    } = world.start().await;
+    let account = world.add_account(&mut desktop).await;
+    let card: SignatureView = desktop
+        .call(
+            methods::SIGNATURE_SAVE,
+            SignatureSaveParams {
+                id: None,
+                name: "Card".into(),
+                body: "Ada Lovelace\nEngines Ltd".into(),
+                html: Some(format!(
+                    "<table border=\"0\"><tr><td><img src=\"data:image/png;base64,{}\" alt=\"Logo\" width=\"48\"></td>\
+                     <td><p><strong>Ada Lovelace</strong><br>Engines Ltd</p></td></tr></table>",
+                    base64(LOGO)
+                )),
+            },
+        )
+        .await
+        .unwrap();
+    let own = own_identity(&mut desktop, &account.id).await;
+    let _: IdentityView = desktop
+        .call(
+            methods::IDENTITY_SET_SIGNATURE,
+            IdentitySetSignatureParams {
+                id: own.id,
+                signature_id: Some(card.id),
+            },
+        )
+        .await
+        .unwrap();
+    set_access(&mut desktop, &account.id, AgentAccess::Triage).await;
+    let mut agent = Client::connect(&endpoint, ClientKind::Mcp).await.unwrap();
+
+    // Whoever starts it, the person or an agent: the signature's text in the
+    // plain version, the signature itself in the formatted one, its picture
+    // one of the draft's own. It used to be the text alone.
+    let mine = new_draft(&mut desktop, &account.id).await.id;
+    let agents = new_draft(&mut agent, &account.id).await.id;
+    for id in [mine, agents] {
+        let draft = get_draft(&mut desktop, id).await;
+        assert_eq!(draft.body, "Hello\n\nAda Lovelace\nEngines Ltd");
+        let html = draft.html.expect("formatted");
+        let [picture] = draft.attachments.as_slice() else {
+            panic!("one picture: {:?}", draft.attachments)
+        };
+        let cid = picture.content_id.as_deref().expect("an image of the text");
+        assert_eq!(picture.name, "signature-1.png");
+        assert!(html.starts_with("<p>Hello</p><table border=\"0\">"), "{html}");
+        assert!(
+            html.contains(&format!("<img src=\"cid:{cid}\" alt=\"Logo\" width=\"48\">")),
+            "{html}"
+        );
+        assert!(
+            html.contains("<strong>Ada Lovelace</strong>") && !html.contains("data:"),
+            "{html}"
+        );
+        assert_eq!(html.matches("Ada Lovelace").count(), 1, "once: {html}");
+        let shown: DraftImagesResult = desktop.call(methods::DRAFT_IMAGES, DraftRef { id }).await.unwrap();
+        assert_eq!(shown.images[0].data, base64(LOGO));
+    }
+
+    // An agent's edit gives the whole text, plain: the signature it keeps
+    // stays formatted, with the same picture.
+    let before = get_draft(&mut desktop, agents).await;
+    let edit = |id: i64, body: &str| DraftUpdateParams {
+        id,
+        to: before.to.clone(),
+        cc: vec![],
+        bcc: vec![],
+        subject: "Plans".into(),
+        body: body.into(),
+        html: None,
+    };
+    let _: DraftView = agent
+        .call(
+            methods::DRAFT_UPDATE,
+            edit(agents, "Hello Bob,\n\nSee you on Friday.\n\nAda Lovelace\nEngines Ltd"),
+        )
+        .await
+        .unwrap();
+    let edited = get_draft(&mut desktop, agents).await;
+    let html = edited.html.expect("still formatted");
+    assert!(
+        html.starts_with("<p>Hello Bob,</p><p>See you on Friday.</p><table border=\"0\">"),
+        "{html}"
+    );
+    assert_eq!(edited.attachments.len(), 1, "the same picture, not another");
+    let cid = edited.attachments[0].content_id.clone().unwrap();
+    assert_eq!(Some(&cid), before.attachments[0].content_id.as_ref());
+    assert!(html.contains(&format!("cid:{cid}")), "{html}");
+
+    // Sent as it is: the picture goes with the HTML, the text with the plain part.
+    let _: Value = desktop
+        .call(
+            methods::DRAFT_SEND,
+            DraftSendParams {
+                id: agents,
+                undo_seconds: Some(0),
+                send_at: None,
+                remind_at: None,
+            },
+        )
+        .await
+        .unwrap();
+    let sent = world.next_message().await;
+    let parsed = MessageParser::new().parse(&sent).unwrap();
+    let sent_html = parsed.body_html(0).unwrap();
+    assert!(
+        sent_html.contains(&format!("cid:{cid}")) && sent_html.contains("<strong>Ada Lovelace</strong>"),
+        "{sent_html}"
+    );
+    let part = parsed
+        .parts
+        .iter()
+        .find(|part| part.content_id() == Some(cid.as_str()))
+        .expect("the picture went with the message");
+    assert_eq!(part.contents(), LOGO);
+    let text = parsed.body_text(0).unwrap();
+    assert!(text.contains("Ada Lovelace") && text.contains("Engines Ltd"), "{text}");
+
+    // Its signature taken out, or edited: plain text, as written.
+    for body in ["Hello\n\nAda", "Hello\n\nAda Lovelace\nEngines Ltd, Paris"] {
+        let _: DraftView = agent.call(methods::DRAFT_UPDATE, edit(mine, body)).await.unwrap();
+        let plain = get_draft(&mut desktop, mine).await;
+        assert_eq!((plain.body.as_str(), plain.html), (body, None));
+    }
     handle.abort();
 }
 
