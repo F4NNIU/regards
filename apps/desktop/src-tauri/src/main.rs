@@ -2339,6 +2339,15 @@ async fn outbox_send_again(bridge: State<'_, Bridge>, id: i64) -> Result<Value, 
 }
 
 #[tauri::command]
+async fn outbox_copy_again(bridge: State<'_, Bridge>, id: i64) -> Result<Value, String> {
+    let mut client = bridge.connect().await?.client;
+    client
+        .call(methods::OUTBOX_COPY_AGAIN, OutboxRef { id })
+        .await
+        .map_err(describe)
+}
+
+#[tauri::command]
 async fn outbox_dismiss(bridge: State<'_, Bridge>, id: i64) -> Result<Value, String> {
     let mut client = bridge.connect().await?.client;
     client
@@ -2795,6 +2804,7 @@ fn main() {
             outbox_undo,
             outbox_reschedule,
             outbox_send_again,
+            outbox_copy_again,
             outbox_dismiss
         ])
         .build(context)

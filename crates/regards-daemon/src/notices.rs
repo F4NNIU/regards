@@ -110,6 +110,7 @@ fn view(notice: Notice) -> NoticeView {
             Kind::AgentWantsAccess => NoticeKind::AgentWantsAccess,
             Kind::SendFailed => NoticeKind::SendFailed,
             Kind::SendUncertain => NoticeKind::SendUncertain,
+            Kind::CopyFailed => NoticeKind::CopyFailed,
         },
         message_id: notice.message_id,
         outbox_id: notice.outbox_id,

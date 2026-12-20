@@ -1,7 +1,8 @@
 //! Accounts whose server lacks Sent, Drafts, Trash, Archive or Junk get them
 //! made (new Infomaniak mailboxes have only INBOX and Spam), against a fake
 //! IMAP server whose folders change: each is asked for once, and a sent
-//! message keeps its copy even when Sent could not be made at first.
+//! message keeps its copy even when Sent could not be made at first, or the
+//! server keeps refusing it (#494).
 
 #[path = "../../regards-imap/tests/support/fake_imap.rs"]
 mod fake_imap;
@@ -16,14 +17,17 @@ use regards_core::mailbox::Role;
 use regards_daemon::DEFAULT_LATE_SEND_GRACE;
 use regards_ipc::protocol::{
     AccountRef, DraftCreateParams, DraftSendParams, DraftSendResult, DraftView, MailboxListResult, MailboxRoleParams,
-    MailboxRoleView, MailboxRolesResult, MailboxSetRoleParams, SyncResult, codes, methods,
+    MailboxRoleView, MailboxRolesResult, MailboxSetRoleParams, NoticeKind, NoticeListResult, OutboxEntryView,
+    OutboxListResult, OutboxRef, OutboxState, SyncResult, codes, methods,
 };
 use regards_ipc::{Client, ClientError};
+use serde_json::Value;
 use std::time::{Duration, Instant};
 use world::World;
 
 const INBOX: &str = r#"(\HasNoChildren) "/" INBOX"#;
 const SPAM: &str = r#"(\HasNoChildren) "/" Spam"#;
+const SENT: &str = r#"(\HasNoChildren \Sent) "/" Sent"#;
 
 /// Poll `mailbox.list` until the first sync finished (or failed).
 async fn synced_mailboxes(desktop: &mut Client, account_id: &str) -> MailboxListResult {
@@ -164,6 +168,121 @@ async fn a_sent_message_keeps_its_copy_when_the_account_had_no_sent_folder() {
     assert!(made < copied, "made before the copy: {noted:?}");
     let listed = synced_mailboxes(&mut running.desktop, &account.id).await;
     assert_eq!(folder_of(&listed, Role::Sent), Some("Sent"));
+    running.handle.abort();
+}
+
+/// Poll `outbox.list` until `check` holds.
+async fn outbox_becomes(desktop: &mut Client, check: impl Fn(&[OutboxEntryView]) -> bool) -> Vec<OutboxEntryView> {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let listed: OutboxListResult = desktop.call(methods::OUTBOX_LIST, Value::Null).await.unwrap();
+        if check(&listed.entries) {
+            return listed.entries;
+        }
+        assert!(Instant::now() < deadline, "the outbox stayed {:?}", listed.entries);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_sent_message_whose_copy_the_server_keeps_refusing_waits_for_the_person() {
+    let folders = Folders::leak(&[INBOX, SENT]);
+    folders.refuse_appends(Some("NO [OVERQUOTA] Mailbox is full"));
+    let mut world = World::with_folders(DEFAULT_LATE_SEND_GRACE, Some(folders)).await;
+    world.copy_retry = Some(Duration::from_millis(10));
+    let mut running = world.start().await;
+    let account = world.add_account(&mut running.desktop).await;
+    synced_mailboxes(&mut running.desktop, &account.id).await;
+
+    let draft: DraftView = running
+        .desktop
+        .call(
+            methods::DRAFT_CREATE,
+            DraftCreateParams {
+                account_id: account.id.clone(),
+                to: vec![Person {
+                    name: None,
+                    address: Some("bob@example.test".into()),
+                }],
+                subject: "Full".into(),
+                body: "Hi".into(),
+                ..DraftCreateParams::default()
+            },
+        )
+        .await
+        .unwrap();
+    let sent: DraftSendResult = running
+        .desktop
+        .call(
+            methods::DRAFT_SEND,
+            DraftSendParams {
+                id: draft.id,
+                undo_seconds: Some(0),
+                send_at: None,
+                remind_at: None,
+            },
+        )
+        .await
+        .unwrap();
+    world.next_message().await;
+
+    // Refused every time: kept in the Outbox with the server's reason, not dropped.
+    let entries = outbox_becomes(&mut running.desktop, |e| {
+        e.first().is_some_and(|e| e.state == OutboxState::CopyFailed)
+    })
+    .await;
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].id, sent.outbox_id);
+    let reason = entries[0].last_error.as_deref().unwrap_or_default();
+    assert!(
+        reason.contains("[OVERQUOTA]") && reason.contains("Mailbox is full"),
+        "{reason}"
+    );
+    assert_eq!(count(&folders.noted(), "APPEND Sent"), 10, "{:?}", folders.noted());
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(count(&folders.noted(), "APPEND Sent"), 10, "no longer tried by itself");
+
+    // ...and told.
+    let told: NoticeListResult = running.desktop.call(methods::NOTICE_LIST, Value::Null).await.unwrap();
+    let notice = told
+        .notices
+        .iter()
+        .find(|notice| notice.kind == NoticeKind::CopyFailed)
+        .unwrap_or_else(|| panic!("no notice: {told:?}"));
+    assert_eq!(
+        (notice.outbox_id, notice.subject.as_str()),
+        (Some(sent.outbox_id), "Full")
+    );
+
+    // There is room again; the person tries again: the copy lands, the entry goes.
+    folders.refuse_appends(None);
+    let _: Value = running
+        .desktop
+        .call(methods::OUTBOX_COPY_AGAIN, OutboxRef { id: sent.outbox_id })
+        .await
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while count(&folders.noted(), "APPEND Sent") < 11 {
+        assert!(Instant::now() < deadline, "not tried again: {:?}", folders.noted());
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(
+        count(&folders.noted(), "APPEND Sent"),
+        11,
+        "copied once: {:?}",
+        folders.noted()
+    );
+    assert!(outbox_becomes(&mut running.desktop, |_| true).await.is_empty());
+    assert!(world.nothing_sent(), "the message itself was not sent again");
+    let again: Result<Value, ClientError> = running
+        .desktop
+        .call(methods::OUTBOX_COPY_AGAIN, OutboxRef { id: sent.outbox_id })
+        .await;
+    assert!(
+        matches!(again, Err(ClientError::Rpc(ref error)) if error.code == codes::CONFLICT),
+        "{again:?}"
+    );
     running.handle.abort();
 }
 

@@ -10,7 +10,10 @@
 //!   or perhaps sent (`uncertain`, never retried without the user).
 //! - **Afterwards:** the message it answers is marked `\Answered`, and a copy
 //!   goes to the Sent folder (made first if the account has none) unless the
-//!   provider keeps its own (Gmail, Microsoft).
+//!   provider keeps its own (Gmail, Microsoft). While the server cannot be
+//!   reached, the copy waits; refused [`MAX_COPY_ATTEMPTS`] times, the message
+//!   waits in the Outbox for the person, with why, and a notice says so. It
+//!   is never dropped unseen (#494).
 //! - **At startup**, an entry left `sending` by a crash becomes `uncertain`.
 //! - **Late** (ADR-0011 §2): a scheduled message found more than the grace
 //!   (an hour by default) past its time, because the computer was off or
@@ -33,10 +36,14 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::Notify;
 
-const FIRST_RETRY: Duration = Duration::from_secs(5);
+pub(crate) const FIRST_RETRY: Duration = Duration::from_secs(5);
 const MAX_RETRY: Duration = Duration::from_secs(10 * 60);
-/// Copying to Sent is given up after this many tries; the message did go.
+/// Refusals of a Sent copy before it waits for the person (about half an
+/// hour of tries, from [`FIRST_RETRY`] doubling up to [`MAX_RETRY`]).
 const MAX_COPY_ATTEMPTS: u32 = 10;
+/// How often a Sent copy is tried while its server cannot be reached: a
+/// connection that fails costs little, and the copy lands soon after.
+const UNREACHABLE_RETRY: Duration = Duration::from_secs(60);
 /// Monotonic timers may stop while the computer sleeps; the wall clock does not.
 const MAX_NAP: Duration = Duration::from_secs(30);
 
@@ -328,9 +335,21 @@ fn keeps_sent_copies(imap_host: &str) -> bool {
     .any(|domain| host == *domain || host.ends_with(&format!(".{domain}")))
 }
 
+/// Why a Sent copy failed.
+enum CopyError {
+    /// The server could not be reached or signed in to for now: tried again
+    /// soon, without counting, as nothing reached it.
+    Unreachable(sync::SyncError),
+    /// It answered and turned the copy down (or the connection broke on the
+    /// way): counted towards [`MAX_COPY_ATTEMPTS`].
+    Refused(sync::SyncError),
+}
+
 /// Put a sent message into the Sent folder (marked read), then forget the
-/// entry. An account without a Sent folder gets one made first; while the
-/// server refuses, the copy is tried again later rather than skipped.
+/// entry. An account without a Sent folder gets one made first. While the
+/// server cannot be reached, the copy waits; while it refuses, it is tried
+/// again later, then waits for the person: the message is kept until it is
+/// in Sent or the person lets it go.
 async fn copy_to_sent(state: &Arc<State>, entry: &Entry) -> Result<(), StoreError> {
     let (id, account_id) = (entry.id, entry.account_id.clone());
     let found = state
@@ -352,13 +371,24 @@ async fn copy_to_sent(state: &Arc<State>, entry: &Entry) -> Result<(), StoreErro
         state.store.write(move |tx| outbox::finish(tx, id)).await?;
         return Ok(());
     };
-    let copied: Result<(), sync::SyncError> = async {
-        let mut session = sync::login(state, &entry.account_id).await?;
+    let copied: Result<(), CopyError> = async {
+        let mut session = sync::login(state, &entry.account_id).await.map_err(|error| {
+            if unreachable(&error) {
+                CopyError::Unreachable(error)
+            } else {
+                CopyError::Refused(error)
+            }
+        })?;
         let sent = match sent {
             Some(sent) => sent,
-            None => crate::special::sent_folder(state, &mut session, &entry.account_id).await?,
+            None => crate::special::sent_folder(state, &mut session, &entry.account_id)
+                .await
+                .map_err(CopyError::Refused)?,
         };
-        session.append(&sent.remote_name, &[SystemFlag::Seen], &mime).await?;
+        session
+            .append(&sent.remote_name, &[SystemFlag::Seen], &mime)
+            .await
+            .map_err(|error| CopyError::Refused(error.into()))?;
         // The copy is made: whatever happens next must not make another one.
         // Showing it in Sent (and its conversation) at once is best effort;
         // the next sync brings it otherwise.
@@ -373,17 +403,62 @@ async fn copy_to_sent(state: &Arc<State>, entry: &Entry) -> Result<(), StoreErro
         Ok(()) => {
             state.store.write(move |tx| outbox::finish(tx, id)).await?;
         }
-        Err(error) if entry.attempts >= MAX_COPY_ATTEMPTS => {
-            tracing::warn!(outbox = id, %error, "giving up copying a sent message to Sent");
-            state.store.write(move |tx| outbox::finish(tx, id)).await?;
+        Err(CopyError::Unreachable(error)) => {
+            tracing::info!(outbox = id, %error, "cannot reach the server to copy a sent message to Sent; trying later");
+            let (reason, next) = (error.to_string(), now_ms() + UNREACHABLE_RETRY.as_millis() as i64);
+            state
+                .store
+                .write(move |tx| outbox::copy_later(tx, id, &reason, false, next))
+                .await?;
         }
-        Err(error) => {
+        Err(CopyError::Refused(error)) if entry.copy_attempts + 1 >= MAX_COPY_ATTEMPTS => {
+            tracing::warn!(outbox = id, %error, "a sent message could not be copied to Sent; it waits for the person");
+            let (reason, notice) = (error.to_string(), notice_about(entry, Kind::CopyFailed));
+            state
+                .store
+                .write(move |tx| {
+                    if outbox::copy_failed(tx, id, &reason)? {
+                        notices::add(tx, &notice, now_ms())?;
+                    }
+                    Ok(())
+                })
+                .await?;
+        }
+        Err(CopyError::Refused(error)) => {
             tracing::info!(outbox = id, %error, "copying a sent message to Sent failed; trying later");
-            let next = now_ms() + MAX_RETRY.min(FIRST_RETRY * 12).as_millis() as i64;
-            state.store.write(move |tx| outbox::copy_later(tx, id, next)).await?;
+            let (reason, delay) = (error.to_string(), copy_retry(state.copy_retry, entry.copy_attempts + 1));
+            let next = now_ms() + delay.as_millis() as i64;
+            state
+                .store
+                .write(move |tx| outbox::copy_later(tx, id, &reason, true, next))
+                .await?;
         }
     }
     Ok(())
+}
+
+/// Signing in failed in a way that may pass by itself: nothing reached the
+/// server, or its answer could not be read (a captive portal), or the token
+/// or the credential store is not there for now. A refused password is not:
+/// it counts, so the person hears of it rather than a lock-out.
+fn unreachable(error: &sync::SyncError) -> bool {
+    use regards_imap::ImapError;
+    match error {
+        sync::SyncError::Imap(
+            ImapError::Connect(_) | ImapError::Timeout(_) | ImapError::Tls(_) | ImapError::NotImap(_),
+        ) => true,
+        sync::SyncError::Token(error) => error.passes(),
+        sync::SyncError::Vault(_) => true,
+        _ => false,
+    }
+}
+
+/// How long to wait after the `refusals`th refusal of a Sent copy: from
+/// `first` ([`FIRST_RETRY`] but in tests), doubling, up to [`MAX_RETRY`].
+fn copy_retry(first: Duration, refusals: u32) -> Duration {
+    first
+        .saturating_mul(2u32.saturating_pow(refusals.saturating_sub(1).min(16)))
+        .min(MAX_RETRY)
 }
 
 #[cfg(test)]
@@ -401,6 +476,33 @@ mod tests {
         // More than the grace: held.
         assert!(late(Some(5 * hour), 6 * hour + 1, hour));
         assert!(!late(Some(i64::MIN), i64::MAX, i64::MAX), "no overflow");
+    }
+
+    #[test]
+    fn refused_copies_wait_longer_each_time_and_about_half_an_hour_in_all() {
+        assert_eq!(copy_retry(FIRST_RETRY, 1), FIRST_RETRY);
+        assert_eq!(copy_retry(FIRST_RETRY, 2), FIRST_RETRY * 2);
+        assert_eq!(copy_retry(FIRST_RETRY, 9), MAX_RETRY);
+        assert_eq!(copy_retry(FIRST_RETRY, u32::MAX), MAX_RETRY, "no overflow");
+        // The waits between the tries before the person is told.
+        let total: Duration = (1..MAX_COPY_ATTEMPTS).map(|n| copy_retry(FIRST_RETRY, n)).sum();
+        assert!(
+            (Duration::from_secs(25 * 60)..Duration::from_secs(40 * 60)).contains(&total),
+            "{total:?}"
+        );
+    }
+
+    #[test]
+    fn only_a_server_out_of_reach_leaves_a_copy_uncounted() {
+        use regards_imap::ImapError;
+        let imap = |error| sync::SyncError::Imap(error);
+        assert!(unreachable(&imap(ImapError::Connect("refused".into()))));
+        assert!(unreachable(&imap(ImapError::Timeout("connecting"))));
+        assert!(unreachable(&imap(ImapError::Tls("portal".into()))));
+        assert!(unreachable(&sync::SyncError::Vault("locked".into())));
+        assert!(!unreachable(&imap(ImapError::AuthFailed("no".into()))));
+        assert!(!unreachable(&imap(ImapError::Protocol("APPEND failed: full".into()))));
+        assert!(!unreachable(&sync::SyncError::NoPassword));
     }
 
     #[test]

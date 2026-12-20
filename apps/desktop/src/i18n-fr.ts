@@ -2023,4 +2023,8 @@ export const FR: Record<string, Entry> = {
   "Delete your signature “{name}”": "Supprimer votre signature « {name} »",
   "Use “{name}” for {addresses}": "Utiliser « {name} » pour {addresses}",
   "No signature for {addresses}": "Aucune signature pour {addresses}",
+  // A sent message whose copy could not be saved in Sent (#494).
+  "Sent, but no copy could be saved in Sent: {problem}": "Envoyé, mais aucune copie n’a pu être enregistrée dans Envoyés : {problem}",
+  "Sent, but no copy could be saved in Sent.": "Envoyé, mais aucune copie n’a pu être enregistrée dans Envoyés.",
+  "Don't keep a copy": "Ne pas garder de copie",
 };

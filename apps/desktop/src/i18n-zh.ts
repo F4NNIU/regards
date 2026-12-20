@@ -1963,4 +1963,8 @@ export const ZH: Record<string, Entry> = {
   "Delete your signature “{name}”": "删除你的签名“{name}”",
   "Use “{name}” for {addresses}": "为 {addresses} 使用“{name}”",
   "No signature for {addresses}": "{addresses} 不使用签名",
+  // A sent message whose copy could not be saved in Sent (#494).
+  "Sent, but no copy could be saved in Sent: {problem}": "已发送，但无法在“已发送”中保存副本：{problem}",
+  "Sent, but no copy could be saved in Sent.": "已发送，但无法在“已发送”中保存副本。",
+  "Don't keep a copy": "不保留副本",
 };

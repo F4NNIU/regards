@@ -523,7 +523,7 @@ impl Session {
                 message: LiteralOrLiteral8::Literal(literal),
             })
             .await?;
-        ok(&reply, "APPEND")?;
+        ok_with_code(&reply, "APPEND")?;
         Ok(match &reply.done.code {
             Some(Code::AppendUid { uid, .. }) => Some(uid.get()),
             _ => None,
@@ -690,6 +690,48 @@ pub(crate) fn ok(reply: &Reply, command: &str) -> Result<(), ImapError> {
     }
 }
 
+/// Like [`ok`], with the response code in front of the server's words
+/// (`APPEND failed: [OVERQUOTA] Mailbox is full`, RFC 5530): kept with a
+/// refused copy, it often says more than the text.
+fn ok_with_code(reply: &Reply, command: &str) -> Result<(), ImapError> {
+    if reply.done.kind == StatusKind::Ok {
+        return Ok(());
+    }
+    let code = reply.done.code.as_ref().and_then(code_name);
+    Err(ImapError::Protocol(format!(
+        "{command} failed: {}{}",
+        code.map(|name| format!("[{name}] ")).unwrap_or_default(),
+        clean(reply.done.text.as_ref())
+    )))
+}
+
+/// A response code's name as the server wrote it (`OVERQUOTA`, `LIMIT`),
+/// without its data. `None` for codes that never explain a refusal.
+fn code_name(code: &Code<'_>) -> Option<String> {
+    let name = match code {
+        Code::Other(other) => String::from_utf8_lossy(other.inner())
+            .split(' ')
+            .next()
+            .unwrap_or_default()
+            .to_owned(),
+        Code::Alert => "ALERT".to_owned(),
+        Code::Parse => "PARSE".to_owned(),
+        Code::TryCreate => "TRYCREATE".to_owned(),
+        Code::ReadOnly => "READ-ONLY".to_owned(),
+        Code::OverQuota => "OVERQUOTA".to_owned(),
+        Code::TooBig => "TOOBIG".to_owned(),
+        Code::UnknownCte => "UNKNOWN-CTE".to_owned(),
+        Code::BadCharset { .. } => "BADCHARSET".to_owned(),
+        _ => return None,
+    };
+    let name: String = name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .take(40)
+        .collect();
+    (!name.is_empty()).then(|| name.to_ascii_uppercase())
+}
+
 fn mailbox(remote_name: &[u8]) -> Result<Mailbox<'static>, ImapError> {
     Mailbox::try_from(remote_name.to_vec()).map_err(|_| ImapError::Protocol("invalid mailbox name".into()))
 }
@@ -811,4 +853,28 @@ fn expand(set: &UidSet) -> Vec<u32> {
         }
     }
     uids
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use imap_types::response::CodeOther;
+
+    #[test]
+    fn a_refusals_code_is_named_as_the_server_wrote_it() {
+        assert_eq!(code_name(&Code::OverQuota).as_deref(), Some("OVERQUOTA"));
+        assert_eq!(code_name(&Code::TryCreate).as_deref(), Some("TRYCREATE"));
+        // Codes imap-types does not know (RFC 5530 has many): their name only.
+        let other = |raw: &'static [u8]| Code::Other(CodeOther::unvalidated(raw));
+        assert_eq!(code_name(&other(b"limit")).as_deref(), Some("LIMIT"));
+        assert_eq!(code_name(&other(b"SERVERBUG some data")).as_deref(), Some("SERVERBUG"));
+        assert_eq!(
+            code_name(&other(b"\x1b[31m")).as_deref(),
+            Some("31M"),
+            "no control characters"
+        );
+        assert_eq!(code_name(&other(b"")), None);
+        // Codes that never say why a command was refused.
+        assert_eq!(code_name(&Code::UidNext(NonZeroU32::new(5).unwrap())), None);
+    }
 }

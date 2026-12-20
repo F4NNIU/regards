@@ -90,7 +90,9 @@ impl NotifyChoices {
         match kind {
             NoticeKind::SnoozeEnded => self.snooze_ended,
             NoticeKind::ReminderDue => self.reminder_due,
-            NoticeKind::SendHeld | NoticeKind::SendFailed | NoticeKind::SendUncertain => self.sending,
+            NoticeKind::SendHeld | NoticeKind::SendFailed | NoticeKind::SendUncertain | NoticeKind::CopyFailed => {
+                self.sending
+            }
             NoticeKind::AgentAsks | NoticeKind::AgentSending | NoticeKind::AgentWantsAccess => self.agents,
         }
     }
@@ -301,6 +303,10 @@ fn text(notice: &NoticeView) -> Shown {
             tr("It may not have been sent").into(),
             said("“{subject}” to {who}. Check before sending it again."),
         ),
+        NoticeKind::CopyFailed => (
+            tr("Not saved in Sent").into(),
+            said("“{subject}” to {who} went, but no copy could be saved in Sent. The Outbox says why."),
+        ),
         NoticeKind::AgentAsks => (
             tr("An agent is waiting for you").into(),
             said("{subject}. Approve or reject it in Settings › Agents."),
@@ -356,6 +362,11 @@ fn summary(notices: &[NoticeView], new_mail: usize) -> Shown {
             count(&[NoticeKind::SendFailed, NoticeKind::SendUncertain]),
             "1 message not sent",
             "{count} messages not sent",
+        ),
+        (
+            count(&[NoticeKind::CopyFailed]),
+            "1 sent message not saved in Sent",
+            "{count} sent messages not saved in Sent",
         ),
         (
             count(&[NoticeKind::AgentAsks, NoticeKind::AgentWantsAccess]),

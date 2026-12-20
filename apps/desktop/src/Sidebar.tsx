@@ -178,7 +178,9 @@ export function Sidebar({
   const unread = inboxes.some((m) => m.unread !== undefined)
     ? inboxes.reduce((sum, m) => sum + (m.unread ?? 0), 0)
     : undefined;
-  const troubled = outbox.some((e) => e.state === "failed" || e.state === "uncertain" || e.state === "held");
+  const troubled = outbox.some(
+    (e) => e.state === "failed" || e.state === "uncertain" || e.state === "held" || e.state === "copy_failed",
+  );
   const count = (row: Row): { value: number; alert: boolean; unread?: boolean } | null => {
     if (row.view.kind === "role" && row.view.role === "inbox" && unread) return { value: unread, alert: false, unread: true };
     if (row.view.kind === "outbox" && outbox.length > 0) return { value: outbox.length, alert: troubled };

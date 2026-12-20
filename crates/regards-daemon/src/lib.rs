@@ -150,6 +150,9 @@ pub(crate) struct State {
     pub(crate) limits: SyncLimits,
     /// A scheduled send found later than this is held for the person.
     pub(crate) late_send_grace: Duration,
+    /// The wait after a Sent copy is first refused; it doubles after each
+    /// refusal (`sender::FIRST_RETRY`; shorter in tests).
+    pub(crate) copy_retry: Duration,
     /// How often drafts are synced with the server's Drafts folder, and how
     /// long a draft is left alone before it is.
     pub(crate) draft_pace: (Duration, Duration),
@@ -190,6 +193,7 @@ pub struct Daemon {
     oauth_apps: Vec<OauthApp>,
     limits: SyncLimits,
     late_send_grace: Duration,
+    copy_retry: Duration,
     draft_pace: (Duration, Duration),
 }
 
@@ -235,6 +239,7 @@ impl Daemon {
             oauth_apps: OauthApp::configured(),
             limits: SyncLimits::default(),
             late_send_grace: DEFAULT_LATE_SEND_GRACE,
+            copy_retry: sender::FIRST_RETRY,
             draft_pace: (Duration::from_secs(10), Duration::from_secs(5)),
         })
     }
@@ -278,6 +283,13 @@ impl Daemon {
         self
     }
 
+    /// Wait `first` after a Sent copy is first refused, doubling after each
+    /// refusal (tests; 5 s otherwise).
+    pub fn with_copy_retry(mut self, first: Duration) -> Self {
+        self.copy_retry = first;
+        self
+    }
+
     /// Sync drafts with the server every `pass`, once left alone `quiet`
     /// (tests; 10 s and 5 s otherwise).
     pub fn with_draft_pace(mut self, pass: Duration, quiet: Duration) -> Self {
@@ -309,6 +321,7 @@ impl Daemon {
             dirs,
             limits,
             late_send_grace,
+            copy_retry,
             draft_pace,
         } = self;
         let (stop, mut stopped) = watch::channel(false);
@@ -341,6 +354,7 @@ impl Daemon {
             scheduler: scheduler::Scheduler::default(),
             limits,
             late_send_grace,
+            copy_retry,
             draft_pace,
         });
         let logging = state
