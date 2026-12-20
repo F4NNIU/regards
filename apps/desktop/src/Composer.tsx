@@ -1,6 +1,6 @@
 import type { Editor } from "@tiptap/core";
 import { AddressInput } from "./AddressInput";
-import { type KeyboardEvent, type MutableRefObject, Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type MutableRefObject, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   type Draft,
   type Queued,
@@ -24,6 +24,7 @@ import {
   insertTemplateHtml,
   setDraftFrom,
   addRoute,
+  signatureFormIn,
   swapSignatureBlocks,
   textSignature,
   textToHtml,
@@ -31,7 +32,7 @@ import {
 } from "./compose";
 import { type Person, type UndoInfo, listAccounts } from "./accounts";
 import { type Identity, listIdentities } from "./identities";
-import { type Signature, editorSignature, listSignatures, signatureIn, stepSignature } from "./signatures";
+import { type Signature, editorSignature, listSignatures, signatureForms, signatureIn, stepSignature } from "./signatures";
 import { SignatureHandle } from "./SignatureHandle";
 import {
   IMAGE_TYPES,
@@ -237,20 +238,26 @@ export function Composer({
   }, []);
 
   // The signature a draft has, recognised by its text once both are known. A
-  // draft just started has a formatted signature's text only (the daemon puts
-  // text in): the formatted one takes its place, its pictures attached.
+  // draft that holds a formatted signature's text alone (made so by an agent,
+  // or before drafts got it whole) shows it as the person chose it: the
+  // formatted one takes the text's place, its pictures attached, and the
+  // draft is kept so. Whoever opens it, from wherever: the signature ticked
+  // is the one in the text.
   useEffect(() => {
-    if (!draft || signatureKnown.current || signatures.length === 0) return;
+    if (!draft || !fields || signatureKnown.current || signatures.length === 0) return;
     signatureKnown.current = true;
     const found = signatureIn(draft.body, signatures);
     setSignatureId(found?.id ?? null);
-    if (!found?.html || !isUntouched(draft.id)) return;
+    if (!found?.html) return;
+    const [formattedForm, textForm] = signatureForms(found);
+    if (!textForm || signatureFormIn(fields.html, [formattedForm, textForm]) !== textForm) return;
     attachPictures(draft.id, editorSignature(found)).then(
       (formatted) => {
         setFields((now) => {
-          if (!now) return now;
-          const next = { ...now, html: swapSignatureBlocks(now.html, textSignature(found.body), formatted) };
-          // Still as it opened: closed as it is, it is not kept.
+          // Its text edited meanwhile: it is the person's now.
+          if (!now || signatureFormIn(now.html, [textForm]) === null) return now;
+          const next = { ...now, html: swapSignatureBlocks(now.html, textForm, formatted) };
+          // A draft just started, still as it opened: closed as it is, it is not kept.
           if (initialFields.current === JSON.stringify(now)) initialFields.current = JSON.stringify(next);
           return next;
         });
@@ -258,12 +265,19 @@ export function Composer({
       },
       (failure: unknown) => setError(String(failure)),
     );
-  }, [draft, signatures]);
+  }, [draft, signatures, fields]);
 
-  /** The signature the message has now, as the editor has it. */
+  /**
+   * The signature the message has now, as the editor has it: formatted, or
+   * its text alone where that is what the text holds, so a swap takes its
+   * place rather than adding another below it.
+   */
   const currentSignature = () => {
     const chosen = signatures.find((signature) => signature.id === signatureId);
-    if (chosen) return editorSignature(chosen);
+    if (chosen) {
+      const forms = signatureForms(chosen);
+      return (fields && signatureFormIn(fields.html, forms)) ?? forms[0] ?? "";
+    }
     return textSignature(identities.find((identity) => identity.id === draft?.identity_id)?.signature ?? "");
   };
 
@@ -419,6 +433,7 @@ export function Composer({
     if (next) void changeSignature(next);
   };
   const chosenSignature = signatures.find((signature) => signature.id === signatureId) ?? null;
+  const chosenForms = useMemo(() => signatureForms(chosenSignature), [chosenSignature]);
 
   // Start where the writing goes: the address for a new message (the editor
   // takes the focus itself for a reply). Once per draft, not on every change.
@@ -1099,7 +1114,7 @@ export function Composer({
             </Suspense>
             <SignatureHandle
               root={editorElement}
-              html={chosenSignature ? editorSignature(chosenSignature) : ""}
+              forms={chosenForms}
               name={chosenSignature?.name ?? ""}
               onMenu={openSignatures}
               onStep={step}

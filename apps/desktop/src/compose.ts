@@ -354,6 +354,16 @@ export function signatureBlocksIn(root: Element, html: string): Element[] {
 }
 
 /**
+ * Which of `forms` (one signature's, as [`signatureForms`] gives them) the
+ * draft's HTML holds whole, found as a swap finds them: the first that is
+ * there; null if none is (none, or edited).
+ */
+export function signatureFormIn(html: string, forms: string[]): string | null {
+  const blocks = [...parseFragment(html).childNodes];
+  return forms.find((form) => findBlocks(blocks, words([...parseFragment(form).childNodes])) !== null) ?? null;
+}
+
+/**
  * The draft's HTML with its signature swapped: the blocks holding `old` (the
  * signature it has, as the editor has it) become `next`. They are found by
  * their words and pictures, whatever their formatting, so a formatted
