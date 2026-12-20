@@ -641,7 +641,8 @@ pub(crate) const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "edit",
-        description: "Change a draft: the whole of it (recipients, subject and text) as given.",
+        description: "Change a draft: the whole of it (recipients, subject and text) as given. Keep its \
+                      signature's lines as they are: the person's formatted signature stays only with them.",
         access: Access::Triage,
         method: "draft.update",
         params: &[

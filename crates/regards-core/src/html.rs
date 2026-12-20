@@ -127,6 +127,67 @@ pub fn sanitize_signature(html: &str) -> String {
 /// Base64 characters a signature's picture may have at most.
 pub const SIGNATURE_PICTURE_MAX: usize = 256 * 1024;
 
+/// A picture a signature embeds, to go with a message as one of its own images.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EmbeddedPicture {
+    pub mime: String,
+    pub data: Vec<u8>,
+}
+
+/// The pictures a signature's HTML embeds, in order, as
+/// [`sanitize_signature`] keeps them.
+pub fn embedded_pictures(html: &str) -> Vec<EmbeddedPicture> {
+    let clean = sanitize_signature(html);
+    let mut pictures = Vec::new();
+    each_picture(&clean, |_, picture| {
+        pictures.extend(picture);
+        None
+    });
+    pictures
+}
+
+/// A signature's HTML as it goes into a message, its pictures the message's
+/// own: the n-th of [`embedded_pictures`] shown from `cid:` and the n-th of
+/// `content_ids`, the rest as [`sanitize_outgoing`] keeps a message's. A
+/// picture with no Content-ID is left out.
+pub fn with_own_pictures(html: &str, content_ids: &[String]) -> String {
+    let clean = sanitize_signature(html);
+    let mut ids = content_ids.iter();
+    let attached = each_picture(&clean, |tag, picture| {
+        // One that cannot be read is not among them: it takes no Content-ID.
+        picture?;
+        let (src, id) = (attribute(tag, "src")?, ids.next()?);
+        Some(tag.replacen(&format!(" src=\"{src}\""), &format!(" src=\"cid:{id}\""), 1))
+    });
+    sanitize_outgoing(&attached)
+}
+
+/// Each `<img>` of sanitised HTML with the picture it embeds (`None`: one
+/// that cannot be read); `put` gives the tag in its place, or none to leave
+/// it out. The HTML with those tags.
+fn each_picture(html: &str, mut put: impl FnMut(&str, Option<EmbeddedPicture>) -> Option<String>) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(at) = rest.find("<img") {
+        out.push_str(&rest[..at]);
+        let end = rest[at..].find('>').map_or(rest.len(), |end| at + end + 1);
+        let tag = &rest[at..end];
+        let picture = attribute(tag, "src").and_then(|src| {
+            let (mime, data) = src.strip_prefix("data:")?.split_once(";base64,")?;
+            Some(EmbeddedPicture {
+                mime: mime.to_owned(),
+                data: crate::encoding::base64_decode(data)?,
+            })
+        });
+        if let Some(kept) = put(tag, picture) {
+            out.push_str(&kept);
+        }
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// Where written HTML's pictures may come from.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Pictures {
@@ -1137,6 +1198,44 @@ mod tests {
             "{}",
             sanitize_outgoing(signature)
         );
+    }
+
+    #[test]
+    fn a_signatures_pictures_become_a_messages_own_in_order() {
+        let card = "<table border=\"0\"><tr><td><img src=\"data:image/png;base64,iVBORw0KGgo=\" alt=\"Logo\" width=\"48\" \
+            style=\"border-radius: 50%\"></td><td><p><strong>Ada</strong><br>Engines Ltd</p>\
+            <img src=\"data:image/gif;base64,R0lGODlh\" alt=\"\"><img src=\"https://tracker.test/p.gif\"></td></tr></table>";
+        let pictures = embedded_pictures(card);
+        assert_eq!(
+            pictures,
+            [
+                EmbeddedPicture {
+                    mime: "image/png".into(),
+                    data: crate::encoding::base64_decode("iVBORw0KGgo=").unwrap(),
+                },
+                EmbeddedPicture {
+                    mime: "image/gif".into(),
+                    data: b"GIF89a".to_vec(),
+                },
+            ]
+        );
+        let own = with_own_pictures(card, &["logo@regards".into(), "line@regards".into()]);
+        assert!(
+            own.contains("<img src=\"cid:logo@regards\" alt=\"Logo\" width=\"48\" style=\"border-radius: 50%\">"),
+            "{own}"
+        );
+        assert!(own.contains("<img src=\"cid:line@regards\""), "{own}");
+        assert!(
+            own.contains("<strong>Ada</strong>") && own.contains("<table border=\"0\">"),
+            "{own}"
+        );
+        assert!(!own.contains("data:") && !own.contains("tracker"), "{own}");
+        // It goes out as a message's own HTML does.
+        assert_eq!(sanitize_outgoing(&own), own);
+        // A picture with no Content-ID left for it is left out.
+        let short = with_own_pictures(card, &["logo@regards".into()]);
+        assert_eq!(short.matches("<img").count(), 1, "{short}");
+        assert!(embedded_pictures("<p>Ada</p>").is_empty());
     }
 
     #[test]
