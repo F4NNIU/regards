@@ -66,6 +66,8 @@ pub(crate) struct Tracker {
     unreadable: Mutex<HashMap<i64, (u32, BTreeSet<u32>)>>,
     /// Mailboxes whose missing mail was looked for in this daemon run.
     looked_for_missing: Mutex<std::collections::HashSet<i64>>,
+    /// One lock per mailbox: see [`Tracker::hold_folder`].
+    folders: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 impl Tracker {
@@ -75,7 +77,26 @@ impl Tracker {
             feed,
             unreadable: Mutex::default(),
             looked_for_missing: Mutex::default(),
+            folders: Mutex::default(),
         }
+    }
+
+    /// Wait until no one else works on `mailbox_id`, and keep it until the
+    /// guard is dropped: one sync of a folder at a time (push, Check for mail,
+    /// the queue and the outbox each sync folders), and no sync while the
+    /// queue sends a change to it (#502). Two syncs at once both stored what
+    /// had come in, and both told of it. A sync that read the flags before
+    /// the queue sent a change, and saved them once the change was done
+    /// (nothing pending left to put back over them), undid it here.
+    pub(crate) async fn hold_folder(&self, mailbox_id: i64) -> tokio::sync::OwnedMutexGuard<()> {
+        let lock = Arc::clone(
+            self.folders
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .entry(mailbox_id)
+                .or_default(),
+        );
+        lock.lock_owned().await
     }
 
     pub(crate) fn get(&self, account_id: &str) -> SyncState {
@@ -486,6 +507,12 @@ pub(crate) async fn sync_mailbox(
     mailbox: &Mailbox,
 ) -> Result<Changes, SyncError> {
     let mailbox_id = mailbox.id;
+    let _held = state.sync.hold_folder(mailbox_id).await;
+    // As the sync before this one left it: the caller's copy may be older.
+    let Some(mailbox) = state.store.read(move |conn| mailboxes::get(conn, mailbox_id)).await? else {
+        return Ok(Changes::default());
+    };
+    let mailbox = &mailbox;
     let known_uids = state.store.read(move |conn| messages::uids(conn, mailbox_id)).await?;
     let stored = Stored {
         uid_validity: mailbox.uid_validity.map(|v| v as u32),
@@ -934,6 +961,27 @@ mod tests {
         tracker.note_unreadable(1, 8, [2]);
         assert_eq!(tracker.unreadable(1, 8), uids(&[2]));
         assert_eq!(tracker.unreadable(1, 7), BTreeSet::new());
+    }
+
+    // #502: two syncs of one folder at once both told of what had come in.
+    #[tokio::test]
+    async fn a_folder_is_worked_on_by_one_at_a_time_others_meanwhile() {
+        use std::time::Duration;
+        let tracker = Arc::new(Tracker::new(Arc::new(Feed::new(0))));
+        let first = tracker.hold_folder(1).await;
+        // Another folder is free.
+        let other = tokio::time::timeout(Duration::from_secs(1), tracker.hold_folder(2)).await;
+        assert!(other.is_ok(), "another folder waits for nothing");
+        // The same folder waits until the first lets it go, then has it.
+        let waiting = tokio::spawn({
+            let tracker = Arc::clone(&tracker);
+            async move { tracker.hold_folder(1).await }
+        });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(!waiting.is_finished(), "the same folder waits");
+        drop(first);
+        let second = tokio::time::timeout(Duration::from_secs(1), waiting).await;
+        assert!(second.is_ok(), "free again once let go");
     }
 
     #[test]
