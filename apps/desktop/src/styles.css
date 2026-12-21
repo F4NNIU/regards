@@ -4266,6 +4266,14 @@ button.list-title:hover {
   background: var(--bg);
 }
 
+/* A draft opened from Drafts: where a message is read, the list still on its
+   left. Under the splitter, so the list can still be made wider or narrower. */
+.content.split .composer.full.beside-list {
+  left: var(--list-w);
+  z-index: 4;
+  border-left: 1px solid var(--border);
+}
+
 .composer.panel {
   position: absolute;
   right: 24px;
@@ -5165,7 +5173,7 @@ body.dragging-recipient .address-chip-name {
   pointer-events: none;
 }
 
-.content:has(> .composer.full) .dock {
+.content:has(> .composer.full:not(.beside-list)) .dock {
   bottom: 64px;
 }
 

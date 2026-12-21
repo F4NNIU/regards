@@ -94,6 +94,21 @@ describe("closing the composer from the main window", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  // It was deleted: started here, written in and closed, then opened again
+  // from Drafts and left as it was (going on to the next draft, say), it was
+  // still taken for one just started.
+  it("keeps a message started here once something was written in it, opened again later", async () => {
+    await newDraft("a1");
+    const first = await open();
+    fireEvent.change(screen.getByLabelText("Subject"), { target: { value: "Garden plot, Saturday" } });
+    await act(() => first.closeRef.current!());
+    cleanup();
+    const again = await open();
+    await act(() => again.closeRef.current!());
+    expect(calls("draft_delete")).toHaveLength(0);
+    expect(again.onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("is no longer offered once the composer is gone", async () => {
     const { closeRef } = await open();
     cleanup();

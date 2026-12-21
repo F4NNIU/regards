@@ -84,6 +84,7 @@ const AUTOSAVE_MS = 800;
 export function Composer({
   draftId,
   mode,
+  besideList = false,
   onMode,
   onClose,
   onDiscarded,
@@ -99,6 +100,8 @@ export function Composer({
 }: {
   draftId: number;
   mode: "full" | "panel";
+  /** Full size where a message is read, with the list still on its left (a draft opened from Drafts). */
+  besideList?: boolean;
   /** Bigger or smaller; none in a window of its own. */
   onMode?: (mode: "full" | "panel") => void;
   /** Go on in a window of its own (saved first), with the subject for its title. */
@@ -461,6 +464,9 @@ export function Composer({
         html: toStoredHtml(fields.html),
       });
       saved.current = snapshot;
+      // Written in and kept so: opened again later (from Drafts), closed as
+      // it is, it is kept, not taken for one just started.
+      if (snapshot !== initialFields.current) touchDraft(draft.id);
       setStatus("Saved");
       return true;
     } catch (failure) {
@@ -963,7 +969,7 @@ export function Composer({
 
   return (
     <section
-      className={`composer ${mode}${dragging ? " dropping" : ""}`}
+      className={`composer ${mode}${besideList ? " beside-list" : ""}${dragging ? " dropping" : ""}`}
       role="dialog"
       aria-label={mode === "panel" ? t("Reply") : t("New message")}
       onKeyDown={keys}

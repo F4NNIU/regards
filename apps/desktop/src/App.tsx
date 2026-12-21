@@ -575,7 +575,7 @@ export function App() {
   );
   // Settings › Composer: replies and forwards open over the conversation, or full size.
   const compose = useCallback((start: Promise<Draft>) => startDraft(start, getPrefs().replyOpens), [startDraft]);
-  const editDraft = useCallback((id: number) => {
+  const showDraft = useCallback((id: number) => {
     // Open in a window of its own already: that window comes to the front.
     void composerWindowOpen(id).then(
       (elsewhere) => {
@@ -595,6 +595,26 @@ export function App() {
       () => {},
     );
   }, []);
+  // The draft open here, and the last one asked for.
+  const openDraftId = composer?.id ?? null;
+  const wantedDraft = useRef<number | null>(null);
+  const editDraft = useCallback(
+    (id: number) => {
+      wantedDraft.current = id;
+      // Another draft is open (one picked in Drafts after another): it is saved
+      // and closed first, as its × does, so what was just typed in it stays.
+      const closing = openDraftId !== null && openDraftId !== id ? closeComposer.current?.() : undefined;
+      if (!closing) {
+        showDraft(id);
+        return;
+      }
+      // Picked again meanwhile: only the last one opens.
+      void closing.then(() => {
+        if (wantedDraft.current === id) showDraft(id);
+      });
+    },
+    [openDraftId, showDraft],
+  );
   /**
    * A message has gone to the Outbox: remember its account, and with Send and
    * Done (`done`) or doneAfterReply, file the conversation it answers.
@@ -2241,8 +2261,10 @@ export function App() {
     />
   );
 
+  // A draft opened from Drafts sits where a message is read, beside the list, to go from one to the next.
+  const besideList = composer?.mode === "full" && layout.mode === "split" && view.kind === "drafts";
   let body;
-  if (composer?.mode === "full") {
+  if (composer?.mode === "full" && !besideList) {
     body = null;
   } else if (layout.mode === "single") {
     body = reader && picked.size === 0 ? <div className="reader-column">{reader}</div> : listPane;
@@ -2262,7 +2284,7 @@ export function App() {
           {...splitter}
         />
         <div className="reader-column">
-          {picked.size > 0 ? (
+          {besideList ? null : picked.size > 0 ? (
             <div className="empty">
               <div className="stack" aria-hidden="true">
                 <span />
@@ -2383,6 +2405,7 @@ export function App() {
             key={composer.id}
             draftId={composer.id}
             mode={composer.mode}
+            besideList={besideList}
             onMode={(mode) => setComposer({ ...composer, mode })}
             closeRef={closeComposer}
             // Saving can take a moment: a draft opened meanwhile stays open.
