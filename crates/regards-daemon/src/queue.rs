@@ -185,6 +185,10 @@ async fn send(state: &Arc<State>, session: &mut Session, account_id: &str, due: 
             // The mailbox is gone, and with it the operation (cascade); nothing to send.
             continue;
         };
+        // No sync of the folder while the change is sent and recorded done
+        // (`Tracker::hold_folder`): one that read the flags before it, and
+        // saved them after, would undo it locally.
+        let _held = state.sync.hold_folder(mailbox.id).await;
 
         // Re-read it: an undo may have withdrawn or shrunk it since the batch was read.
         let id = operation.id;
