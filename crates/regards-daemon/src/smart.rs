@@ -6,7 +6,6 @@
 //! the backfill then reads its headers again ([`crate::backfill`]).
 
 use crate::State;
-use crate::compose::now_ms;
 use regards_core::mailbox::Role;
 use regards_core::smart::{Screening, Section};
 use regards_ipc::protocol::{
@@ -22,7 +21,6 @@ const BATCH: u32 = 500;
 
 pub(crate) async fn overview(state: &State, params: AccountRef) -> Result<Value, RpcError> {
     let account_id = params.account_id;
-    let now = now_ms();
     let sections = state
         .store
         .read(move |conn| {
@@ -30,7 +28,7 @@ pub(crate) async fn overview(state: &State, params: AccountRef) -> Result<Value,
                 .into_iter()
                 .find(|m| m.role == Some(Role::Inbox));
             let Some(inbox) = inbox else { return Ok(None) };
-            let counts = smart::overview(conn, inbox.id, &account_id, now)?;
+            let counts = smart::overview(conn, inbox.id, &account_id)?;
             Ok(Some(fold(counts, smart::screening(conn)?)))
         })
         .await

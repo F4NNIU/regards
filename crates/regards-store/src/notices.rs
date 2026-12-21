@@ -1,6 +1,7 @@
 //! What to tell the person (ADR-0011): a snooze ended, a reminder came due, a
-//! scheduled message was held, a message was not sent. Each is shown once by
-//! the desktop, then marked shown; notices are kept a week.
+//! scheduled message was held, a message was not sent (or went, but not into
+//! Sent). Each is shown once by the desktop, then marked shown; notices are
+//! kept a week.
 
 use crate::StoreError;
 use regards_core::headers::Person;
@@ -16,6 +17,8 @@ pub enum Kind {
     SendHeld,
     SendFailed,
     SendUncertain,
+    /// A message went, but its copy could not be put in the Sent folder (#494).
+    CopyFailed,
     /// An agent asks something that waits for the person (ADR-0012 §3).
     AgentAsks,
     /// An agent's message is on its way, and can be called back until it goes.
@@ -32,6 +35,7 @@ impl Kind {
             Self::SendHeld => "send_held",
             Self::SendFailed => "send_failed",
             Self::SendUncertain => "send_uncertain",
+            Self::CopyFailed => "copy_failed",
             Self::AgentAsks => "agent_asks",
             Self::AgentSending => "agent_sending",
             Self::AgentWantsAccess => "agent_wants_access",
@@ -45,6 +49,7 @@ impl Kind {
             "send_held" => Self::SendHeld,
             "send_failed" => Self::SendFailed,
             "send_uncertain" => Self::SendUncertain,
+            "copy_failed" => Self::CopyFailed,
             "agent_asks" => Self::AgentAsks,
             "agent_sending" => Self::AgentSending,
             "agent_wants_access" => Self::AgentWantsAccess,

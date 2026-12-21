@@ -30,6 +30,8 @@ pub struct World {
     pub sent: crate::fake_smtp::Sessions,
     /// None unless a test sets them, whatever the environment says.
     pub oauth_apps: Vec<OauthApp>,
+    /// The wait after a Sent copy is first refused, if a test shortens it.
+    pub copy_retry: Option<Duration>,
 }
 
 pub struct Running {
@@ -84,6 +86,7 @@ impl World {
             smtp_port,
             sent,
             oauth_apps: Vec::new(),
+            copy_retry: None,
         }
     }
 
@@ -96,6 +99,10 @@ impl World {
             .with_tls(self.tls.clone())
             .with_oauth_apps(self.oauth_apps.clone())
             .with_late_send_grace(self.grace);
+        let daemon = match self.copy_retry {
+            Some(first) => daemon.with_copy_retry(first),
+            None => daemon,
+        };
         let endpoint = daemon.endpoint().clone();
         let handle = tokio::spawn(daemon.serve(std::future::pending()));
         let desktop = Client::connect_with(&endpoint, ClientKind::Desktop, Some(&self.token))

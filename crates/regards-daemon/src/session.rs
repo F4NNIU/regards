@@ -345,6 +345,10 @@ impl Session {
                 self.require_ui()?;
                 accounts::update(&self.state, params(request)?).await
             }
+            methods::ACCOUNT_REORDER => {
+                self.require_ui()?;
+                accounts::reorder(&self.state, params(request)?).await
+            }
             methods::MAILBOX_CREATE => {
                 self.require_ui()?;
                 folders::create(&self.state, params(request)?).await
@@ -942,6 +946,10 @@ impl Session {
             methods::OUTBOX_DISMISS => {
                 self.require_ui()?;
                 compose::dismiss(&self.state, params(request)?).await
+            }
+            methods::OUTBOX_COPY_AGAIN => {
+                self.require_ui()?;
+                compose::copy_again(&self.state, params(request)?).await
             }
             methods::MESSAGE_PIN => {
                 let params: PinParams = params(request)?;

@@ -61,8 +61,10 @@ export interface DraftAttachment {
 /**
  * `held`: scheduled, but found well past its time (the computer was off); it waits for the person.
  * `handed_off` (from 1.1): a remote executor holds it and sends it at its time, computer on or off.
+ * `copy_failed`: it went, but the server kept refusing its copy for the Sent folder (`last_error` says why).
+ * It is kept until the person tries again (`copyAgain`) or lets it go (`dismissOutbox`); never sent again.
  */
-export type OutboxState = "queued" | "held" | "handed_off" | "sending" | "failed" | "uncertain";
+export type OutboxState = "queued" | "held" | "handed_off" | "sending" | "copy_failed" | "failed" | "uncertain";
 
 /** Who sends a queued message (plan §5.7). Regards 1.0 has only "device": this computer. */
 export type Executor = "device" | "provider" | "self_hosted" | "send_service";
@@ -242,7 +244,15 @@ export const undoSend = (id: number) => invoke<{ draft_id: number | null }>("out
 export const sendAgain = (id: number) => invoke("outbox_send_again", { id });
 /** A scheduled or held message: at another time, or now (`null`). */
 export const reschedule = (id: number, sendAt: number | null) => invoke("outbox_reschedule", { id, sendAt });
-/** Forget a failed or uncertain message; a failed one can come back as a draft for a while (`undo`). */
+/**
+ * A `copy_failed` message: try once more to save its copy in Sent (it is not sent again). It leaves the
+ * Outbox while it is tried; refused again, it comes back at once with the new reason.
+ */
+export const copyAgain = (id: number) => invoke("outbox_copy_again", { id });
+/**
+ * Forget a failed or uncertain message, or let a `copy_failed` one go without its copy in Sent;
+ * a failed one can come back as a draft for a while (`undo`).
+ */
 export const dismissOutbox = (id: number) =>
   invoke<{ dismissed: boolean; undo: UndoInfo | null }>("outbox_dismiss", { id });
 
@@ -351,6 +361,16 @@ export function signatureBlocksIn(root: Element, html: string): Element[] {
   const blocks = [...root.children];
   const found = findBlocks(blocks, words([...parseFragment(html).childNodes]));
   return found ? blocks.slice(found[0], found[1] + 1) : [];
+}
+
+/**
+ * Which of `forms` (one signature's, as [`signatureForms`] gives them) the
+ * draft's HTML holds whole, found as a swap finds them: the first that is
+ * there; null if none is (none, or edited).
+ */
+export function signatureFormIn(html: string, forms: string[]): string | null {
+  const blocks = [...parseFragment(html).childNodes];
+  return forms.find((form) => findBlocks(blocks, words([...parseFragment(form).childNodes])) !== null) ?? null;
 }
 
 /**

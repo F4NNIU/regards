@@ -1,4 +1,5 @@
-import { type Editor, Extension } from "@tiptap/core";
+import { createDocument, type Editor, Extension, getSchema, type JSONContent } from "@tiptap/core";
+import type { Schema } from "@tiptap/pm/model";
 import { Icon } from "./icons";
 import Image from "@tiptap/extension-image";
 import { Table, TableCell, TableHeader, TableRow } from "@tiptap/extension-table";
@@ -215,6 +216,51 @@ export const Cited = Extension.create({
   },
 });
 
+/** What the editor can hold, the same for every message. */
+const EXTENSIONS = [
+  StarterKit.configure({
+    heading: { levels: [1, 2, 3] },
+    codeBlock: false,
+    link: {
+      openOnClick: false,
+      autolink: true,
+      defaultProtocol: "https",
+      protocols: ["http", "https", "mailto"],
+    },
+  }),
+  InlineImage,
+  Colours,
+  Layout,
+  Indent,
+  Cited,
+  // Simple tables: a header row, then rows; columns keep their own widths.
+  Table.configure({ resizable: false }),
+  TableRow,
+  TableHeader,
+  TableCell,
+];
+
+let schema: Schema | null = null;
+
+/**
+ * The text to start from, as the editor keeps it: ending with an empty line
+ * to type in, which the editor (Tiptap's TrailingNode) otherwise adds after
+ * a last quote or table on its first change of any kind. A reply ends with
+ * its quote, a signature may end with a table: their first change was then
+ * the focus itself. That made a reply closed at once look written in, so it
+ * was kept as a draft; and in Safari, where Tiptap focuses in the middle of
+ * its own focus command, the command's change no longer fitted the text, so
+ * the editor threw ("Applying a mismatched transaction") and never finished
+ * starting.
+ */
+export function openingDoc(html: string): JSONContent {
+  schema ??= getSchema(EXTENSIONS);
+  const doc = createDocument(html, schema);
+  const paragraph = schema.nodes.paragraph;
+  const ended = doc.lastChild?.type === paragraph ? doc : doc.copy(doc.content.addToEnd(paragraph.create()));
+  return ended.toJSON() as JSONContent;
+}
+
 /** Fonts and sizes offered, as the daemon lets them through (`sanitize_outgoing`); none is the reader's own. */
 const FONTS = [
   // The families are the ones styles.css gives each font in the message (`[data-font]`).
@@ -283,30 +329,11 @@ export function RichEditor({
   images.current = onImages;
   // Whether the system pasted since Cmd/Ctrl+Shift+V was pressed (see pasteAsPlainText).
   const pasted = useRef(false);
+  // Read once: the editor starts from it and then keeps the text itself.
+  const [opening] = useState(() => openingDoc(initial));
   const editor = useEditor({
-    extensions: [
-      StarterKit.configure({
-        heading: { levels: [1, 2, 3] },
-        codeBlock: false,
-        link: {
-          openOnClick: false,
-          autolink: true,
-          defaultProtocol: "https",
-          protocols: ["http", "https", "mailto"],
-        },
-      }),
-      InlineImage,
-      Colours,
-      Layout,
-      Indent,
-      Cited,
-      // Simple tables: a header row, then rows; columns keep their own widths.
-      Table.configure({ resizable: false }),
-      TableRow,
-      TableHeader,
-      TableCell,
-    ],
-    content: initial,
+    extensions: EXTENSIONS,
+    content: opening,
     injectCSS: false,
     editable: !disabled,
     autofocus: autofocus ? "start" : false,
@@ -314,6 +341,10 @@ export function RichEditor({
       // Send's keys (Cmd/Ctrl+Enter, with Shift and Done, unless changed) before the
       // editor's own: a line break would otherwise take Cmd/Ctrl+Enter.
       handleKeyDown: (view, event) => {
+        // An input method's committing Enter is not a new paragraph: WebKit
+        // ends the composition before this keydown, so isComposing is false
+        // there, but keyCode 229 still marks it (see ime.ts).
+        if (event.key === "Enter" && composing(event)) return true;
         if (pressedNames(event).includes("Mod+Shift+V")) {
           pasteAsPlainText(view, pasted);
           return false;

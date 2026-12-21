@@ -116,6 +116,7 @@ import { useSidebarPrefs } from "./sidebar-prefs";
 import { type TimeOption, presets, reminderPresets, sendPresets, snoozeAlert, snoozeMessages, timeHint, timeOptionEntry } from "./snooze";
 import { TYPED_TIME_HINT, typedTimeEntries } from "./typedTime";
 import { ACCOUNT_COLOURS, COLOUR_NAMES, accountLabel, getPrefs, setPrefs, usePrefs, zoomStep } from "./prefs";
+import { reorderAccounts } from "./accountOrder";
 import { useChanges } from "./changes";
 import { applyTheme } from "./theme";
 import { TimePicker } from "./TimePicker";
@@ -259,6 +260,8 @@ export function App() {
     accountId?: string;
     replyingTo?: number | null;
   } | null>(null);
+  // Closes the composer as its × does: going to another folder leaves it, saved in Drafts.
+  const closeComposer = useRef<(() => Promise<void>) | null>(null);
   const [queued, setQueued] = useState<Queued | null>(null);
   // The assistant: offered once a provider is chosen in Settings; what was asked of it.
   const assistantKind = useAssistantKind();
@@ -948,6 +951,7 @@ export function App() {
   const actionsFor = useCallback((target: Target) => messageActions(target, host), [host]);
 
   const changeView = useCallback((next: View) => {
+    void closeComposer.current?.();
     setView(next);
     setSearch(null);
     setOpen(null);
@@ -1116,7 +1120,15 @@ export function App() {
   const writeTo = (person: Person, accountId: string) =>
     startDraft(
       newDraft(accountId).then((draft) =>
-        saveDraft({ id: draft.id, to: [person], cc: [], bcc: [], subject: "", body: "", html: null }),
+        saveDraft({
+          id: draft.id,
+          to: [person],
+          cc: draft.cc,
+          bcc: draft.bcc,
+          subject: draft.subject,
+          body: draft.body,
+          html: draft.html,
+        }),
       ),
       "full",
     );
@@ -1332,6 +1344,7 @@ export function App() {
     [smartOn, inGroups, shownFeed],
   );
   const openSaved = (saved: SavedSearch) => {
+    void closeComposer.current?.();
     if (layout.mode === "single") setOpen(null);
     setSearch({ query: saved.query, accountId: saved.account_id });
   };
@@ -2310,6 +2323,9 @@ export function App() {
     onCopyAddress: (address: string) => {
       navigator.clipboard?.writeText(address).then(() => setSaid(t("Copied {address}", { address })), failed);
     },
+    onReorderAccounts: (ids: string[]) => {
+      reorderAccounts(ids).catch(failed);
+    },
     saved: {
       searches: savedSearches,
       active: savedNow ? savedNow.id : null,
@@ -2368,7 +2384,9 @@ export function App() {
             draftId={composer.id}
             mode={composer.mode}
             onMode={(mode) => setComposer({ ...composer, mode })}
-            onClose={() => setComposer(null)}
+            closeRef={closeComposer}
+            // Saving can take a moment: a draft opened meanwhile stays open.
+            onClose={() => setComposer((now) => (now?.id === composer.id ? null : now))}
             onDiscarded={setUndo}
             onQueued={(result) => {
               sentFrom(composer, result.done);

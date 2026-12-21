@@ -373,12 +373,6 @@ checksum = "9d297deb1925b89f2ccc13d7635fa0714f12c87adce1c75356b39ca9b7178567"
 
 [[package]]
 name = "base64"
-version = "0.22.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
-
-[[package]]
-name = "base64"
 version = "0.23.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
@@ -2218,12 +2212,12 @@ dependencies = [
 
 [[package]]
 name = "imap-codec"
-version = "2.0.0-alpha.9"
+version = "2.0.0-alpha.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6d97d123085ef99031a01544307235eb189ecf23df66e37c41a046e3d6614b9f"
+checksum = "46448c53bb742528ca2ad03786bb11fe0327433ebeb978f208e6b9303513558c"
 dependencies = [
  "abnf-core",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chrono",
  "imap-types",
  "log",
@@ -3710,7 +3704,7 @@ dependencies = [
 
 [[package]]
 name = "regards-cli"
-version = "0.6.0"
+version = "0.7.3"
 dependencies = [
  "anyhow",
  "clap",
@@ -3729,7 +3723,7 @@ dependencies = [
 
 [[package]]
 name = "regards-core"
-version = "0.6.0"
+version = "0.7.3"
 dependencies = [
  "ammonia",
  "dirs 7.0.0",
@@ -3748,7 +3742,7 @@ dependencies = [
 
 [[package]]
 name = "regards-daemon"
-version = "0.6.0"
+version = "0.7.3"
 dependencies = [
  "bytes",
  "futures-util",
@@ -3775,7 +3769,7 @@ dependencies = [
 
 [[package]]
 name = "regards-desktop"
-version = "0.6.0"
+version = "0.7.3"
 dependencies = [
  "getrandom 0.4.3",
  "open",
@@ -3801,13 +3795,12 @@ dependencies = [
 
 [[package]]
 name = "regards-imap"
-version = "0.6.0"
+version = "0.7.3"
 dependencies = [
  "chrono",
  "imap-codec",
  "imap-next",
  "imap-types",
- "nom",
  "rcgen",
  "regards-core",
  "regards-net",
@@ -3820,7 +3813,7 @@ dependencies = [
 
 [[package]]
 name = "regards-ipc"
-version = "0.6.0"
+version = "0.7.3"
 dependencies = [
  "bytes",
  "futures-util",
@@ -3839,11 +3832,11 @@ dependencies = [
 
 [[package]]
 name = "regards-ispdb"
-version = "0.6.0"
+version = "0.7.3"
 
 [[package]]
 name = "regards-net"
-version = "0.6.0"
+version = "0.7.3"
 dependencies = [
  "futures-util",
  "getrandom 0.4.3",
@@ -3859,7 +3852,7 @@ dependencies = [
 
 [[package]]
 name = "regards-smtp"
-version = "0.6.0"
+version = "0.7.3"
 dependencies = [
  "rcgen",
  "regards-core",
@@ -3871,7 +3864,7 @@ dependencies = [
 
 [[package]]
 name = "regards-store"
-version = "0.6.0"
+version = "0.7.3"
 dependencies = [
  "regards-core",
  "rusqlite",
@@ -3888,7 +3881,7 @@ dependencies = [
 
 [[package]]
 name = "regards-vault"
-version = "0.6.0"
+version = "0.7.3"
 dependencies = [
  "apple-native-keyring-store",
  "keyring-core",
@@ -5097,9 +5090,9 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-single-instance"
-version = "2.5.3"
+version = "2.5.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3c142ed88deee222bd2d979269d35c73b6c1c0f6ebd5b79b4ff80066fcad6af1"
+checksum = "726b6da0dd5bd1344f84f4108a622c07d01923baacb5c803a605189672c5352f"
 dependencies = [
  "serde",
  "serde_json",
@@ -5277,7 +5270,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",

@@ -147,7 +147,7 @@ async fn bench_a_100k_message_mailbox_stays_responsive() {
         .unwrap();
     let shown = time("inbox page, 100 set aside", Duration::from_millis(20), || {
         let a = account.clone();
-        store.read(move |conn| messages::list_without_parked(conn, inbox, 50, None, Some((&a, 0))))
+        store.read(move |conn| messages::list_without_parked(conn, inbox, 50, None, Some(&a)))
     })
     .await
     .unwrap();
@@ -156,7 +156,7 @@ async fn bench_a_100k_message_mailbox_stays_responsive() {
     assert!(shown.iter().all(|m| m.uid % 10 != 1), "the set-aside ones are left out");
     time("the Set aside view", Duration::from_millis(20), || {
         let a = account.clone();
-        store.read(move |conn| messages::marked(conn, &a, Mark::Aside, 0, 50, None))
+        store.read(move |conn| messages::marked(conn, &a, Mark::Aside, 50, None))
     })
     .await
     .unwrap();
@@ -175,7 +175,7 @@ async fn bench_a_100k_message_mailbox_stays_responsive() {
         .unwrap();
     let shown = time("inbox page, 100 came back", Duration::from_millis(20), || {
         let a = account.clone();
-        store.read(move |conn| messages::list_without_parked(conn, inbox, 50, None, Some((&a, 0))))
+        store.read(move |conn| messages::list_without_parked(conn, inbox, 50, None, Some(&a)))
     })
     .await
     .unwrap();

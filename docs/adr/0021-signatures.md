@@ -78,6 +78,14 @@ The owner wants signatures that look professional, as signature makers lay them 
 
 The app's CSP allows no inline styles, so the editor marks them with `data-` attributes, like colours (`mailLayout.ts`). It shows them through rules it adds to a style sheet of its own, for the values in use. A table that came without lines (`border` absent or `0`) is laid out: it goes out without lines, and while writing only a faint outline shows where it ends. A table made in the composer keeps its lines. Paragraphs in cells go out without margins, as the composer shows them.
 
+## Amendment: formatted signatures go into drafts whole (2026-12-20)
+
+Until now the daemon put a signature's text into every new draft, and the composer swapped in the formatted one, with its pictures, only in a draft it had just started. An agent's drafts, and any draft opened later from Drafts, kept the text alone, while the composer ticked the signature as if it were there. Sent as it was, such a draft went out without the logo.
+
+- **The daemon** gives a new draft (`draft.create`, `draft.reply`, `draft.forward`) its address's formatted signature in its formatted version, above any quote or forwarded message, with the signature's text in the plain one. The signature's pictures become the draft's own images (`cid:`, attached inline), as a pasted image would.
+- **A plain edit** (`draft.update` without `html`, as an agent's `edit` gives the whole text) that keeps a formatted signature's text in lines of its own keeps the signature formatted: the formatted version is made from the text around it, its pictures the same ones. Only the signatures the draft's account's addresses use are looked for, those an agent able to edit it can read.
+- **The composer** shows the formatted signature in place of its text alone in any draft it opens (one made before this), and swaps a signature in whichever form the text holds, so a second copy never goes below the first.
+
 ## Alternatives considered
 
 - **Keep one signature per address.** Nothing to build, but no formal and short versions, and a signature written again for each alias. Rejected.

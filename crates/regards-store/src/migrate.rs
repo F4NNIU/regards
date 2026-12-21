@@ -66,6 +66,7 @@ const MIGRATIONS: &[M<'static>] = &[
     M::up(include_str!("../migrations/0055_rules.sql")),
     M::up(include_str!("../migrations/0056_mailbox_role_choices.sql")),
     M::up(include_str!("../migrations/0057_signature_holds.sql")),
+    M::up(include_str!("../migrations/0058_sent_copies.sql")),
 ];
 
 /// Backups kept before older ones are deleted.
@@ -244,6 +245,71 @@ mod tests {
         conn.execute("DELETE FROM drafts WHERE id = 7", []).unwrap();
         let draft: Option<i64> = conn.query_row("SELECT draft_id FROM outbox", [], |r| r.get(0)).unwrap();
         assert_eq!(draft, None, "ON DELETE SET NULL still holds");
+    }
+
+    #[test]
+    fn a_message_whose_sent_copy_is_still_to_do_survives_the_rebuild_and_its_notices_stay() {
+        // Migration 58 rebuilds the outbox and the notices (#494).
+        let temp = tempfile::tempdir().unwrap();
+        let backups = temp.path().join("backups");
+        let mut conn = Connection::open(temp.path().join("mail.db")).unwrap();
+        conn.pragma_update(None, "foreign_keys", true).unwrap();
+        run(&Migrations::from_slice(&MIGRATIONS[..57]), &mut conn, &backups).unwrap();
+        conn.execute_batch(
+            "INSERT INTO accounts (id, display_name, email, auth_kind, username, secret_key, imap_host, imap_port, \
+             imap_security, smtp_host, smtp_port, smtp_security, created_at, position) \
+             VALUES ('a', 'Ada', 'ada@example.test', 'password', 'ada', 'a/mail-password', 'h', 993, 'tls', 'h', 587, \
+             'starttls', 0, 0); \
+             INSERT INTO outbox (id, account_id, message_id, subject, recipients_json, envelope_from, envelope_to, \
+             mime, mime_sha256, state, undo_until, next_attempt_at, attempts, server_reply, sent_at, created_at, \
+             by_agent) \
+             VALUES (3, 'a', 'm@example.test', 'Hi', '[]', 'ada@example.test', '[\"b@example.test\"]', \
+             x'0102', 'h', 'sent', 5, 6, 4, '250 ok', 7, 1, 1); \
+             INSERT INTO notices (account_id, kind, outbox_id, created_at) VALUES ('a', 'send_failed', 3, 1), \
+             (NULL, 'agent_wants_access', NULL, 2);",
+        )
+        .unwrap();
+
+        to_latest(&mut conn, &backups).unwrap();
+        let row: (String, i64, i64, Vec<u8>, Option<String>, Option<i64>, bool) = conn
+            .query_row(
+                "SELECT state, attempts, copy_attempts, mime, server_reply, sent_at, by_agent FROM outbox WHERE id = 3",
+                [],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                        r.get(6)?,
+                    ))
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            row,
+            ("sent".into(), 4, 0, vec![1, 2], Some("250 ok".into()), Some(7), true)
+        );
+        let kinds: Vec<String> = conn
+            .prepare("SELECT kind FROM notices ORDER BY id")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(kinds, ["send_failed", "agent_wants_access"]);
+        // The new state and notice are allowed.
+        conn.execute_batch(
+            "UPDATE outbox SET state = 'copy_failed' WHERE id = 3; \
+             INSERT INTO notices (account_id, kind, outbox_id, created_at) VALUES ('a', 'copy_failed', 3, 3);",
+        )
+        .unwrap();
+        let broken: i64 = conn
+            .query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(broken, 0);
     }
 
     #[test]

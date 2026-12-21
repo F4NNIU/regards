@@ -14,6 +14,7 @@ import type { Person } from "./accounts";
 import { Avatar } from "./Avatar";
 import { type Suggested, forgetPerson, formatRecipients, invalidAddresses, parseRecipients, suggestPeople } from "./compose";
 import { Icon } from "./icons";
+import { awaitDrag } from "./pointerDrag";
 import { usePrefs } from "./prefs";
 import { fieldText, isAddress, marked, pastedList, splitTyped, typingStart, withAdded } from "./recipients";
 import { RECIPIENT_ORDER, recipientKey, type RecipientDrag, type RecipientField } from "./recipientMoves";
@@ -241,40 +242,13 @@ export function AddressInput({
   /**
    * A chip goes with the pointer once it has moved more than 5px: below that
    * it is a click, or the first half of the double click that edits it.
-   *
-   * Nothing is prevented here: a prevented pointerdown takes the click with
-   * it, and the × and the double click with that. The browser is kept out of
-   * it by CSS (`user-select`, `-webkit-user-drag`) instead.
    */
   const pickUp = (person: Person, event: ReactPointerEvent<HTMLSpanElement>) => {
     if (!movable || event.button !== 0 || !event.isPrimary) return;
     // The × removes the chip: it does not pick it up.
     if ((event.target as HTMLElement).closest(".address-chip-remove")) return;
     const chip = event.currentTarget;
-    const pointerId = event.pointerId;
-    const start = { x: event.clientX, y: event.clientY };
-    let started = false;
-    function stop() {
-      window.removeEventListener("pointermove", moved);
-      window.removeEventListener("pointerup", stop);
-      window.removeEventListener("pointercancel", stop);
-    }
-    function moved(held: PointerEvent) {
-      if (held.pointerId !== pointerId || started) return;
-      // The button was let go outside the window, so no pointerup came: what
-      // moves now is the pointer alone, and a drag must not start on it.
-      if (!(held.buttons & 1)) {
-        stop();
-        return;
-      }
-      if (Math.hypot(held.clientX - start.x, held.clientY - start.y) <= 5) return;
-      started = true;
-      stop();
-      onDragBegin?.({ from: field, identity: recipientKey(person) }, chip, held);
-    }
-    window.addEventListener("pointermove", moved);
-    window.addEventListener("pointerup", stop);
-    window.addEventListener("pointercancel", stop);
+    awaitDrag(event.nativeEvent, (held) => onDragBegin?.({ from: field, identity: recipientKey(person) }, chip, held));
   };
 
   const chipKeys = (at: number) => (event: KeyboardEvent<HTMLButtonElement>) => {

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { UndoInfo } from "./accounts";
 import { Avatar } from "./Avatar";
-import { type OutboxEntry, dismissOutbox, reschedule, sendAgain, undoSend } from "./compose";
+import { type OutboxEntry, copyAgain, dismissOutbox, reschedule, sendAgain, undoSend } from "./compose";
 import { fullDate, peopleShort } from "./format";
 import { Icon } from "./icons";
 import { appLocale, t } from "./i18n";
@@ -9,7 +9,8 @@ import { serviceError } from "./i18n-daemon";
 
 /**
  * What has not gone out yet: waiting, scheduled, held, failed, or perhaps
- * sent. Each entry says what happened and what can be done.
+ * sent; and what went but could not be saved in Sent. Each entry says what
+ * happened and what can be done.
  */
 export function OutboxList({
   entries,
@@ -65,7 +66,8 @@ export function OutboxList({
       <div className="rows tall">
         <ul aria-label={t("Outbox")}>
           {entries.map((entry) => {
-            const trouble = entry.state === "failed" || entry.state === "uncertain" || entry.state === "held";
+            const trouble =
+              entry.state === "failed" || entry.state === "uncertain" || entry.state === "held" || entry.state === "copy_failed";
             const waiting = entry.state === "held" || scheduled(entry);
             // Within its undo window (an agent's send waits there to be called back): take it back to Drafts.
             const callable = entry.state === "queued" && entry.undo_until > now && !scheduled(entry);
@@ -135,6 +137,16 @@ export function OutboxList({
                           {t("Discard")}
                         </button>
                       )}
+                      {entry.state === "copy_failed" && (
+                        <>
+                          <button type="button" className="btn small" onClick={() => act(() => copyAgain(entry.id))}>
+                            {t("Try again")}
+                          </button>
+                          <button type="button" className="btn small" onClick={() => act(() => dismissOutbox(entry.id))}>
+                            {t("Don't keep a copy")}
+                          </button>
+                        </>
+                      )}
                       {entry.state === "uncertain" && (
                         <>
                           <button type="button" className="btn small" onClick={() => act(() => sendAgain(entry.id))}>
@@ -173,6 +185,11 @@ function describe(entry: OutboxEntry, now: number): string {
       return t("Sending…");
     case "failed":
       return entry.last_error ? t("Not sent: {problem}", { problem: serviceError(entry.last_error) }) : t("Not sent: the server refused it");
+    case "copy_failed":
+      // It went: only its copy for the Sent folder is missing.
+      return entry.last_error
+        ? t("Sent, but no copy could be saved in Sent: {problem}", { problem: serviceError(entry.last_error) })
+        : t("Sent, but no copy could be saved in Sent.");
     case "uncertain":
       return t("It may or may not have been sent: {problem} Check the recipient or your Sent folder before sending it again.", {
         problem: serviceError(entry.last_error) ?? "",

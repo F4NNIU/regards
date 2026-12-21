@@ -116,6 +116,24 @@ if (params.get("sendfail") === "1" && accounts[0]) {
     changed();
   }, 2500);
 }
+// `?copyfail=1`: a message went, but the server kept refusing its copy for Sent (#494).
+if (params.get("copyfail") === "1" && accounts[0]) {
+  outbox.push({
+    id: 903,
+    account_id: accounts[0].account.id,
+    draft_id: null,
+    subject: "Photos from Saturday",
+    recipients: [{ name: "Lena Brandt", address: "lena@brandt.example" }],
+    state: "copy_failed",
+    undo_until: Date.now() - 600_000,
+    send_at: null,
+    next_attempt_at: Date.now() - 60_000,
+    attempts: 1,
+    last_error: "unexpected server behaviour: APPEND failed: [OVERQUOTA] Mailbox is full",
+    executor: "device",
+    needs_this_computer: true,
+  });
+}
 // `?autocopy=bcc` (or cc): the first account copies every new message to an archive address.
 if ((params.get("autocopy") === "bcc" || params.get("autocopy") === "cc") && accounts[0]) {
   (accounts[0].account as { auto_copy?: unknown }).auto_copy = { kind: params.get("autocopy"), address: "archive@example.org" };
@@ -1274,6 +1292,13 @@ function handle(cmd: string, args: Args): unknown {
       (owner.account as { auto_copy?: unknown }).auto_copy = args.autoCopy ?? undefined;
       changed();
       return { auto_copy: args.autoCopy ?? null };
+    }
+    case "account_reorder": {
+      const wanted = (args.ids as string[]).filter((id) => accounts.some((a) => a.account.id === id));
+      const order = [...new Set([...wanted, ...accounts.map((a) => a.account.id)])];
+      accounts.sort((a, b) => order.indexOf(a.account.id) - order.indexOf(b.account.id));
+      changed();
+      return accounts.map((a) => a.account);
     }
     case "account_update": {
       const owner = accounts.find((a) => a.account.id === args.id);
@@ -2476,6 +2501,13 @@ function handle(cmd: string, args: Args): unknown {
       if (index !== -1) outbox.splice(index, 1);
       changed();
       return null;
+    }
+    case "outbox_copy_again": {
+      // The copy lands this time.
+      const index = outbox.findIndex((e) => e.id === args.id && e.state === "copy_failed");
+      if (index !== -1) outbox.splice(index, 1);
+      changed();
+      return { queued: index !== -1 };
     }
     case "outbox_dismiss": {
       const index = outbox.findIndex((e) => e.id === args.id);

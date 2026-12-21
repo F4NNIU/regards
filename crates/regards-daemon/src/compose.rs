@@ -20,10 +20,10 @@ use regards_store::marks::{self, Mark};
 use regards_store::notices::{self, Kind, NewNotice};
 use regards_store::outbox::{self, Entry, NewEntry, State as EntryState};
 use regards_store::routes;
-use regards_store::{StoreError, accounts, agent_sends, mailboxes, messages};
+use regards_store::{StoreError, accounts, agent_sends, mailboxes, messages, signatures};
 use rusqlite::Transaction;
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -48,23 +48,45 @@ const IMAGE_TYPES: &[&str] = &["image/png", "image/jpeg", "image/gif", "image/we
 pub(crate) async fn create(state: &State, params: DraftCreateParams, by_person: bool) -> Result<Value, RpcError> {
     check_content(&params.to, &params.cc, &params.bcc, &params.body)?;
     let account_id = params.account_id.clone();
+    // Who it goes from, and the signature that adds: a formatted one goes in
+    // whole, its pictures kept before the draft is made.
+    let (identity, signature) = {
+        let (account_id, identity_id) = (account_id.clone(), params.identity_id);
+        state
+            .store
+            .read(move |conn| {
+                let account =
+                    accounts::get(conn, &account_id)?.ok_or_else(|| StoreError::Conflict("no such account".into()))?;
+                let identity = identity_of(conn, &account, identity_id)?;
+                let signature = formatted_of(conn, &identity)?;
+                Ok((identity, signature))
+            })
+            .await
+            .map_err(conflict)?
+    };
+    let formatted = keep_formatted(state, signature).await?;
+    let body = format!("{}{}", params.body, compose::signature_block(&identity.signature));
+    let html = new_html(&body, "", formatted.as_ref(), None);
     let now = now_ms();
     let id = state
         .store
         .write(move |tx| {
-            let account =
-                accounts::get(tx, &account_id)?.ok_or_else(|| StoreError::Conflict("no such account".into()))?;
-            let identity = identity_of(tx, &account, params.identity_id)?;
+            accounts::get(tx, &account_id)?.ok_or_else(|| StoreError::Conflict("no such account".into()))?;
             let content = Content {
                 to: params.to,
                 cc: params.cc,
                 bcc: params.bcc,
                 subject: params.subject,
-                body: format!("{}{}", params.body, compose::signature_block(&identity.signature)),
+                body,
                 identity_id: stored(&identity),
+                html: html.as_ref().map(|(html, _)| html.clone()),
                 ..Content::default()
             };
-            drafts::create(tx, &account_id, &content, now)
+            let id = drafts::create(tx, &account_id, &content, now)?;
+            if let (Some(formatted), Some((_, ids))) = (&formatted, &html) {
+                formatted.attach(tx, id, ids)?;
+            }
+            Ok(id)
         })
         .await
         .map_err(conflict)?
@@ -244,7 +266,7 @@ pub(crate) async fn reply_with(
     let original = headers::parse(&source);
     let written_to = original.written_to();
     let written_by = original.from.as_ref().and_then(|who| who.address.clone());
-    let (account_id, identity, mine, offer) = state
+    let (account_id, identity, mine, offer, signature) = state
         .store
         .read(move |conn| {
             let Some(mailbox) = mailboxes::get(conn, mailbox_id)? else {
@@ -255,11 +277,13 @@ pub(crate) async fn reply_with(
             };
             let found = from_selection(conn, &account, &written_to, written_by.as_deref(), by_person)?;
             let mine = not_answered(conn, &account, &found)?;
-            Ok(Some((found.account_id, found.identity, mine, found.offer)))
+            let signature = formatted_of(conn, &found.identity)?;
+            Ok(Some((found.account_id, found.identity, mine, found.offer, signature)))
         })
         .await
         .map_err(crate::session::internal)?
         .ok_or_else(|| RpcError::new(codes::NOT_FOUND, "the message's account no longer exists"))?;
+    let formatted = keep_formatted(state, signature).await?;
     let text = regards_core::body::parse(&source).text;
     // None of the person's own addresses is answered.
     let me: Vec<&str> = mine.iter().map(String::as_str).collect();
@@ -275,26 +299,36 @@ pub(crate) async fn reply_with(
         .utc_offset_minutes
         .filter(|offset| (-14 * 60..=14 * 60).contains(offset));
     let above = format!("{written}{}", compose::signature_block(&identity.signature));
+    let body = format!(
+        "{above}{}",
+        compose::quote_at(&text, original.from.as_ref(), original.date, offset)
+    );
     // Formatted mail is quoted formatted; the plain text goes with it.
-    let html = regards_core::html::quotable(&source)
-        .map(|quoted| compose::quote_html(&above, &quoted, original.from.as_ref(), original.date, offset));
+    let quoted = regards_core::html::quotable(&source);
+    let quote = quoted.as_deref().map(|quoted| {
+        move |above: &str| compose::quote_html(above, quoted, original.from.as_ref(), original.date, offset)
+    });
+    let html = new_html(
+        &body,
+        &above,
+        formatted.as_ref(),
+        quote.as_ref().map(|quote| quote as &dyn Fn(&str) -> String),
+    );
     let content = Content {
         to,
         cc,
         bcc: Vec::new(),
         subject: compose::reply_subject(&original.subject),
-        body: format!(
-            "{above}{}",
-            compose::quote_at(&text, original.from.as_ref(), original.date, offset)
-        ),
+        body,
         in_reply_to: original.message_id.clone(),
         references: compose::reply_references(&original.references, original.message_id.as_deref()),
         replying_to: Some(message.id),
         identity_id: stored(&identity),
-        html,
+        html: html.as_ref().map(|(html, _)| html.clone()),
         offer_identity_id: offer.as_ref().map(|who| who.id),
     };
-    store_new(state, account_id, content, by_person).await
+    let signature = formatted.zip(html.map(|(_, ids)| ids));
+    store_new(state, account_id, content, signature, by_person).await
 }
 
 /// An email asking a mailing list to drop the person: to the address its
@@ -363,7 +397,7 @@ pub(crate) async fn forward(state: &State, params: DraftForwardParams, by_person
     let original = headers::parse(&source);
     let written_to = original.written_to();
     let written_by = original.from.as_ref().and_then(|who| who.address.clone());
-    let formatted = regards_core::html::quotable(&source);
+    let formatted_original = regards_core::html::quotable(&source);
     // The original's files go too.
     let (text, files) = text_and_files(state, source).await?;
     let forwarded = compose::forwarded_at(
@@ -375,43 +409,67 @@ pub(crate) async fn forward(state: &State, params: DraftForwardParams, by_person
         offset,
     );
     let subject = compose::forward_subject(&original.subject);
+    // Who it goes from, and the signature that adds: a formatted one goes in
+    // whole, its pictures kept before the draft is made.
+    let (found, signature) = state
+        .store
+        .read(move |conn| {
+            let account =
+                accounts::get(conn, &account_id)?.ok_or_else(|| StoreError::Conflict("no such account".into()))?;
+            let found = from_selection(conn, &account, &written_to, written_by.as_deref(), by_person)?;
+            let signature = formatted_of(conn, &found.identity)?;
+            Ok((found, signature))
+        })
+        .await
+        .map_err(conflict)?;
+    let formatted = keep_formatted(state, signature).await?;
+    let above = compose::signature_block(&found.identity.signature);
+    let body = format!("{above}{forwarded}");
+    // Formatted mail is forwarded formatted; the plain text goes with it.
+    let quote = formatted_original.as_deref().map(|original_html| {
+        move |above: &str| {
+            compose::forwarded_html(
+                above,
+                original_html,
+                original.from.as_ref(),
+                &original.to,
+                &original.subject,
+                original.date,
+                offset,
+            )
+        }
+    });
+    let html = new_html(
+        &body,
+        &above,
+        formatted.as_ref(),
+        quote.as_ref().map(|quote| quote as &dyn Fn(&str) -> String),
+    );
+    // In the original's conversation, until its subject is changed: its
+    // Message-ID alone is enough to find it, and tells the new recipients
+    // nothing of the rest of the conversation.
+    let references: Vec<String> = original.message_id.iter().cloned().collect();
     let now = now_ms();
     let id = state
         .store
         .write(move |tx| {
-            let account =
-                accounts::get(tx, &account_id)?.ok_or_else(|| StoreError::Conflict("no such account".into()))?;
-            let found = from_selection(tx, &account, &written_to, written_by.as_deref(), by_person)?;
-            let identity = found.identity;
-            let above = compose::signature_block(&identity.signature);
-            // Formatted mail is forwarded formatted; the plain text goes with it.
-            let html = formatted.map(|original_html| {
-                compose::forwarded_html(
-                    &above,
-                    &original_html,
-                    original.from.as_ref(),
-                    &original.to,
-                    &original.subject,
-                    original.date,
-                    offset,
-                )
-            });
+            accounts::get(tx, &found.account_id)?.ok_or_else(|| StoreError::Conflict("no such account".into()))?;
             let content = Content {
                 subject,
-                body: format!("{above}{forwarded}"),
-                identity_id: stored(&identity),
-                html,
+                body,
+                identity_id: stored(&found.identity),
+                html: html.as_ref().map(|(html, _)| html.clone()),
                 offer_identity_id: found.offer.as_ref().map(|who| who.id),
-                // In the original's conversation, until its subject is changed: its
-                // Message-ID alone is enough to find it, and tells the new
-                // recipients nothing of the rest of the conversation.
-                references: original.message_id.iter().cloned().collect(),
+                references,
                 ..Content::default()
             };
             let id = drafts::create(tx, &found.account_id, &content, now)?;
             drafts::thread_forward(tx, id)?;
             for (hash, name, mime, size) in &files {
                 drafts::attach(tx, id, hash, name, mime, *size)?;
+            }
+            if let (Some(formatted), Some((_, ids))) = (&formatted, &html) {
+                formatted.attach(tx, id, ids)?;
             }
             Ok(id)
         })
@@ -472,11 +530,25 @@ pub(crate) async fn again(state: &State, params: MessageRef, by_person: bool) ->
     view(state, id, by_person).await
 }
 
-async fn store_new(state: &State, account_id: String, content: Content, by_person: bool) -> Result<Value, RpcError> {
+/// Make a new draft of `content`, with the pictures of its formatted
+/// signature, if it has one.
+async fn store_new(
+    state: &State,
+    account_id: String,
+    content: Content,
+    signature: Option<(Formatted, PictureIds)>,
+    by_person: bool,
+) -> Result<Value, RpcError> {
     let now = now_ms();
     let id = state
         .store
-        .write(move |tx| drafts::create(tx, &account_id, &content, now))
+        .write(move |tx| {
+            let id = drafts::create(tx, &account_id, &content, now)?;
+            if let Some((formatted, ids)) = &signature {
+                formatted.attach(tx, id, ids)?;
+            }
+            Ok(id)
+        })
         .await
         .map_err(conflict)?
         .value;
@@ -567,11 +639,34 @@ pub(crate) async fn update(state: &State, params: DraftUpdateParams, by_person: 
         }
         None => (params.body.clone(), None),
     };
+    // Plain text (an agent's edit, the whole of it) that keeps a formatted
+    // signature's text keeps the signature formatted.
+    let formatted = match html {
+        Some(_) => None,
+        None => {
+            let signature = signature_in_text(state, params.id, body.clone()).await?;
+            keep_formatted(state, signature).await?
+        }
+    };
     let id = params.id;
     let now = now_ms();
     state
         .store
         .write(move |tx| {
+            let html = match (html, &formatted) {
+                (Some(html), _) => Some(html),
+                (None, Some(formatted)) => {
+                    let kept = drafts::attachments(tx, id)?;
+                    match formatted.draft_html(&kept, |own| compose::signed_html(&body, &formatted.text, own)) {
+                        Some((html, ids)) => {
+                            formatted.attach(tx, id, &ids)?;
+                            Some(html)
+                        }
+                        None => None,
+                    }
+                }
+                (None, None) => None,
+            };
             let edit = Edit {
                 to: &params.to,
                 cc: &params.cc,
@@ -589,6 +684,33 @@ pub(crate) async fn update(state: &State, params: DraftUpdateParams, by_person: 
         .await
         .map_err(conflict)?;
     view(state, id, by_person).await
+}
+
+/// The formatted signature draft `id`'s plain text `text` holds, among
+/// those its account's addresses use, the longest first: what an agent able
+/// to edit the draft can read (ADR-0021).
+async fn signature_in_text(state: &State, id: i64, text: String) -> Result<Option<signatures::Signature>, RpcError> {
+    state
+        .store
+        .read(move |conn| {
+            let Some(draft) = drafts::get(conn, id)? else {
+                return Ok(None);
+            };
+            let used: HashSet<i64> = identities::list(conn, &draft.account_id)?
+                .into_iter()
+                .filter_map(|identity| identity.signature_id)
+                .collect();
+            let mut formatted: Vec<signatures::Signature> = signatures::list(conn)?
+                .into_iter()
+                .filter(|signature| signature.html.is_some() && used.contains(&signature.id))
+                .collect();
+            formatted.sort_by_key(|signature| std::cmp::Reverse(signature.body.len()));
+            Ok(formatted
+                .into_iter()
+                .find(|signature| compose::holds_signature(&text, &signature.body)))
+        })
+        .await
+        .map_err(crate::session::internal)
 }
 
 /// `draft.delete`. What it said and its files are kept for a while, so the
@@ -1337,9 +1459,30 @@ pub(crate) async fn send_again(state: &State, params: OutboxRef) -> Result<Value
     Ok(json!({ "queued": true }))
 }
 
-/// `outbox.dismiss`: forget a failed or uncertain message. A failed one's
-/// draft is kept for a while, so Undo (`undo` in the answer) brings it back
-/// to Drafts; one that did go out ("It was sent") has none.
+/// `outbox.copy_again`: try once more to put a sent message's copy in Sent,
+/// after the server kept refusing it. The message is not sent again.
+pub(crate) async fn copy_again(state: &State, params: OutboxRef) -> Result<Value, RpcError> {
+    let (id, now) = (params.id, now_ms());
+    let again = state
+        .store
+        .write(move |tx| outbox::copy_again(tx, id, now))
+        .await
+        .map_err(crate::session::internal)?
+        .value;
+    if !again {
+        return Err(RpcError::new(
+            codes::CONFLICT,
+            "only a sent message whose copy could not be saved in Sent can be copied again",
+        ));
+    }
+    state.outbox.wake();
+    Ok(json!({ "queued": true }))
+}
+
+/// `outbox.dismiss`: forget a failed or uncertain message, or a sent one
+/// whose copy could not be saved in Sent. A failed one's draft is kept for a
+/// while, so Undo (`undo` in the answer) brings it back to Drafts; one that
+/// did go out ("It was sent", or no copy in Sent) has none.
 pub(crate) async fn dismiss(state: &State, params: OutboxRef) -> Result<Value, RpcError> {
     let (id, now) = (params.id, now_ms());
     let dismissed = state
@@ -1372,7 +1515,7 @@ pub(crate) async fn dismiss(state: &State, params: OutboxRef) -> Result<Value, R
     let Some(undo) = dismissed else {
         return Err(RpcError::new(
             codes::CONFLICT,
-            "only failed or uncertain messages can be dismissed",
+            "only failed or uncertain messages, or sent ones not saved in Sent, can be dismissed",
         ));
     };
     Ok(json!({ "dismissed": true, "undo": undo }))
@@ -1457,6 +1600,128 @@ pub(crate) fn outgoing_from(
 /// Who a draft of `account` goes out from: identity `id` if it is one of the
 /// account's, else its default. An account always has one; the account
 /// itself stands in otherwise.
+/// A formatted signature on its way into a draft (ADR-0021): its text, as
+/// the draft's plain text holds it, its HTML (pictures embedded, as
+/// signatures keep them), and its pictures, their bytes already kept, to
+/// become the draft's own images.
+struct Formatted {
+    text: String,
+    html: String,
+    pictures: Vec<KeptPicture>,
+}
+
+/// One of a formatted signature's pictures, its bytes in the blob store.
+struct KeptPicture {
+    hash: String,
+    mime: String,
+    size: u64,
+}
+
+/// The Content-ID each of a formatted signature's pictures goes by in a
+/// draft, and whether it is still to be attached.
+type PictureIds = Vec<(String, bool)>;
+
+impl Formatted {
+    /// The draft's HTML that `build` makes from this signature's, its
+    /// pictures shown by Content-ID: those of a picture the draft already
+    /// has (`kept`, the same bytes), new ones for the rest. `None` when
+    /// `build` finds no place for it.
+    fn draft_html(
+        &self,
+        kept: &[drafts::Attachment],
+        build: impl FnOnce(&str) -> Option<String>,
+    ) -> Option<(String, PictureIds)> {
+        let ids: PictureIds = self
+            .pictures
+            .iter()
+            .map(|picture| {
+                kept.iter()
+                    .find(|file| file.blob_hash == picture.hash)
+                    .and_then(|file| file.content_id.clone())
+                    .map_or_else(|| (new_content_id(), true), |id| (id, false))
+            })
+            .collect();
+        let content_ids: Vec<String> = ids.iter().map(|(id, _)| id.clone()).collect();
+        build(&regards_core::html::with_own_pictures(&self.html, &content_ids)).map(|html| (html, ids))
+    }
+
+    /// Attach to draft `id` the pictures `ids` says are still to be.
+    fn attach(&self, tx: &Transaction<'_>, id: i64, ids: &PictureIds) -> Result<(), StoreError> {
+        for (n, (picture, (content_id, new))) in self.pictures.iter().zip(ids).enumerate() {
+            if *new {
+                let kind = picture.mime.strip_prefix("image/").unwrap_or("png");
+                let name = format!("signature-{}.{kind}", n + 1);
+                drafts::attach_inline(tx, id, (&picture.hash, &name, &picture.mime, picture.size), content_id)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The signature `identity` adds, if it is formatted.
+fn formatted_of(conn: &rusqlite::Connection, identity: &Identity) -> Result<Option<signatures::Signature>, StoreError> {
+    let Some(id) = identity.signature_id else {
+        return Ok(None);
+    };
+    Ok(signatures::get(conn, id)?.filter(|signature| signature.html.is_some()))
+}
+
+/// `signature`, formatted, ready to go into a draft: its pictures' bytes
+/// kept. `None` for none, or a plain one.
+async fn keep_formatted(
+    state: &State,
+    signature: Option<signatures::Signature>,
+) -> Result<Option<Formatted>, RpcError> {
+    let Some(signatures::Signature {
+        body, html: Some(html), ..
+    }) = signature
+    else {
+        return Ok(None);
+    };
+    let embedded = regards_core::html::embedded_pictures(&html);
+    let blobs = state.blobs.clone();
+    let pictures = tokio::task::spawn_blocking(move || {
+        embedded
+            .into_iter()
+            .map(|picture| {
+                Ok(KeptPicture {
+                    hash: blobs.put(&picture.data)?,
+                    size: picture.data.len() as u64,
+                    mime: picture.mime,
+                })
+            })
+            .collect::<std::io::Result<Vec<_>>>()
+    })
+    .await
+    .map_err(crate::session::internal)?
+    .map_err(crate::session::internal)?;
+    Ok(Some(Formatted {
+        text: body,
+        html,
+        pictures,
+    }))
+}
+
+/// A new draft's formatted version, and the Content-IDs of its signature's
+/// pictures: `text` as paragraphs, or `quote` (a reply's or forward's
+/// formatted original) under `above`; the formatted signature shown
+/// formatted where the text holds it. `None` for plain text: no formatted
+/// original, no formatted signature.
+fn new_html(
+    text: &str,
+    above: &str,
+    formatted: Option<&Formatted>,
+    quote: Option<&dyn Fn(&str) -> String>,
+) -> Option<(String, PictureIds)> {
+    let signed = formatted.and_then(|formatted| {
+        formatted.draft_html(&[], |own| match quote {
+            Some(quote) => compose::signed_html(above, &formatted.text, own).map(|above| quote(&above)),
+            None => compose::signed_html(text, &formatted.text, own),
+        })
+    });
+    signed.or_else(|| quote.map(|quote| (quote(&compose::text_to_html(above)), Vec::new())))
+}
+
 pub(crate) fn identity_of(
     conn: &rusqlite::Connection,
     account: &accounts::Account,
@@ -1617,6 +1882,7 @@ fn entry_view(entry: Entry) -> OutboxEntryView {
             EntryState::HandedOff => OutboxState::HandedOff,
             // Sent entries are not listed; a sending one shows as sending.
             EntryState::Sending | EntryState::Sent => OutboxState::Sending,
+            EntryState::CopyFailed => OutboxState::CopyFailed,
             EntryState::Failed => OutboxState::Failed,
             EntryState::Uncertain => OutboxState::Uncertain,
         },
@@ -1753,6 +2019,67 @@ mod tests {
             })
             .await
             .unwrap()
+    }
+
+    #[test]
+    fn a_formatted_signature_goes_above_a_reply_or_forward_formatted() {
+        let formatted = Formatted {
+            text: "Ada\nEngines Ltd".into(),
+            html: "<p><b>Ada</b><br>Engines Ltd</p><p><img src=\"data:image/png;base64,iVBORw0KGgo=\" alt=\"\"></p>"
+                .into(),
+            pictures: vec![KeptPicture {
+                hash: "logo".into(),
+                mime: "image/png".into(),
+                size: 8,
+            }],
+        };
+        let above = compose::signature_block("Ada\nEngines Ltd");
+        let body = format!("{above}\n\nOn Mon, Bob wrote:\n> Plans?");
+        let quote = |above: &str| format!("{above}<blockquote type=\"cite\"><p><b>Plans?</b></p></blockquote>");
+
+        // Formatted mail is quoted formatted, the signature above it formatted.
+        let (html, ids) = new_html(&body, &above, Some(&formatted), Some(&quote)).unwrap();
+        let [(cid, true)] = ids.as_slice() else {
+            panic!("one picture to attach: {ids:?}")
+        };
+        assert_eq!(
+            html,
+            format!(
+                "<p></p><p><b>Ada</b><br>Engines Ltd</p><p><img src=\"cid:{cid}\" alt=\"\"></p>\
+                 <blockquote type=\"cite\"><p><b>Plans?</b></p></blockquote>"
+            )
+        );
+        // Plain mail: the whole text as paragraphs, quote and all.
+        let (html, _) = new_html(&body, &above, Some(&formatted), None).unwrap();
+        assert!(
+            html.starts_with("<p></p><p><b>Ada</b>")
+                && html.ends_with("<p>On Mon, Bob wrote:</p><blockquote><p>Plans?</p></blockquote>"),
+            "{html}"
+        );
+        // A picture the draft has already keeps its Content-ID.
+        let kept = [drafts::Attachment {
+            id: 1,
+            blob_hash: "logo".into(),
+            name: "signature-1.png".into(),
+            mime: "image/png".into(),
+            size: 8,
+            content_id: Some("kept@regards".into()),
+        }];
+        let (html, ids) = formatted
+            .draft_html(&kept, |own| compose::signed_html(&body, &formatted.text, own))
+            .unwrap();
+        assert_eq!(ids, [("kept@regards".to_owned(), false)]);
+        assert!(html.contains("<img src=\"cid:kept@regards\""), "{html}");
+        // No formatted signature: formatted mail as before, plain mail plain.
+        let (html, ids) = new_html(&body, &above, None, Some(&quote)).unwrap();
+        assert_eq!(
+            (html.as_str(), ids.len()),
+            (
+                "<p></p><p>Ada<br>Engines Ltd</p><blockquote type=\"cite\"><p><b>Plans?</b></p></blockquote>",
+                0
+            )
+        );
+        assert_eq!(new_html(&body, &above, None, None), None);
     }
 
     #[tokio::test]

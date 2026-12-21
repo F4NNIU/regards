@@ -152,6 +152,11 @@ const FR: &[(&str, &str)] = &[
         "“{subject}” to {who}. Check before sending it again.",
         "«\u{a0}{subject}\u{a0}» à {who}. Vérifiez avant de le renvoyer.",
     ),
+    ("Not saved in Sent", "Pas enregistré dans Envoyés"),
+    (
+        "“{subject}” to {who} went, but no copy could be saved in Sent. The Outbox says why.",
+        "«\u{a0}{subject}\u{a0}» à {who} est parti, mais aucune copie n’a pu être enregistrée dans Envoyés. La boîte d’envoi dit pourquoi.",
+    ),
     ("An agent is waiting for you", "Un agent vous attend"),
     (
         "{subject}. Approve or reject it in Settings › Agents.",
@@ -186,6 +191,14 @@ const FR: &[(&str, &str)] = &[
     ),
     ("1 message not sent", "{count} message non envoyé"),
     ("{count} messages not sent", "{count} messages non envoyés"),
+    (
+        "1 sent message not saved in Sent",
+        "{count} message envoyé non enregistré dans Envoyés",
+    ),
+    (
+        "{count} sent messages not saved in Sent",
+        "{count} messages envoyés non enregistrés dans Envoyés",
+    ),
     ("1 agent request waiting for you", "{count} demande d’agent vous attend"),
     (
         "{count} agent requests waiting for you",
@@ -276,6 +289,11 @@ const ZH: &[(&str, &str)] = &[
         "“{subject}” to {who}. Check before sending it again.",
         "发给{who}的“{subject}”。重新发送前请先确认。",
     ),
+    ("Not saved in Sent", "未保存到“已发送”"),
+    (
+        "“{subject}” to {who} went, but no copy could be saved in Sent. The Outbox says why.",
+        "发给{who}的“{subject}”已发出，但无法在“已发送”中保存副本。原因见发件箱。",
+    ),
     ("An agent is waiting for you", "有智能体在等你"),
     (
         "{subject}. Approve or reject it in Settings › Agents.",
@@ -304,6 +322,11 @@ const ZH: &[(&str, &str)] = &[
     ("{count} messages waiting in the Outbox", "{count} 封邮件在发件箱中等待"),
     ("1 message not sent", "{count} 封邮件未发送"),
     ("{count} messages not sent", "{count} 封邮件未发送"),
+    ("1 sent message not saved in Sent", "{count} 封已发邮件未保存到“已发送”"),
+    (
+        "{count} sent messages not saved in Sent",
+        "{count} 封已发邮件未保存到“已发送”",
+    ),
     ("1 agent request waiting for you", "{count} 个智能体请求在等你"),
     ("{count} agent requests waiting for you", "{count} 个智能体请求在等你"),
     ("1 message an agent is sending", "智能体正在发送 {count} 封邮件"),
@@ -397,6 +420,10 @@ mod tests {
                 "{count} messages waiting in the Outbox",
             ),
             ("1 message not sent", "{count} messages not sent"),
+            (
+                "1 sent message not saved in Sent",
+                "{count} sent messages not saved in Sent",
+            ),
             (
                 "1 agent request waiting for you",
                 "{count} agent requests waiting for you",

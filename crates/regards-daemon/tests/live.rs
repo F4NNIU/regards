@@ -1905,6 +1905,134 @@ async fn live_formatted_mail_is_quoted_and_forwarded_formatted_in_local_time() {
 
 #[tokio::test]
 #[ignore = "needs a real IMAP server (REGARDS_TEST_IMAP, REGARDS_TEST_IMAP_CA)"]
+async fn live_replies_and_forwards_get_a_formatted_signature_whole() {
+    use regards_ipc::protocol::{
+        DraftForwardParams, IdentityListResult, IdentitySetSignatureParams, SignatureSaveParams, SignatureView,
+    };
+    let live = live();
+    let mut seed = Session::login(&live.server, &live.user, &live.password, &live.tls)
+        .await
+        .unwrap();
+    let formatted = format!(
+        "From: Ada <ada@example.test>\r\nTo: {}@example.test\r\nSubject: Plans\r\n\
+         Date: Thu, 22 Oct 2026 13:00:00 +0000\r\nMessage-ID: <plans@example.test>\r\n\
+         Content-Type: text/html; charset=utf-8\r\n\r\n<p>Lunch on <b>Friday</b>?</p>\r\n",
+        live.user
+    );
+    seed.append(b"INBOX", &[], formatted.as_bytes()).await.unwrap();
+    seed.append(b"INBOX", &[], &message(2, "Plain", "bob@example.test"))
+        .await
+        .unwrap();
+    let (_temp, mut desktop, account, inbox, handle) = daemon_with_account(&live).await;
+    // The address's signature is laid out, with a picture.
+    let card: SignatureView = desktop
+        .call(
+            methods::SIGNATURE_SAVE,
+            SignatureSaveParams {
+                id: None,
+                name: "Card".into(),
+                body: "Sam Rivera\nGarden club".into(),
+                html: Some(
+                    "<table border=\"0\"><tr><td><img src=\"data:image/png;base64,iVBORw0KGgo=\" alt=\"Logo\"></td>\
+                     <td><p><strong>Sam Rivera</strong><br>Garden club</p></td></tr></table>"
+                        .into(),
+                ),
+            },
+        )
+        .await
+        .unwrap();
+    let own: IdentityListResult = desktop
+        .call(
+            methods::IDENTITY_LIST,
+            AccountRef {
+                account_id: account.id.clone(),
+            },
+        )
+        .await
+        .unwrap();
+    let _: IdentityView = desktop
+        .call(
+            methods::IDENTITY_SET_SIGNATURE,
+            IdentitySetSignatureParams {
+                id: own.identities[0].id,
+                signature_id: Some(card.id),
+            },
+        )
+        .await
+        .unwrap();
+    let ids: Vec<(String, i64)> = messages(&mut desktop, inbox)
+        .await
+        .messages
+        .into_iter()
+        .map(|m| (m.subject, m.id))
+        .collect();
+    let id = |subject: &str| ids.iter().find(|(s, _)| s == subject).unwrap().1;
+    let reply = |subject: &str| DraftReplyParams {
+        message_id: id(subject),
+        all: false,
+        utc_offset_minutes: None,
+    };
+
+    let drafts: [(&str, DraftView); 3] = [
+        (
+            "formatted reply",
+            desktop.call(methods::DRAFT_REPLY, reply("Plans")).await.unwrap(),
+        ),
+        (
+            "plain reply",
+            desktop.call(methods::DRAFT_REPLY, reply("Plain")).await.unwrap(),
+        ),
+        (
+            "forward",
+            desktop
+                .call(
+                    methods::DRAFT_FORWARD,
+                    DraftForwardParams {
+                        id: id("Plans"),
+                        utc_offset_minutes: None,
+                    },
+                )
+                .await
+                .unwrap(),
+        ),
+    ];
+    for (what, draft) in drafts {
+        assert!(
+            draft.body.starts_with("\n\nSam Rivera\nGarden club\n"),
+            "{what}: {}",
+            draft.body
+        );
+        let html = draft.html.unwrap_or_else(|| panic!("{what}: formatted"));
+        let pictures: Vec<&str> = draft
+            .attachments
+            .iter()
+            .filter_map(|file| file.content_id.as_deref())
+            .collect();
+        let [cid] = pictures.as_slice() else {
+            panic!("{what}: one picture, {:?}", draft.attachments)
+        };
+        let card_at = html
+            .find("<table border=\"0\">")
+            .unwrap_or_else(|| panic!("{what}: {html}"));
+        assert!(
+            html.contains(&format!("<img src=\"cid:{cid}\" alt=\"Logo\">")),
+            "{what}: {html}"
+        );
+        assert_eq!(html.matches("Sam Rivera").count(), 1, "{what}: once, {html}");
+        // Above what is quoted or forwarded.
+        let original_at = html
+            .find("Lunch on")
+            .or_else(|| html.find("<blockquote"))
+            .unwrap_or_else(|| panic!("{what}: {html}"));
+        assert!(card_at < original_at, "{what}: {html}");
+    }
+
+    seed.logout().await;
+    handle.abort();
+}
+
+#[tokio::test]
+#[ignore = "needs a real IMAP server (REGARDS_TEST_IMAP, REGARDS_TEST_IMAP_CA)"]
 async fn live_actions_taken_offline_reach_the_server_once_it_is_back() {
     let live = live();
     let mut seed = Session::login(&live.server, &live.user, &live.password, &live.tls)

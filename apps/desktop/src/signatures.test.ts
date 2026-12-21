@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Signature, signatureIn, stepSignature } from "./signatures";
+import { type Signature, signatureForms, signatureIn, stepSignature } from "./signatures";
 
 const signature = (id: number, body: string): Signature => ({ id, name: `S${id}`, body, updated_at: 0 });
 
@@ -11,6 +11,15 @@ describe("signatures", () => {
     expect(signatureIn("Hello\n\nAda Lovelace\nEngines Ltd", list)).toBe(formal);
     expect(signatureIn("Hello\n\nAda", list)).toBe(short);
     expect(signatureIn("Hello", list)).toBeNull();
+  });
+
+  it("may be in the text formatted or as its text alone; a plain one only as its text", () => {
+    const plain = signature(1, "Ada\nEngines Ltd");
+    expect(signatureForms(plain)).toEqual(["<p>Ada<br>Engines Ltd</p>"]);
+    const card = { ...plain, html: "<p><strong>Ada</strong><br>Engines Ltd</p>" };
+    expect(signatureForms(card)).toEqual(["<p><strong>Ada</strong><br>Engines Ltd</p>", "<p>Ada<br>Engines Ltd</p>"]);
+    expect(signatureForms(null)).toEqual([]);
+    expect(signatureForms(signature(2, "  "))).toEqual([]);
   });
 
   it("steps to the previous or next signature, round and round", () => {

@@ -45,7 +45,7 @@ Messages, conversations and drafts come with a `context`: the person's `voice` f
 
 ## Signatures
 
-Each of the person's addresses starts new mail, replies and forwards with one of their signatures, or none. `regards signatures` lists them. **Drafts get it by themselves: never type a signature into a draft.**
+Each of the person's addresses starts new mail, replies and forwards with one of their signatures, or none. `regards signatures` lists them. **Drafts get it by themselves: never type a signature into a draft.** When you edit one, keep its signature's lines as they are: a formatted signature (a logo, a layout) stays only while its text is there unchanged.
 
 When the person asks for a new signature or a change, suggest it with `regards suggest-signature save --name <NAME> --text <TEXT> --html <HTML> --default-for <ADDRESS>` (with `--signature-id` to change one). Give the plain text with the HTML. It waits for the person, who sees it as it will look and may edit it before approving. Tell them so.
 
