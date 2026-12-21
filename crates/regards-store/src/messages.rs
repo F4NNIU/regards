@@ -307,6 +307,23 @@ pub fn uids(conn: &Connection, mailbox_id: i64) -> Result<Vec<u32>, StoreError> 
     Ok(uids)
 }
 
+/// Of `uids`, those `mailbox_id` has no row for yet, ascending: what an
+/// [`upsert`] of them would add rather than update.
+pub fn not_stored(conn: &Connection, mailbox_id: i64, uids: &[u32]) -> Result<Vec<u32>, StoreError> {
+    if uids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut statement = conn.prepare_cached(
+        "SELECT DISTINCT j.value FROM json_each(?2) j WHERE NOT EXISTS \
+         (SELECT 1 FROM messages m WHERE m.mailbox_id = ?1 AND m.uid = j.value) ORDER BY j.value",
+    )?;
+    let uids = serde_json::to_string(uids).expect("numbers always serialize");
+    let absent = statement
+        .query_map(params![mailbox_id, uids], |row| row.get(0))?
+        .collect::<Result<Vec<u32>, _>>()?;
+    Ok(absent)
+}
+
 /// UIDs of what a mailbox shows: not deleted, not on its way out. Ascending.
 pub fn shown_uids(conn: &Connection, mailbox_id: i64) -> Result<Vec<u32>, StoreError> {
     let mut statement = conn.prepare_cached(
@@ -1245,6 +1262,22 @@ mod tests {
                 ..Headers::default()
             },
         }
+    }
+
+    #[tokio::test]
+    async fn not_stored_names_what_an_upsert_would_add() {
+        let (_temp, store, inbox) = store_with_inbox().await;
+        let absent = store
+            .write(move |tx| {
+                upsert(tx, inbox, &[message(2, 2000, "two"), message(4, 4000, "four")])?;
+                not_stored(tx, inbox, &[5, 4, 3, 2, 3])
+            })
+            .await
+            .unwrap()
+            .value;
+        assert_eq!(absent, [3, 5]);
+        let none = store.read(move |conn| not_stored(conn, inbox, &[])).await.unwrap();
+        assert!(none.is_empty());
     }
 
     #[tokio::test]
