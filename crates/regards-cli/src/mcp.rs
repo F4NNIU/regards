@@ -33,6 +33,8 @@ const INSTRUCTIONS: &str = "Regards is the person's email client. These tools ac
     Regards, and so do changes to more than 50 messages and deleting for good. Before writing for \
     the person, read their voice and what is known of the people (`memory`, or the `context` of what \
     you read); a suggested voice and notes with links, addresses or bank details wait for them too. \
+    Write a draft's words as Markdown (`markdown`): the signature, and a reply's or forward's message, \
+    go below by themselves. To change a draft, `revise` it from the `markdown` that `draft` gives. \
     Links (regards://message/<id>) open things in the app for the person.";
 
 /// How the server reaches the daemon: started if need be, again after it went.
