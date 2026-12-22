@@ -19,6 +19,7 @@
 //! go, before and after parsing ([`crate::invisible`]): an HTML entity can
 //! spell one.
 
+use std::collections::HashMap;
 use std::ops::Range;
 
 use pulldown_cmark::{Alignment, CodeBlockKind, Event, HeadingLevel, LinkType, Options, Parser, Tag, TagEnd};
@@ -69,6 +70,162 @@ pub fn to_html(markdown: &str, picture: impl Fn(&str) -> Option<String>) -> Rend
         html: writer.out,
         missing_pictures: writer.missing,
     }
+}
+
+/// The composer's HTML as Markdown, for an agent to read and write back:
+/// [`to_html`] makes the same HTML of it, as far as Markdown says what the
+/// HTML shows. Text that would read as marks is escaped. `picture` names a
+/// picture of the draft's own by its address (a `cid:` URL); any other
+/// picture is left out.
+pub fn from_html(html: &str, picture: impl Fn(&str) -> Option<String>) -> String {
+    crate::plain::markdown_from_html(html, &picture)
+}
+
+/// Above this many blocks changed by this many, a revision keeps only the
+/// blocks unchanged at its start and its end: matching every block with
+/// every other one would take long.
+const MAX_MATCHES: usize = 1_000_000;
+
+/// A draft's words revised (ADR-0023 §6): `markdown` made HTML, where each
+/// run of its blocks that says what a block of `old` says (the words as the
+/// draft has them, read back with [`from_html`]) is that block, its HTML
+/// exactly: the markup Markdown has no words for, the composer's own,
+/// pictures. `name` names a picture of the draft's by its address,
+/// `address` gives the address of one by its name.
+pub fn revise(
+    old: &str,
+    markdown: &str,
+    name: impl Fn(&str) -> Option<String>,
+    address: impl Fn(&str) -> Option<String>,
+) -> Rendered {
+    let new = to_html(markdown, &address);
+    let fresh = crate::blocks::split(&new.html);
+    let before = crate::blocks::split(old);
+    // The blocks each old block's Markdown makes again.
+    let again: Vec<String> = before
+        .iter()
+        .map(|block| to_html(&from_html(block, &name), &address).html)
+        .collect();
+    let again: Vec<Vec<&str>> = again.iter().map(|html| crate::blocks::split(html)).collect();
+    let kept = matched(&fresh, &again);
+    // The old blocks not kept in their order, by their first block again:
+    // one moved is still found.
+    let mut taken = vec![false; again.len()];
+    for &(_, block) in &kept {
+        taken[block] = true;
+    }
+    let mut moved: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (block, blocks) in again.iter().enumerate() {
+        if let Some(first) = blocks.first()
+            && !taken[block]
+        {
+            moved.entry(first).or_default().push(block);
+        }
+    }
+    // In the order of the fresh blocks they cover.
+    let mut kept = kept.into_iter().peekable();
+    let mut html = String::with_capacity(new.html.len());
+    let mut at = 0;
+    while at < fresh.len() {
+        let block = kept
+            .next_if(|&(from, _)| from == at)
+            .map(|(_, block)| block)
+            .or_else(|| {
+                let candidates = moved.get_mut(fresh[at])?;
+                let found = candidates
+                    .iter()
+                    .position(|&block| fresh.get(at..at + again[block].len()) == Some(again[block].as_slice()))?;
+                Some(candidates.remove(found))
+            });
+        match block {
+            Some(block) => {
+                html.push_str(before[block]);
+                at += again[block].len();
+            }
+            None => {
+                html.push_str(fresh[at]);
+                at += 1;
+            }
+        }
+    }
+    Rendered {
+        html,
+        missing_pictures: new.missing_pictures,
+    }
+}
+
+/// Which old blocks `fresh` says again, in order: for each, the first of
+/// the fresh blocks it covers and its own index. As many fresh blocks
+/// covered as can be, an old block's `again` matching a run of them.
+fn matched(fresh: &[&str], again: &[Vec<&str>]) -> Vec<(usize, usize)> {
+    let says = |at: usize, block: usize| {
+        let wanted = &again[block];
+        !wanted.is_empty() && fresh.get(at..at + wanted.len()) == Some(wanted.as_slice())
+    };
+    let mut kept = Vec::new();
+    // Unchanged at the start …
+    let (mut from, mut first) = (0, 0);
+    while first < again.len() && from < fresh.len() {
+        if again[first].is_empty() {
+            first += 1;
+        } else if says(from, first) {
+            kept.push((from, first));
+            from += again[first].len();
+            first += 1;
+        } else {
+            break;
+        }
+    }
+    // … and at the end.
+    let (mut to, mut last) = (fresh.len(), again.len());
+    let mut tail = Vec::new();
+    while last > first && to > from {
+        let size = again[last - 1].len();
+        if size == 0 {
+            last -= 1;
+        } else if to - from >= size && says(to - size, last - 1) {
+            tail.push((to - size, last - 1));
+            to -= size;
+            last -= 1;
+        } else {
+            break;
+        }
+    }
+    // In between, the most fresh blocks covered.
+    let (rows, columns) = (to - from, last - first);
+    if rows > 0 && columns > 0 && rows.saturating_mul(columns) <= MAX_MATCHES {
+        // best[i][j]: fresh blocks covered from fresh `from + i` and old `first + j` on.
+        let width = columns + 1;
+        let mut best = vec![0usize; (rows + 1) * width];
+        for i in (0..rows).rev() {
+            for j in (0..columns).rev() {
+                let mut score = best[(i + 1) * width + j].max(best[i * width + j + 1]);
+                let size = again[first + j].len();
+                if i + size <= rows && says(from + i, first + j) {
+                    score = score.max(size + best[(i + size) * width + j + 1]);
+                }
+                best[i * width + j] = score;
+            }
+        }
+        let (mut i, mut j) = (0, 0);
+        while i < rows && j < columns {
+            let size = again[first + j].len();
+            if i + size <= rows
+                && says(from + i, first + j)
+                && best[i * width + j] == size + best[(i + size) * width + j + 1]
+            {
+                kept.push((from + i, first + j));
+                i += size;
+                j += 1;
+            } else if best[i * width + j] == best[(i + 1) * width + j] {
+                i += 1;
+            } else {
+                j += 1;
+            }
+        }
+    }
+    kept.extend(tail.into_iter().rev());
+    kept
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -629,5 +786,179 @@ mod tests {
     fn nothing_written_is_nothing() {
         assert_eq!(html(""), "");
         assert_eq!(html("\n\n  \n"), "");
+    }
+
+    fn logo(name: &str) -> Option<String> {
+        (name == "logo.png").then(|| "cid:logo@regards".to_owned())
+    }
+
+    fn logo_name(address: &str) -> Option<String> {
+        (address == "cid:logo@regards").then(|| "logo.png".to_owned())
+    }
+
+    /// Markdown read back from the HTML it made makes the same HTML.
+    fn round_trips(markdown: &str) {
+        let first = to_html(markdown, logo).html;
+        let back = from_html(&first, logo_name);
+        assert_eq!(to_html(&back, logo).html, first, "{markdown:?} came back as {back:?}");
+    }
+
+    #[test]
+    fn a_draft_reads_back_as_the_markdown_it_was() {
+        let markdown = "Hi Ada,\n\nHere are the numbers:\n\n\
+            | Item | Cost |\n|---|---:|\n| Hosting | 120 CHF |\n| **Domain** | 15 CHF |\n\n\
+            - First point\n- Second point\n  - inside\n\n\
+            See [the plan](https://example.com/plan).\n\nBest,\nLucien";
+        assert_eq!(
+            from_html(&html(markdown), |_| None),
+            "Hi Ada,\n\nHere are the numbers:\n\n\
+             | Item       | Cost    |\n\
+             | ---------- | ------: |\n\
+             | Hosting    | 120 CHF |\n\
+             | **Domain** | 15 CHF  |\n\n\
+             - First point\n- Second point\n  - inside\n\n\
+             See [the plan](https://example.com/plan).\n\nBest,\nLucien"
+        );
+    }
+
+    #[test]
+    fn what_it_reads_back_makes_the_same_html() {
+        for markdown in [
+            "# Title\n\n## Part\n\n#### Deep\n\nSome *italic*, **bold**, ~~gone~~ and `code`.\n\n\
+             > Quoted\n> > twice\n\n3. three\n4. four\n   - inside\n\n1. one\n\n\
+             ```\nfn main() {}\n```\n\n---\n\n| a | b |\n|:--|:-:|\n| 1 | 2 |\n\n\
+             ![logo](logo.png) and <mailto:ada@example.com>",
+            "- one\n\n  more\n- two\n  - nested\n\n0. zero",
+            "Totals\n---\n\n#hashtag\n\nAddress:\n\n    12 Main Street\n    Geneva",
+            "Hi <b onclick=\"x()\">there</b>\n\n<div>\nraw\n</div>",
+            "<ada@example.com>, <https://example.com/a_b> and [me](mailto:ada@example.com)",
+            "[spaced](<https://example.com/a b>) [parens](https://example.com/(x)) \
+             [entity](https://example.com/?a=1\\&copy;=2) [back](https://example.com/a\\\\b)",
+            "Code: ``a `b` c``, `  x  `, `` ` ``\n\n````\nfenced ```\n````",
+            "***both*** and **bold *inside* it** and *a*b*c*",
+            "Prix\u{a0}: 5 CHF\n\nLove ❤️‍🔥 and 中文",
+        ] {
+            round_trips(markdown);
+        }
+    }
+
+    #[test]
+    fn text_that_looks_like_marks_stays_text() {
+        let text = "<p>2 * 3 = 6, a_b_c, `x`, [not a link](x), &lt;tag&gt;, a | b, ~tilde~, \
+            R&amp;D, &amp;amp; literal, \\back<br># not heading<br>&gt; not quote<br>\
+            + not list<br>- not list<br>2026. Year<br>1) first<br>===<br>\
+            wow!<a href=\"https://example.com\">bang</a></p><h2>Count #</h2><h2>C# and F#</h2>";
+        let back = from_html(text, |_| None);
+        assert_eq!(html(&back), text, "{back}");
+        // Escaped only where Markdown would read a mark.
+        assert!(back.contains("R&D"), "{back}");
+        assert!(back.contains("## C# and F#"), "{back}");
+    }
+
+    #[test]
+    fn spaces_inside_styles_and_links_move_outside() {
+        assert_eq!(
+            from_html(
+                "<p>a<strong> bold </strong>b<em>it </em>c<a href=\"https://example.com\"> link</a></p>",
+                |_| None
+            ),
+            "a **bold** b*it* c [link](https://example.com)"
+        );
+    }
+
+    #[test]
+    fn only_web_and_mail_links_and_the_drafts_pictures_read_back() {
+        assert_eq!(
+            from_html(
+                "<p><a href=\"javascript:x()\">click</a> <a href=\"/relative\">rel</a> \
+                 <img src=\"cid:logo@regards\" alt=\"Our [logo]\"> \
+                 <img src=\"https://tracker.test/p.gif\" alt=\"tracker\"> \
+                 <a href=\"https://example.com\"></a></p>",
+                logo_name
+            ),
+            "click rel ![Our \\[logo\\]](logo.png) <https://example.com>"
+        );
+        assert_eq!(
+            from_html(
+                "<p><a href=\"mailto:ada@example.com?subject=Hi\">mailto:ada@example.com?subject=Hi</a> \
+                 <a href=\"mailto:ada@example.com\">ada@example.com</a></p>",
+                |_| None
+            ),
+            "<mailto:ada@example.com?subject=Hi> <ada@example.com>"
+        );
+    }
+
+    fn revised(old: &str, markdown: &str) -> String {
+        revise(old, markdown, logo_name, logo).html
+    }
+
+    #[test]
+    fn a_revision_keeps_the_blocks_it_does_not_change_as_written() {
+        // As the person's editor wrote them: markup Markdown has no word for.
+        let old = "<p style=\"color: #1565c0\">Hello Bob,</p>\
+            <div><p>Two</p><p>paragraphs</p></div>\
+            <p>See <img src=\"cid:logo@regards\" alt=\"logo\" width=\"48\"></p>\
+            <p>Old <u>news</u></p>";
+        let read = from_html(old, logo_name);
+        assert_eq!(
+            read,
+            "Hello Bob,\n\nTwo\n\nparagraphs\n\nSee ![logo](logo.png)\n\nOld news"
+        );
+        // Read back and sent again unchanged: nothing changes.
+        assert_eq!(revised(old, &read), old);
+        // The last paragraph rewritten, one added: the rest as it was.
+        assert_eq!(
+            revised(
+                old,
+                "Hello Bob,\n\nTwo\n\nparagraphs\n\nSee ![logo](logo.png)\n\n**New** news\n\nBest"
+            ),
+            "<p style=\"color: #1565c0\">Hello Bob,</p>\
+             <div><p>Two</p><p>paragraphs</p></div>\
+             <p>See <img src=\"cid:logo@regards\" alt=\"logo\" width=\"48\"></p>\
+             <p><strong>New</strong> news</p><p>Best</p>"
+        );
+        // One taken out, two swapped.
+        assert_eq!(
+            revised(old, "See ![logo](logo.png)\n\nHello Bob,"),
+            "<p>See <img src=\"cid:logo@regards\" alt=\"logo\" width=\"48\"></p>\
+             <p style=\"color: #1565c0\">Hello Bob,</p>"
+        );
+        // Half of a block that made two is a new block.
+        assert_eq!(revised(old, "Two"), "<p>Two</p>");
+    }
+
+    #[test]
+    fn a_revision_writes_what_is_new_and_reports_pictures_not_the_drafts() {
+        let rendered = revise("", "Hi\n\n![chart](chart.png)", logo_name, logo);
+        assert_eq!(rendered.html, "<p>Hi</p><p>chart</p>");
+        assert_eq!(rendered.missing_pictures, ["chart.png"]);
+        assert_eq!(revised("<p>Hi</p>", ""), "");
+    }
+
+    #[test]
+    fn a_long_draft_revised_in_one_place_is_quick() {
+        let old: String = (0..5_000)
+            .map(|n| format!("<p style=\"margin: 1px\">Line {n}</p>"))
+            .collect();
+        let mut markdown = from_html(&old, |_| None);
+        markdown = markdown.replace("Line 2500", "Line two thousand five hundred");
+        let started = std::time::Instant::now();
+        let html = revised(&old, &markdown);
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "{:?}",
+            started.elapsed()
+        );
+        assert_eq!(html.matches("<p style=\"margin: 1px\">").count(), 4_999);
+        assert!(html.contains("<p>Line two thousand five hundred</p>"));
+        // Changed everywhere: new blocks, without matching each with each.
+        let started = std::time::Instant::now();
+        let html = revised(&old, &markdown.replace("Line", "Row"));
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "{:?}",
+            started.elapsed()
+        );
+        assert_eq!(html.matches("<p>Row ").count(), 5_000);
     }
 }
