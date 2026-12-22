@@ -1,4 +1,4 @@
--- mail.db migration 59: what a draft was made of, recorded when it is made
+-- mail.db migration 60: what a draft was made of, recorded when it is made
 -- (ADR-0023 §5), as JSON; NULL for drafts made before.
 --
 -- The text of the signature and quote below its words and how many blocks
