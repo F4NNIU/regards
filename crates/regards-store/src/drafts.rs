@@ -47,6 +47,9 @@ pub struct Draft {
     pub offer_identity_id: Option<i64>,
     /// What happened to the automatic copies on this draft.
     pub auto_copy: AutoCopyState,
+    /// What it was made of, when it was made (ADR-0023 §5), as JSON; the
+    /// daemon reads it.
+    pub parts: Option<String>,
 }
 
 /// What a draft says; everything but its id and times.
@@ -66,6 +69,8 @@ pub struct Content {
     pub offer_identity_id: Option<i64>,
     /// Its formatted version, `body` being the plain one; none for plain text.
     pub html: Option<String>,
+    /// What it is made of ([`Draft::parts`]).
+    pub parts: Option<String>,
 }
 
 /// A new draft. It gets the account's automatic Cc or Bcc, if it has one
@@ -80,8 +85,8 @@ pub fn create(tx: &Transaction<'_>, account_id: &str, content: &Content, now: i6
     };
     tx.execute(
         "INSERT INTO drafts (account_id, to_json, cc_json, bcc_json, subject, body, in_reply_to, references_json, \
-         replying_to, created_at, updated_at, identity_id, html, offer_identity_id, auto_copy_json) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12, ?13, ?14)",
+         replying_to, created_at, updated_at, identity_id, html, offer_identity_id, auto_copy_json, parts) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?12, ?13, ?14, ?15)",
         params![
             account_id,
             json(&content.to),
@@ -97,6 +102,7 @@ pub fn create(tx: &Transaction<'_>, account_id: &str, content: &Content, now: i6
             content.html,
             content.offer_identity_id,
             state_json(&state),
+            content.parts,
         ],
     )?;
     Ok(tx.last_insert_rowid())
@@ -275,7 +281,7 @@ pub fn is_threaded_forward(conn: &Connection, id: i64) -> Result<bool, StoreErro
 const COLUMNS: &str = "d.id, d.account_id, d.to_json, d.cc_json, d.bcc_json, d.subject, d.body, d.in_reply_to, \
     d.references_json, d.replying_to, d.created_at, d.updated_at, \
     EXISTS (SELECT 1 FROM outbox o WHERE o.draft_id = d.id), d.html, d.identity_id, d.offer_identity_id, \
-    d.auto_copy_json";
+    d.auto_copy_json, d.parts";
 
 pub fn get(conn: &Connection, id: i64) -> Result<Option<Draft>, StoreError> {
     conn.query_row(
@@ -490,6 +496,7 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<Result<Draft, StoreError>> {
                 None => AutoCopyState::default(),
                 Some(text) => from_json(&text)?,
             },
+            parts: row.get(17)?,
         })
     };
     Ok(parse())

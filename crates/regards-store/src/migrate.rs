@@ -67,6 +67,7 @@ const MIGRATIONS: &[M<'static>] = &[
     M::up(include_str!("../migrations/0056_mailbox_role_choices.sql")),
     M::up(include_str!("../migrations/0057_signature_holds.sql")),
     M::up(include_str!("../migrations/0058_sent_copies.sql")),
+    M::up(include_str!("../migrations/0059_draft_parts.sql")),
 ];
 
 /// Backups kept before older ones are deleted.

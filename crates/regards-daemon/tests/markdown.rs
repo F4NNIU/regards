@@ -15,9 +15,9 @@ use regards_core::paths::DataDirs;
 use regards_core::secret::Secret;
 use regards_daemon::DEFAULT_LATE_SEND_GRACE;
 use regards_ipc::protocol::{
-    AccountRef, AgentAccess, AgentAccessParams, ClientKind, DraftCreateParams, DraftForwardParams, DraftReplyParams,
-    DraftUpdateParams, DraftView, IdentityListResult, IdentitySaveParams, IdentitySetSignatureParams, IdentityView,
-    RpcError, SignatureSaveParams, SignatureView, codes, methods,
+    AccountRef, AgentAccess, AgentAccessParams, ClientKind, DraftCreateParams, DraftForwardParams, DraftKept, DraftRef,
+    DraftReplyParams, DraftReviseParams, DraftUpdateParams, DraftView, IdentityListResult, IdentitySaveParams,
+    IdentitySetSignatureParams, IdentityView, RpcError, SignatureSaveParams, SignatureView, codes, methods,
 };
 use regards_ipc::{Client, ClientError};
 use regards_store::Store;
@@ -202,6 +202,41 @@ async fn open_to_agents(desktop: &mut Client, signature: &str) -> IdentityView {
     identity
 }
 
+/// The draft as the person's app reads it, its HTML in it.
+async fn seen(desktop: &mut Client, id: i64) -> DraftView {
+    desktop.call(methods::DRAFT_GET, DraftRef { id }).await.unwrap()
+}
+
+/// `identity` signed with a formatted card, named "Card", that shows a logo.
+async fn sign_with_card(desktop: &mut Client, identity: &IdentityView) {
+    let card: SignatureView = desktop
+        .call(
+            methods::SIGNATURE_SAVE,
+            SignatureSaveParams {
+                id: None,
+                name: "Card".into(),
+                body: "Ada Lovelace".into(),
+                html: Some(
+                    "<p><strong>Ada Lovelace</strong></p>\
+                     <p><img src=\"data:image/png;base64,iVBORw0KGgo=\" alt=\"Logo\"></p>"
+                        .into(),
+                ),
+            },
+        )
+        .await
+        .unwrap();
+    let _: IdentityView = desktop
+        .call(
+            methods::IDENTITY_SET_SIGNATURE,
+            IdentitySetSignatureParams {
+                id: identity.id,
+                signature_id: Some(card.id),
+            },
+        )
+        .await
+        .unwrap();
+}
+
 #[tokio::test]
 async fn an_agent_writes_markdown_and_its_signature_goes_below() {
     let (world, _, _) = seeded().await;
@@ -232,7 +267,24 @@ async fn an_agent_writes_markdown_and_its_signature_goes_below() {
         .await
         .unwrap();
     assert_eq!(draft.subject, "Budget");
-    let html = draft.html.as_deref().unwrap();
+    // The agent reads back its words as Markdown, never the HTML, and that
+    // a signature is below them.
+    assert_eq!(draft.html, None);
+    let markdown = draft.markdown.as_deref().unwrap();
+    assert!(markdown.starts_with("Hi Bob,\n\n| Item"), "{markdown}");
+    assert!(markdown.contains("| Hosting | 120 CHF |"), "{markdown}");
+    assert!(
+        markdown.ends_with("**Thanks** and [the plan](https://example.com/plan)."),
+        "{markdown}"
+    );
+    assert_eq!(
+        draft.kept,
+        Some(DraftKept {
+            signature: Some("ada@example.test".into()),
+            ..DraftKept::default()
+        })
+    );
+    let html = seen(&mut desktop, draft.id).await.html.unwrap();
     assert_eq!(
         html,
         "<p>Hi Bob,</p><table border=\"1\" cellpadding=\"6\" cellspacing=\"0\"><tbody>\
@@ -375,7 +427,20 @@ async fn replies_and_forwards_take_markdown_above_the_signature_and_the_quote() 
         .await
         .unwrap();
     assert_eq!(reply.subject, "Re: Lunch tomorrow?");
-    let html = reply.html.as_deref().unwrap();
+    // Read back: the agent's words, then who it quotes, below them.
+    assert_eq!(reply.markdown.as_deref(), Some("Sure, **noon** works."));
+    assert_eq!(
+        reply.kept,
+        Some(DraftKept {
+            signature: Some("ada@example.test".into()),
+            quoting: Some(Person {
+                name: Some("Lena".into()),
+                address: Some("lena@example.org".into()),
+            }),
+            forwarding: None,
+        })
+    );
+    let html = seen(&mut desktop, reply.id).await.html.unwrap();
     assert!(
         html.starts_with("<p>Sure, <strong>noon</strong> works.</p><p>Ada</p><p>On "),
         "{html}"
@@ -396,32 +461,7 @@ async fn replies_and_forwards_take_markdown_above_the_signature_and_the_quote() 
     );
 
     // A formatted signature goes in formatted, its picture the draft's own.
-    let card: SignatureView = desktop
-        .call(
-            methods::SIGNATURE_SAVE,
-            SignatureSaveParams {
-                id: None,
-                name: "Card".into(),
-                body: "Ada Lovelace".into(),
-                html: Some(
-                    "<p><strong>Ada Lovelace</strong></p>\
-                     <p><img src=\"data:image/png;base64,iVBORw0KGgo=\" alt=\"Logo\"></p>"
-                        .into(),
-                ),
-            },
-        )
-        .await
-        .unwrap();
-    let _: IdentityView = desktop
-        .call(
-            methods::IDENTITY_SET_SIGNATURE,
-            IdentitySetSignatureParams {
-                id: identity.id,
-                signature_id: Some(card.id),
-            },
-        )
-        .await
-        .unwrap();
+    sign_with_card(&mut desktop, &identity).await;
 
     // A formatted message: quoted formatted, under the words and the card.
     let reply: DraftView = agent
@@ -435,7 +475,12 @@ async fn replies_and_forwards_take_markdown_above_the_signature_and_the_quote() 
         )
         .await
         .unwrap();
-    let html = reply.html.as_deref().unwrap();
+    assert_eq!(reply.markdown.as_deref(), Some("Looks *right*."));
+    assert_eq!(
+        reply.kept.as_ref().and_then(|kept| kept.signature.as_deref()),
+        Some("Card")
+    );
+    let html = seen(&mut desktop, reply.id).await.html.unwrap();
     assert!(
         html.starts_with("<p>Looks <em>right</em>.</p><p><strong>Ada Lovelace</strong></p><p><img src=\"cid:"),
         "{html}"
@@ -465,7 +510,16 @@ async fn replies_and_forwards_take_markdown_above_the_signature_and_the_quote() 
         .await
         .unwrap();
     assert_eq!(forward.subject, "Fwd: Budget");
-    let html = forward.html.as_deref().unwrap();
+    assert_eq!(forward.markdown.as_deref(), Some("FYI, see below."));
+    assert_eq!(
+        forward.kept,
+        Some(DraftKept {
+            signature: Some("Card".into()),
+            quoting: None,
+            forwarding: Some(bob()),
+        })
+    );
+    let html = seen(&mut desktop, forward.id).await.html.unwrap();
     assert!(
         html.starts_with("<p>FYI, see below.</p><p><strong>Ada Lovelace</strong></p>"),
         "{html}"
@@ -491,5 +545,192 @@ async fn replies_and_forwards_take_markdown_above_the_signature_and_the_quote() 
             .await,
     );
     assert_eq!(picture.code, codes::INVALID_PARAMS);
+    handle.abort();
+}
+
+/// What follows `words` in `html`, which starts with them.
+fn after<'a>(html: &'a str, words: &str) -> &'a str {
+    html.strip_prefix(words)
+        .unwrap_or_else(|| panic!("{html}\ndoes not start with\n{words}"))
+}
+
+#[tokio::test]
+async fn an_agent_revises_its_words_and_what_is_below_them_stays_as_it_was() {
+    let (world, _, budget) = seeded().await;
+    let Running {
+        endpoint,
+        mut desktop,
+        handle,
+    } = world.start().await;
+    let identity = open_to_agents(&mut desktop, "").await;
+    sign_with_card(&mut desktop, &identity).await;
+    let mut agent = Client::connect(&endpoint, ClientKind::Mcp).await.unwrap();
+    let reply: DraftView = agent
+        .call(
+            methods::DRAFT_REPLY,
+            DraftReplyParams {
+                message_id: budget,
+                markdown: Some("Looks *right*.\n\nSee you at **noon**.".into()),
+                ..DraftReplyParams::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        reply.markdown.as_deref(),
+        Some("Looks *right*.\n\nSee you at **noon**.")
+    );
+    assert_eq!(
+        reply.kept,
+        Some(DraftKept {
+            signature: Some("Card".into()),
+            quoting: Some(bob()),
+            forwarding: None,
+        })
+    );
+    let first = seen(&mut desktop, reply.id).await.html.unwrap();
+    let below = after(
+        &first,
+        "<p>Looks <em>right</em>.</p><p>See you at <strong>noon</strong>.</p>",
+    )
+    .to_owned();
+    let revise = |markdown: &str, since: i64| DraftReviseParams {
+        id: reply.id,
+        markdown: Some(markdown.into()),
+        if_unchanged_since: Some(since),
+        ..DraftReviseParams::default()
+    };
+
+    // New words: the card, its logo and the quote below stay exactly.
+    let revised: DraftView = agent
+        .call(
+            methods::DRAFT_REVISE,
+            revise("Looks *right*.\n\nSee you at **one**.", reply.updated_at),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        revised.markdown.as_deref(),
+        Some("Looks *right*.\n\nSee you at **one**.")
+    );
+    assert_eq!(revised.kept, reply.kept);
+    assert_eq!(revised.subject, "Re: Budget");
+    assert_eq!(revised.attachments, reply.attachments, "the logo is still shown");
+    let html = seen(&mut desktop, reply.id).await.html.unwrap();
+    assert_eq!(
+        after(
+            &html,
+            "<p>Looks <em>right</em>.</p><p>See you at <strong>one</strong>.</p>"
+        ),
+        below
+    );
+    assert!(
+        revised
+            .body
+            .starts_with("Looks right.\n\nSee you at one.\n\nAda Lovelace\n\nOn "),
+        "{}",
+        revised.body
+    );
+
+    // Read before the draft last changed: refused, nothing written.
+    let stale = refusal(
+        agent
+            .call::<_, DraftView>(methods::DRAFT_REVISE, revise("Something else.", revised.updated_at - 1))
+            .await,
+    );
+    assert_eq!(stale.code, codes::CONFLICT, "{}", stale.message);
+
+    // The person underlines a word, and their editor writes the quote its
+    // own way: the agent's next words still go above it, and the block it
+    // left as it was keeps the underline it cannot write.
+    let theirs = html
+        .replacen("<p>Looks <em>right</em>.</p>", "<p><u>Looks</u> right.</p>", 1)
+        .replacen("<blockquote type=\"cite\">", "<blockquote>", 1);
+    assert_ne!(theirs, html);
+    let _: DraftView = desktop
+        .call(
+            methods::DRAFT_UPDATE,
+            DraftUpdateParams {
+                id: reply.id,
+                to: revised.to.clone(),
+                cc: Vec::new(),
+                bcc: Vec::new(),
+                subject: revised.subject.clone(),
+                body: revised.body.clone(),
+                html: Some(theirs),
+            },
+        )
+        .await
+        .unwrap();
+    let theirs = seen(&mut desktop, reply.id).await.html.unwrap();
+    let read: DraftView = agent.call(methods::DRAFT_GET, DraftRef { id: reply.id }).await.unwrap();
+    assert_eq!(read.markdown.as_deref(), Some("Looks right.\n\nSee you at **one**."));
+    assert_eq!(read.kept, reply.kept);
+    let below = after(
+        &theirs,
+        "<p><u>Looks</u> right.</p><p>See you at <strong>one</strong>.</p>",
+    )
+    .to_owned();
+    let _: DraftView = agent
+        .call(
+            methods::DRAFT_REVISE,
+            revise("Looks right.\n\nSee you at **two**.", read.updated_at),
+        )
+        .await
+        .unwrap();
+    let html = seen(&mut desktop, reply.id).await.html.unwrap();
+    assert_eq!(
+        after(
+            &html,
+            "<p><u>Looks</u> right.</p><p>See you at <strong>two</strong>.</p>"
+        ),
+        below
+    );
+
+    // What stays below is not written again above it.
+    let signed = refusal(
+        agent
+            .call::<_, DraftView>(
+                methods::DRAFT_REVISE,
+                DraftReviseParams {
+                    markdown: Some("Looks right.\n\nAda Lovelace".into()),
+                    if_unchanged_since: None,
+                    ..revise("", 0)
+                },
+            )
+            .await,
+    );
+    assert_eq!(signed.code, codes::INVALID_PARAMS);
+    assert!(signed.message.contains("signature"), "{}", signed.message);
+    let header = revised.body.lines().find(|line| line.ends_with(" wrote:")).unwrap();
+    let quoted = refusal(
+        agent
+            .call::<_, DraftView>(
+                methods::DRAFT_REVISE,
+                DraftReviseParams {
+                    markdown: Some(format!("Looks right.\n\n{header}\n\n> Here is the budget.")),
+                    if_unchanged_since: None,
+                    ..revise("", 0)
+                },
+            )
+            .await,
+    );
+    assert_eq!(quoted.code, codes::INVALID_PARAMS);
+    assert!(quoted.message.contains("quoted"), "{}", quoted.message);
+
+    // Only what is given changes: a new subject leaves the words alone.
+    let renamed: DraftView = agent
+        .call(
+            methods::DRAFT_REVISE,
+            DraftReviseParams {
+                id: reply.id,
+                subject: Some("Re: Budget, again".into()),
+                ..DraftReviseParams::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(renamed.subject, "Re: Budget, again");
+    assert_eq!(seen(&mut desktop, reply.id).await.html.unwrap(), html);
     handle.abort();
 }

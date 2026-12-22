@@ -10,10 +10,10 @@ use regards_core::headers::{self, Person, WrittenTo};
 use regards_core::invisible;
 use regards_ipc::protocol::{
     DraftAttachFileParams, DraftAttachImageParams, DraftAttachment, DraftCheckResult, DraftCreateParams,
-    DraftDetachParams, DraftForwardParams, DraftImage, DraftImagesResult, DraftListParams, DraftListResult, DraftOffer,
-    DraftRef, DraftReplyParams, DraftSendParams, DraftSendResult, DraftSetFromParams, DraftUpdateParams, DraftView,
-    MessageRef, OutboxEntryView, OutboxListResult, OutboxRef, OutboxRescheduleParams, OutboxState, OutboxUndoResult,
-    RpcError, codes,
+    DraftDetachParams, DraftForwardParams, DraftImage, DraftImagesResult, DraftKept, DraftListParams, DraftListResult,
+    DraftOffer, DraftRef, DraftReplyParams, DraftReviseParams, DraftSendParams, DraftSendResult, DraftSetFromParams,
+    DraftUpdateParams, DraftView, MessageRef, OutboxEntryView, OutboxListResult, OutboxRef, OutboxRescheduleParams,
+    OutboxState, OutboxUndoResult, RpcError, codes,
 };
 use regards_store::drafts::{self, Content, Draft, Edit};
 use regards_store::identities::{self, Identity};
@@ -58,7 +58,7 @@ pub(crate) async fn create(state: &State, params: DraftCreateParams, by_person: 
     let account_id = params.account_id.clone();
     // Who it goes from, and the signature that adds: a formatted one goes in
     // whole, its pictures kept before the draft is made.
-    let (identity, signature) = {
+    let (identity, signature, signature_name) = {
         let (account_id, identity_id) = (account_id.clone(), params.identity_id);
         state
             .store
@@ -67,12 +67,22 @@ pub(crate) async fn create(state: &State, params: DraftCreateParams, by_person: 
                     accounts::get(conn, &account_id)?.ok_or_else(|| StoreError::Conflict("no such account".into()))?;
                 let identity = identity_of(conn, &account, identity_id)?;
                 let signature = formatted_of(conn, &identity)?;
-                Ok((identity, signature))
+                let name = signature_name_of(conn, &identity)?;
+                Ok((identity, signature, name))
             })
             .await
             .map_err(conflict)?
     };
     let formatted = keep_formatted(state, signature).await?;
+    let parts = Parts::record(
+        &identity.signature,
+        formatted.as_ref(),
+        Below::Nothing,
+        Parts {
+            signature: signature_name,
+            ..Parts::default()
+        },
+    );
     let (body, html) = match &words {
         Some(words) => (
             format!("{}{}", words.text, compose::signature_block(&identity.signature)),
@@ -97,6 +107,7 @@ pub(crate) async fn create(state: &State, params: DraftCreateParams, by_person: 
                 body,
                 identity_id: stored(&identity),
                 html: html.as_ref().map(|(html, _)| html.clone()),
+                parts,
                 ..Content::default()
             };
             let id = drafts::create(tx, &account_id, &content, now)?;
@@ -285,7 +296,7 @@ pub(crate) async fn reply_with(
     let original = headers::parse(&source);
     let written_to = original.written_to();
     let written_by = original.from.as_ref().and_then(|who| who.address.clone());
-    let (account_id, identity, mine, offer, signature) = state
+    let (account_id, identity, mine, offer, signature, signature_name) = state
         .store
         .read(move |conn| {
             let Some(mailbox) = mailboxes::get(conn, mailbox_id)? else {
@@ -297,7 +308,15 @@ pub(crate) async fn reply_with(
             let found = from_selection(conn, &account, &written_to, written_by.as_deref(), by_person)?;
             let mine = not_answered(conn, &account, &found)?;
             let signature = formatted_of(conn, &found.identity)?;
-            Ok(Some((found.account_id, found.identity, mine, found.offer, signature)))
+            let name = signature_name_of(conn, &found.identity)?;
+            Ok(Some((
+                found.account_id,
+                found.identity,
+                mine,
+                found.offer,
+                signature,
+                name,
+            )))
         })
         .await
         .map_err(crate::session::internal)?
@@ -321,18 +340,33 @@ pub(crate) async fn reply_with(
     let above = format!("{written}{}", compose::signature_block(&identity.signature));
     let quoted_text = compose::quote_at(&text, original.from.as_ref(), original.date, offset);
     let body = format!("{above}{quoted_text}");
-    // Formatted mail is quoted formatted; the plain text goes with it.
+    // Who wrote it, before the quote takes the headers.
+    let quoting = original.from.clone();
+    // Formatted mail is quoted formatted; the plain text goes with it. The
+    // quote is not Send, so it stays in here, clear of the await below.
     let quoted = regards_core::html::quotable(&source);
-    let quote = quoted.as_deref().map(|quoted| {
-        move |above: &str| compose::quote_html(above, quoted, original.from.as_ref(), original.date, offset)
-    });
-    let quote = quote.as_ref().map(|quote| quote as &dyn Fn(&str) -> String);
-    let html = match &words {
-        Some(words) => {
-            let below = quote.map_or(Below::Text(&quoted_text), Below::Formatted);
-            Some(words.with(&identity.signature, formatted.as_ref(), below))
-        }
-        None => new_html(&body, &above, formatted.as_ref(), quote),
+    let (html, parts) = {
+        let quote = quoted.as_deref().map(|quoted| {
+            move |above: &str| compose::quote_html(above, quoted, original.from.as_ref(), original.date, offset)
+        });
+        let quote = quote.as_ref().map(|quote| quote as &dyn Fn(&str) -> String);
+        let below = || quote.map_or(Below::Text(&quoted_text), Below::Formatted);
+        let html = match &words {
+            Some(words) => Some(words.with(&identity.signature, formatted.as_ref(), below())),
+            None => new_html(&body, &above, formatted.as_ref(), quote),
+        };
+        let parts = Parts::record(
+            &identity.signature,
+            formatted.as_ref(),
+            below(),
+            Parts {
+                signature: signature_name,
+                quoting,
+                header: first_line(&quoted_text),
+                ..Parts::default()
+            },
+        );
+        (html, parts)
     };
     let content = Content {
         to,
@@ -346,6 +380,7 @@ pub(crate) async fn reply_with(
         identity_id: stored(&identity),
         html: html.as_ref().map(|(html, _)| html.clone()),
         offer_identity_id: offer.as_ref().map(|who| who.id),
+        parts,
     };
     let signature = formatted.zip(html.map(|(_, ids)| ids));
     store_new(state, account_id, content, signature, by_person).await
@@ -432,14 +467,15 @@ pub(crate) async fn forward(state: &State, params: DraftForwardParams, by_person
     let subject = compose::forward_subject(&original.subject);
     // Who it goes from, and the signature that adds: a formatted one goes in
     // whole, its pictures kept before the draft is made.
-    let (found, signature) = state
+    let (found, signature, signature_name) = state
         .store
         .read(move |conn| {
             let account =
                 accounts::get(conn, &account_id)?.ok_or_else(|| StoreError::Conflict("no such account".into()))?;
             let found = from_selection(conn, &account, &written_to, written_by.as_deref(), by_person)?;
             let signature = formatted_of(conn, &found.identity)?;
-            Ok((found, signature))
+            let name = signature_name_of(conn, &found.identity)?;
+            Ok((found, signature, name))
         })
         .await
         .map_err(conflict)?;
@@ -447,27 +483,42 @@ pub(crate) async fn forward(state: &State, params: DraftForwardParams, by_person
     let written = words.as_ref().map_or("", |words| words.text.as_str());
     let above = format!("{written}{}", compose::signature_block(&found.identity.signature));
     let body = format!("{above}{forwarded}");
-    // Formatted mail is forwarded formatted; the plain text goes with it.
-    let quote = formatted_original.as_deref().map(|original_html| {
-        move |above: &str| {
-            compose::forwarded_html(
-                above,
-                original_html,
-                original.from.as_ref(),
-                &original.to,
-                &original.subject,
-                original.date,
-                offset,
-            )
-        }
-    });
-    let quote = quote.as_ref().map(|quote| quote as &dyn Fn(&str) -> String);
-    let html = match &words {
-        Some(words) => {
-            let below = quote.map_or(Below::Text(&forwarded), Below::Formatted);
-            Some(words.with(&found.identity.signature, formatted.as_ref(), below))
-        }
-        None => new_html(&body, &above, formatted.as_ref(), quote),
+    // Who wrote it, before the forward takes the headers.
+    let forwarding = original.from.clone();
+    // Formatted mail is forwarded formatted; the plain text goes with it. The
+    // quote is not Send, so it stays in here, clear of the await below.
+    let (html, parts) = {
+        let quote = formatted_original.as_deref().map(|original_html| {
+            move |above: &str| {
+                compose::forwarded_html(
+                    above,
+                    original_html,
+                    original.from.as_ref(),
+                    &original.to,
+                    &original.subject,
+                    original.date,
+                    offset,
+                )
+            }
+        });
+        let quote = quote.as_ref().map(|quote| quote as &dyn Fn(&str) -> String);
+        let below = || quote.map_or(Below::Text(&forwarded), Below::Formatted);
+        let html = match &words {
+            Some(words) => Some(words.with(&found.identity.signature, formatted.as_ref(), below())),
+            None => new_html(&body, &above, formatted.as_ref(), quote),
+        };
+        let parts = Parts::record(
+            &found.identity.signature,
+            formatted.as_ref(),
+            below(),
+            Parts {
+                signature: signature_name,
+                forwarding,
+                header: first_line(&forwarded),
+                ..Parts::default()
+            },
+        );
+        (html, parts)
     };
     // In the original's conversation, until its subject is changed: its
     // Message-ID alone is enough to find it, and tells the new recipients
@@ -485,6 +536,7 @@ pub(crate) async fn forward(state: &State, params: DraftForwardParams, by_person
                 html: html.as_ref().map(|(html, _)| html.clone()),
                 offer_identity_id: found.offer.as_ref().map(|who| who.id),
                 references,
+                parts,
                 ..Content::default()
             };
             let id = drafts::create(tx, &found.account_id, &content, now)?;
@@ -640,7 +692,7 @@ pub(crate) async fn list(
                 let identity = identity_of(conn, account, draft.identity_id)?;
                 let files = drafts::attachments(conn, draft.id)?;
                 let offer = if by_person { offered(conn, &draft)? } else { None };
-                drafts.push(draft_view(draft, &identity, files, offer));
+                drafts.push(draft_view(draft, &identity, files, offer, by_person));
             }
             Ok(drafts)
         })
@@ -791,6 +843,7 @@ fn keep_draft(tx: &Transaction<'_>, id: i64) -> Result<Option<KeptDraft>, StoreE
         identity_id: draft.identity_id,
         offer_identity_id: draft.offer_identity_id,
         files,
+        parts: draft.parts,
     }))
 }
 
@@ -815,6 +868,9 @@ pub(crate) struct KeptDraft {
     threaded_forward: bool,
     /// Blob, name, type, size, and Content-ID for an image in the text.
     files: Vec<(String, String, String, u64, Option<String>)>,
+    /// What it was made of (ADR-0023 §5).
+    #[serde(default)]
+    parts: Option<String>,
 }
 
 /// Make a deleted draft again (a new id); `None` if its account has gone since.
@@ -843,6 +899,7 @@ pub(crate) fn restore_draft(tx: &Transaction<'_>, kept: &KeptDraft, now: i64) ->
         replying_to,
         identity_id,
         offer_identity_id: kept.offer_identity_id,
+        parts: kept.parts.clone(),
     };
     let id = drafts::create(tx, &kept.account_id, &content, now)?;
     if kept.threaded_forward {
@@ -1564,7 +1621,7 @@ pub(crate) async fn view(state: &State, id: i64, by_person: bool) -> Result<Valu
             let identity = identity_of(conn, &account, draft.identity_id)?;
             let files = drafts::attachments(conn, id)?;
             let offer = if by_person { offered(conn, &draft)? } else { None };
-            Ok(Some(draft_view(draft, &identity, files, offer)))
+            Ok(Some(draft_view(draft, &identity, files, offer, by_person)))
         })
         .await
         .map_err(crate::session::internal)?;
@@ -1753,6 +1810,7 @@ fn new_html(
 }
 
 /// What was written as Markdown (ADR-0023), made the composer's HTML.
+#[derive(Default)]
 struct Words {
     /// Sanitised, as all that is written is.
     html: String,
@@ -1834,6 +1892,259 @@ impl Words {
         };
         (html, ids)
     }
+}
+
+/// What a draft was made of (ADR-0023 §5), kept with it as JSON: what went
+/// below its words, to tell them apart later whatever the person's editor
+/// does to the markup, and what that was.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+struct Parts {
+    /// The text of the signature and the quote or forwarded message below
+    /// the words ([`regards_core::plain`]); empty for none.
+    #[serde(default)]
+    below: String,
+    /// How many blocks that took ([`regards_core::blocks::split`]).
+    #[serde(default)]
+    blocks: usize,
+    /// The signature's name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    signature: Option<String>,
+    /// Who wrote the message quoted below.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    quoting: Option<Person>,
+    /// Who wrote the message forwarded below.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    forwarding: Option<Person>,
+    /// The line heading the quote or the forwarded message ("On … wrote:").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    header: Option<String>,
+}
+
+impl Parts {
+    /// `named` with the text and the blocks of what goes below a new
+    /// draft's words, as JSON for [`Content::parts`].
+    fn record(signature: &str, formatted: Option<&Formatted>, below: Below<'_>, named: Parts) -> Option<String> {
+        let (html, _) = Words::default().with(signature, formatted, below);
+        let parts = Parts {
+            below: regards_core::plain::from_html(&html),
+            blocks: regards_core::blocks::split(&html).len(),
+            ..named
+        };
+        serde_json::to_string(&parts).ok()
+    }
+}
+
+/// The first line of `text` that says something.
+fn first_line(text: &str) -> Option<String> {
+    text.lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .map(str::to_owned)
+}
+
+/// The name of the signature `identity` adds, if any.
+fn signature_name_of(conn: &rusqlite::Connection, identity: &Identity) -> Result<Option<String>, StoreError> {
+    let Some(id) = identity.signature_id else {
+        return Ok(None);
+    };
+    Ok(signatures::get(conn, id)?.map(|signature| signature.name))
+}
+
+/// A draft's formatted text in its blocks, and where what was below its
+/// words when it was made starts among them, with what that was. All of it
+/// is words when that is not there any more: the person changed it.
+fn draft_blocks<'a>(html: &'a str, parts: Option<&str>) -> (Vec<&'a str>, usize, Option<Parts>) {
+    let blocks = regards_core::blocks::split(html);
+    let parts: Option<Parts> = parts.and_then(|json| serde_json::from_str(json).ok());
+    let start = parts
+        .as_ref()
+        .and_then(|parts| regards_core::blocks::tail_start(&blocks, &parts.below, parts.blocks));
+    match start {
+        Some(start) => (blocks, start, parts),
+        None => {
+            let end = blocks.len();
+            (blocks, end, None)
+        }
+    }
+}
+
+/// A draft's own pictures, each by the name an agent reads it by and its
+/// address in the HTML (`cid:`): its file's name, numbered when two share one.
+struct Pictures(Vec<(String, String)>);
+
+impl Pictures {
+    fn of(files: &[drafts::Attachment]) -> Self {
+        let mut named: Vec<(String, String)> = Vec::new();
+        for file in files {
+            let Some(content_id) = &file.content_id else {
+                continue;
+            };
+            let mut name = file.name.clone();
+            let mut n = 1;
+            while named.iter().any(|(taken, _)| *taken == name) {
+                n += 1;
+                name = match file.name.rsplit_once('.') {
+                    Some((stem, kind)) if !stem.is_empty() => format!("{stem} ({n}).{kind}"),
+                    _ => format!("{} ({n})", file.name),
+                };
+            }
+            named.push((name, format!("cid:{content_id}")));
+        }
+        Self(named)
+    }
+
+    fn name(&self, address: &str) -> Option<String> {
+        self.0
+            .iter()
+            .find(|(_, at)| at == address)
+            .map(|(name, _)| name.clone())
+    }
+
+    fn address(&self, name: &str) -> Option<String> {
+        self.0.iter().find(|(named, _)| named == name).map(|(_, at)| at.clone())
+    }
+}
+
+/// A draft as an agent reads it (ADR-0023 §7): its words as Markdown, and
+/// what stays below them, if that is still there.
+fn agent_reading(draft: &Draft, files: &[drafts::Attachment]) -> (String, Option<DraftKept>) {
+    let html = draft.html.clone().unwrap_or_else(|| compose::text_to_html(&draft.body));
+    let (blocks, start, parts) = draft_blocks(&html, draft.parts.as_deref());
+    let pictures = Pictures::of(files);
+    let markdown = regards_core::markdown::from_html(&blocks[..start].concat(), |address| pictures.name(address));
+    let kept = parts.map(|parts| DraftKept {
+        signature: parts.signature,
+        quoting: parts.quoting,
+        forwarding: parts.forwarding,
+    });
+    (markdown, kept)
+}
+
+/// `draft.revise` (ADR-0023 §6): only what is given changes. New words, as
+/// Markdown, replace those above the signature and the quote, which stay as
+/// they are; a block said as it was keeps its HTML exactly.
+pub(crate) async fn revise(state: &State, params: DraftReviseParams, by_person: bool) -> Result<Value, RpcError> {
+    if params
+        .markdown
+        .as_ref()
+        .is_some_and(|markdown| markdown.len() > MAX_BODY)
+    {
+        return Err(RpcError::new(codes::TOO_LARGE, "the message text is too long"));
+    }
+    let id = params.id;
+    let (draft, files, identity) = state
+        .store
+        .read(move |conn| {
+            let Some(draft) = drafts::get(conn, id)? else {
+                return Ok(None);
+            };
+            let Some(account) = accounts::get(conn, &draft.account_id)? else {
+                return Ok(None);
+            };
+            let identity = identity_of(conn, &account, draft.identity_id)?;
+            let files = drafts::attachments(conn, id)?;
+            Ok(Some((draft, files, identity)))
+        })
+        .await
+        .map_err(crate::session::internal)?
+        .ok_or_else(|| RpcError::new(codes::NOT_FOUND, "no such draft"))?;
+    let changed = || {
+        RpcError::new(
+            codes::CONFLICT,
+            "the draft has changed since it was read: read it again",
+        )
+    };
+    if params.if_unchanged_since.is_some_and(|since| since != draft.updated_at) {
+        return Err(changed());
+    }
+    let to = params.to.unwrap_or_else(|| draft.to.clone());
+    let cc = params.cc.unwrap_or_else(|| draft.cc.clone());
+    let bcc = params.bcc.unwrap_or_else(|| draft.bcc.clone());
+    let mut subject = params.subject.unwrap_or_else(|| draft.subject.clone());
+    // What an agent writes loses the characters that hide words (ADR-0023 §4).
+    if !by_person {
+        subject = invisible::strip(&subject);
+    }
+    let (body, html) = match params.markdown.as_deref() {
+        None => (draft.body.clone(), draft.html.clone()),
+        Some(written) => {
+            let current = draft.html.clone().unwrap_or_else(|| compose::text_to_html(&draft.body));
+            let (blocks, start, parts) = draft_blocks(&current, draft.parts.as_deref());
+            let pictures = Pictures::of(&files);
+            let words = regards_core::markdown::revise(
+                &blocks[..start].concat(),
+                written,
+                |address| pictures.name(address),
+                |name| pictures.address(name),
+            );
+            if let Some(name) = words.missing_pictures.first() {
+                return Err(RpcError::new(
+                    codes::INVALID_PARAMS,
+                    format!("a picture can show only a file attached to the draft, and \"{name}\" is not one"),
+                ));
+            }
+            // What stays below is not written again above it.
+            if let Some(parts) = &parts {
+                let text = regards_core::plain::from_html(&words.html);
+                if !identity.signature.trim().is_empty() && compose::holds_signature(&text, &identity.signature) {
+                    return Err(RpcError::new(
+                        codes::INVALID_PARAMS,
+                        "the signature stays below the words: leave it out of them",
+                    ));
+                }
+                if parts
+                    .header
+                    .as_ref()
+                    .is_some_and(|header| text.contains(header.as_str()))
+                {
+                    return Err(RpcError::new(
+                        codes::INVALID_PARAMS,
+                        "the quoted or forwarded message stays below the words: leave it out of them",
+                    ));
+                }
+            }
+            let html = format!("{}{}", words.html, blocks[start..].concat());
+            if html.len() > MAX_BODY {
+                return Err(RpcError::new(codes::TOO_LARGE, "the message text is too long"));
+            }
+            if regards_core::html::too_complex(&html) {
+                return Err(RpcError::new(
+                    codes::INVALID_PARAMS,
+                    "that text's formatting is too complex",
+                ));
+            }
+            let html = regards_core::html::sanitize_outgoing(&html);
+            (regards_core::html::to_text(&html), Some(html))
+        }
+    };
+    check_content(&to, &cc, &bcc, &body)?;
+    let (since, now) = (draft.updated_at, now_ms());
+    let written = state
+        .store
+        .write(move |tx| {
+            // Changed meanwhile: what was revised is not what is there now.
+            if drafts::get(tx, id)?.is_none_or(|current| current.updated_at != since) {
+                return Ok(false);
+            }
+            let edit = Edit {
+                to: &to,
+                cc: &cc,
+                bcc: &bcc,
+                subject: &subject,
+                body: &body,
+                html: html.as_deref(),
+            };
+            drafts::update(tx, id, &edit, now)?;
+            drafts::drop_unused_images(tx, id, html.as_deref(), now - IMAGE_GRACE_MS)?;
+            Ok(true)
+        })
+        .await
+        .map_err(conflict)?
+        .value;
+    if !written {
+        return Err(changed());
+    }
+    view(state, id, by_person).await
 }
 
 pub(crate) fn identity_of(
@@ -1949,12 +2260,21 @@ pub(crate) async fn identity_account(state: &State, identity_id: i64) -> Result<
         .map_err(crate::session::internal)
 }
 
+/// A draft as `draft.get` gives it: to an agent (not `by_person`), its
+/// words as Markdown and what stays below them, not its HTML (ADR-0023 §7).
 fn draft_view(
     draft: Draft,
     identity: &Identity,
     files: Vec<drafts::Attachment>,
     offer: Option<DraftOffer>,
+    by_person: bool,
 ) -> DraftView {
+    let (html, markdown, kept) = if by_person {
+        (draft.html.clone(), None, None)
+    } else {
+        let (markdown, kept) = agent_reading(&draft, &files);
+        (None, Some(markdown), kept)
+    };
     DraftView {
         attachments: files
             .into_iter()
@@ -1975,7 +2295,9 @@ fn draft_view(
         bcc: draft.bcc,
         subject: draft.subject,
         body: draft.body,
-        html: draft.html,
+        html,
+        markdown,
+        kept,
         replying_to: draft.replying_to,
         updated_at: draft.updated_at,
         sending: draft.sending,
