@@ -573,6 +573,12 @@ fn document(head: &str, body: &str) -> String {
 /// far below; at this limit the worst case is about 0.4 s.
 const MAX_TAGS: usize = 15_000;
 
+/// Whether `html` has more elements than Regards sanitises: what an agent
+/// gives is refused then, before any of it is parsed ([`MAX_TAGS`]).
+pub fn too_complex(html: &str) -> bool {
+    start_tags(html) > MAX_TAGS
+}
+
 fn start_tags(html: &str) -> usize {
     html.as_bytes()
         .windows(2)

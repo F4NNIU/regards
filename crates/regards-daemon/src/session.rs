@@ -546,6 +546,12 @@ impl Session {
             }
             methods::DRAFT_UPDATE => {
                 let params: DraftUpdateParams = params(request)?;
+                // Formatted text comes from the person's composer only: an
+                // agent writes text, which Regards formats, so nothing it
+                // sends can hide words from the person (ADR-0012).
+                if params.html.is_some() {
+                    self.require_ui()?;
+                }
                 self.allow_draft(Access::Triage, params.id).await?;
                 let result = compose::update(&self.state, params, self.is_ui()).await?;
                 let of = context::Of::draft_in(&result);
