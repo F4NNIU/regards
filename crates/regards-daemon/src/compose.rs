@@ -7,6 +7,7 @@ use crate::State;
 use regards_core::compose::{self, CopyKind, Outgoing};
 use regards_core::executor::Executor;
 use regards_core::headers::{self, Person, WrittenTo};
+use regards_core::invisible;
 use regards_ipc::protocol::{
     DraftAttachFileParams, DraftAttachImageParams, DraftAttachment, DraftCheckResult, DraftCreateParams,
     DraftDetachParams, DraftForwardParams, DraftImage, DraftImagesResult, DraftListParams, DraftListResult, DraftOffer,
@@ -47,6 +48,13 @@ const IMAGE_TYPES: &[&str] = &["image/png", "image/jpeg", "image/gif", "image/we
 
 pub(crate) async fn create(state: &State, params: DraftCreateParams, by_person: bool) -> Result<Value, RpcError> {
     check_content(&params.to, &params.cc, &params.bcc, &params.body)?;
+    let words = markdown_words(params.markdown.as_deref(), &params.body)?;
+    // What an agent writes loses the characters that hide words (ADR-0023 §4).
+    let mut params = params;
+    if !by_person {
+        params.subject = invisible::strip(&params.subject);
+        params.body = invisible::strip(&params.body);
+    }
     let account_id = params.account_id.clone();
     // Who it goes from, and the signature that adds: a formatted one goes in
     // whole, its pictures kept before the draft is made.
@@ -65,8 +73,17 @@ pub(crate) async fn create(state: &State, params: DraftCreateParams, by_person: 
             .map_err(conflict)?
     };
     let formatted = keep_formatted(state, signature).await?;
-    let body = format!("{}{}", params.body, compose::signature_block(&identity.signature));
-    let html = new_html(&body, "", formatted.as_ref(), None);
+    let (body, html) = match &words {
+        Some(words) => (
+            format!("{}{}", words.text, compose::signature_block(&identity.signature)),
+            Some(words.with(&identity.signature, formatted.as_ref(), Below::Nothing)),
+        ),
+        None => {
+            let body = format!("{}{}", params.body, compose::signature_block(&identity.signature));
+            let html = new_html(&body, "", formatted.as_ref(), None);
+            (body, html)
+        }
+    };
     let now = now_ms();
     let id = state
         .store
@@ -254,13 +271,15 @@ pub(crate) async fn reply(state: &State, params: DraftReplyParams, by_person: bo
     reply_with(state, params, "", by_person).await
 }
 
-/// [`reply`] with `written` already in it, above the signature and the quote.
+/// [`reply`] with `written` already in it, above the signature and the quote:
+/// plain text, or the params' Markdown.
 pub(crate) async fn reply_with(
     state: &State,
     params: DraftReplyParams,
     written: &str,
     by_person: bool,
 ) -> Result<Value, RpcError> {
+    let words = markdown_words(params.markdown.as_deref(), written)?;
     let (message, source) = crate::mail::load(state, params.message_id).await?;
     let mailbox_id = message.mailbox_id;
     let original = headers::parse(&source);
@@ -298,22 +317,23 @@ pub(crate) async fn reply_with(
     let offset = params
         .utc_offset_minutes
         .filter(|offset| (-14 * 60..=14 * 60).contains(offset));
+    let written = words.as_ref().map_or(written, |words| words.text.as_str());
     let above = format!("{written}{}", compose::signature_block(&identity.signature));
-    let body = format!(
-        "{above}{}",
-        compose::quote_at(&text, original.from.as_ref(), original.date, offset)
-    );
+    let quoted_text = compose::quote_at(&text, original.from.as_ref(), original.date, offset);
+    let body = format!("{above}{quoted_text}");
     // Formatted mail is quoted formatted; the plain text goes with it.
     let quoted = regards_core::html::quotable(&source);
     let quote = quoted.as_deref().map(|quoted| {
         move |above: &str| compose::quote_html(above, quoted, original.from.as_ref(), original.date, offset)
     });
-    let html = new_html(
-        &body,
-        &above,
-        formatted.as_ref(),
-        quote.as_ref().map(|quote| quote as &dyn Fn(&str) -> String),
-    );
+    let quote = quote.as_ref().map(|quote| quote as &dyn Fn(&str) -> String);
+    let html = match &words {
+        Some(words) => {
+            let below = quote.map_or(Below::Text(&quoted_text), Below::Formatted);
+            Some(words.with(&identity.signature, formatted.as_ref(), below))
+        }
+        None => new_html(&body, &above, formatted.as_ref(), quote),
+    };
     let content = Content {
         to,
         cc,
@@ -383,6 +403,7 @@ pub(crate) async fn unsubscribe_draft(
 /// `by_person`: the person's app asked (an agent never goes across
 /// accounts, ADR-0012).
 pub(crate) async fn forward(state: &State, params: DraftForwardParams, by_person: bool) -> Result<Value, RpcError> {
+    let words = markdown_words(params.markdown.as_deref(), "")?;
     let offset = params
         .utc_offset_minutes
         .filter(|offset| (-14 * 60..=14 * 60).contains(offset));
@@ -423,7 +444,8 @@ pub(crate) async fn forward(state: &State, params: DraftForwardParams, by_person
         .await
         .map_err(conflict)?;
     let formatted = keep_formatted(state, signature).await?;
-    let above = compose::signature_block(&found.identity.signature);
+    let written = words.as_ref().map_or("", |words| words.text.as_str());
+    let above = format!("{written}{}", compose::signature_block(&found.identity.signature));
     let body = format!("{above}{forwarded}");
     // Formatted mail is forwarded formatted; the plain text goes with it.
     let quote = formatted_original.as_deref().map(|original_html| {
@@ -439,12 +461,14 @@ pub(crate) async fn forward(state: &State, params: DraftForwardParams, by_person
             )
         }
     });
-    let html = new_html(
-        &body,
-        &above,
-        formatted.as_ref(),
-        quote.as_ref().map(|quote| quote as &dyn Fn(&str) -> String),
-    );
+    let quote = quote.as_ref().map(|quote| quote as &dyn Fn(&str) -> String);
+    let html = match &words {
+        Some(words) => {
+            let below = quote.map_or(Below::Text(&forwarded), Below::Formatted);
+            Some(words.with(&found.identity.signature, formatted.as_ref(), below))
+        }
+        None => new_html(&body, &above, formatted.as_ref(), quote),
+    };
     // In the original's conversation, until its subject is changed: its
     // Message-ID alone is enough to find it, and tells the new recipients
     // nothing of the rest of the conversation.
@@ -630,6 +654,12 @@ pub(crate) async fn update(state: &State, params: DraftUpdateParams, by_person: 
     check_content(&params.to, &params.cc, &params.bcc, &params.body)?;
     if params.html.as_ref().is_some_and(|html| html.len() > MAX_BODY) {
         return Err(RpcError::new(codes::TOO_LARGE, "the message text is too long"));
+    }
+    // What an agent writes loses the characters that hide words (ADR-0023 §4).
+    let mut params = params;
+    if !by_person {
+        params.subject = invisible::strip(&params.subject);
+        params.body = invisible::strip(&params.body);
     }
     // Formatted text is sanitised here, once, and its plain version derived from it.
     let (body, html) = match &params.html {
@@ -1720,6 +1750,90 @@ fn new_html(
         })
     });
     signed.or_else(|| quote.map(|quote| (quote(&compose::text_to_html(above)), Vec::new())))
+}
+
+/// What was written as Markdown (ADR-0023), made the composer's HTML.
+struct Words {
+    /// Sanitised, as all that is written is.
+    html: String,
+    /// Its plain text ([`regards_core::plain`]).
+    text: String,
+}
+
+/// What goes under the words and the signature of a draft written in
+/// Markdown.
+enum Below<'a> {
+    Nothing,
+    /// A reply's quote or a forwarded message, plain: shown as the composer
+    /// shows plain text.
+    Text(&'a str),
+    /// The formatted quote or forwarded message, made around what is above it.
+    Formatted(&'a dyn Fn(&str) -> String),
+}
+
+/// `markdown`, if given, made [`Words`]: refused with `plain` text too (a
+/// call gives one or the other), too long or too complex a text, or a
+/// picture, which can show only a file of the draft's own.
+fn markdown_words(markdown: Option<&str>, plain: &str) -> Result<Option<Words>, RpcError> {
+    let Some(markdown) = markdown else {
+        return Ok(None);
+    };
+    if !plain.is_empty() {
+        return Err(RpcError::new(
+            codes::INVALID_PARAMS,
+            "give the text as plain text or as Markdown, not both",
+        ));
+    }
+    if markdown.len() > MAX_BODY {
+        return Err(RpcError::new(codes::TOO_LARGE, "the message text is too long"));
+    }
+    let rendered = regards_core::markdown::to_html(markdown, |_| None);
+    if let Some(name) = rendered.missing_pictures.first() {
+        return Err(RpcError::new(
+            codes::INVALID_PARAMS,
+            format!("a picture can show only a file attached to the draft, and \"{name}\" is not one"),
+        ));
+    }
+    if regards_core::html::too_complex(&rendered.html) {
+        return Err(RpcError::new(
+            codes::INVALID_PARAMS,
+            "that text's formatting is too complex",
+        ));
+    }
+    let html = regards_core::html::sanitize_outgoing(&rendered.html);
+    let text = regards_core::html::to_text(&html);
+    Ok(Some(Words { html, text }))
+}
+
+impl Words {
+    /// A new draft's formatted version: these words, the signature under
+    /// them (`signature`, its text; `formatted` when it has formatting),
+    /// then `below`. With the Content-IDs of the signature's pictures.
+    fn with(&self, signature: &str, formatted: Option<&Formatted>, below: Below<'_>) -> (String, PictureIds) {
+        let signed =
+            formatted.and_then(|formatted| formatted.draft_html(&[], |own| Some(format!("{}{own}", self.html))));
+        let (above, ids) = signed.unwrap_or_else(|| {
+            let signature = signature.trim();
+            let signature = if signature.is_empty() {
+                String::new()
+            } else {
+                compose::text_to_html(signature)
+            };
+            (format!("{}{signature}", self.html), Vec::new())
+        });
+        let html = match below {
+            Below::Nothing => above,
+            Below::Text(text) if text.trim().is_empty() => above,
+            // Its first line that says something on: blank lines above it
+            // are the gap a plain body keeps, which paragraphs make here.
+            Below::Text(text) => format!(
+                "{above}{}",
+                compose::text_to_html(text.trim_start_matches(['\n', '\r']))
+            ),
+            Below::Formatted(around) => around(&above),
+        };
+        (html, ids)
+    }
 }
 
 pub(crate) fn identity_of(

@@ -1853,6 +1853,7 @@ async fn live_formatted_mail_is_quoted_and_forwarded_formatted_in_local_time() {
                 message_id: id("Plans"),
                 all: false,
                 utc_offset_minutes: zurich,
+                markdown: None,
             },
         )
         .await
@@ -1875,6 +1876,7 @@ async fn live_formatted_mail_is_quoted_and_forwarded_formatted_in_local_time() {
             DraftForwardParams {
                 id: id("Plans"),
                 utc_offset_minutes: zurich,
+                markdown: None,
             },
         )
         .await
@@ -1893,6 +1895,7 @@ async fn live_formatted_mail_is_quoted_and_forwarded_formatted_in_local_time() {
                 message_id: id("Plain"),
                 all: false,
                 utc_offset_minutes: None,
+                markdown: None,
             },
         )
         .await
@@ -1971,6 +1974,7 @@ async fn live_replies_and_forwards_get_a_formatted_signature_whole() {
         message_id: id(subject),
         all: false,
         utc_offset_minutes: None,
+        markdown: None,
     };
 
     let drafts: [(&str, DraftView); 3] = [
@@ -1990,6 +1994,7 @@ async fn live_replies_and_forwards_get_a_formatted_signature_whole() {
                     DraftForwardParams {
                         id: id("Plans"),
                         utc_offset_minutes: None,
+                        markdown: None,
                     },
                 )
                 .await
@@ -2274,6 +2279,7 @@ async fn live_a_reply_can_be_undone_then_goes_out_once_and_lands_in_sent() {
                 message_id: original,
                 all: false,
                 utc_offset_minutes: None,
+                markdown: None,
             },
         )
         .await
@@ -3172,6 +3178,7 @@ async fn live_a_reply_goes_out_from_the_address_it_was_written_to() {
                 message_id: id,
                 all: true,
                 utc_offset_minutes: None,
+                markdown: None,
             },
         )
         .await
