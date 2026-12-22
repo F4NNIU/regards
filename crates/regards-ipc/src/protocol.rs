@@ -2157,15 +2157,20 @@ pub struct DraftCreateParams {
     pub bcc: Vec<Person>,
     #[serde(default)]
     pub subject: String,
+    /// The text, plain. Not with `markdown`.
     #[serde(default)]
     pub body: String,
     /// Who it is from; the account's default identity when not given.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub identity_id: Option<i64>,
+    /// The text as Markdown (ADR-0023), instead of `body`: the daemon makes
+    /// it formatted, the signature below it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub markdown: Option<String>,
 }
 
 /// Parameters of [`methods::DRAFT_REPLY`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DraftReplyParams {
     /// The stored message to answer.
     pub message_id: i64,
@@ -2176,15 +2181,23 @@ pub struct DraftReplyParams {
     /// UTC when omitted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub utc_offset_minutes: Option<i32>,
+    /// What the reply says, as Markdown (ADR-0023): above the signature and
+    /// the quote. None: the reply starts empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub markdown: Option<String>,
 }
 
 /// Parameters of [`methods::DRAFT_FORWARD`]: `{ "id": … }` as a [`MessageRef`], and
 /// optionally the local time's offset from UTC in minutes for its "Date:" line.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DraftForwardParams {
     pub id: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub utc_offset_minutes: Option<i32>,
+    /// A note above the forwarded message, as Markdown (ADR-0023), above
+    /// the signature. None: it starts empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub markdown: Option<String>,
 }
 
 /// Names a draft.
