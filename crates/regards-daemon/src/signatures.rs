@@ -68,6 +68,11 @@ pub(crate) async fn list_for_agent(state: &State, open: Vec<String>) -> Result<V
 /// text made from the HTML when none is given.
 fn fields(name: &str, body: &str, html: Option<&str>) -> Result<Fields, RpcError> {
     let invalid = |message: &str| Err(RpcError::new(codes::INVALID_PARAMS, message));
+    // Sanitising slows with the square of how deep the HTML nests: an
+    // agent's suggestion is refused before it is parsed, not after.
+    if html.is_some_and(regards_core::html::too_complex) {
+        return invalid("that signature's formatting is too complex");
+    }
     let html = html
         .map(regards_core::html::sanitize_signature)
         .filter(|html| !html.trim().is_empty());
