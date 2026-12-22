@@ -566,9 +566,11 @@ fn without_empty_images(html: &str) -> String {
     out
 }
 
-/// The plain-text version of written HTML, for the `text/plain` part.
+/// The plain-text version of written HTML, for the `text/plain` part: its
+/// headings, list markers, table rows, quotes and link addresses kept
+/// ([`crate::plain`]).
 pub fn to_text(html: &str) -> String {
-    mail_parser::decoders::html::html_to_text(html)
+    crate::plain::from_html(html)
 }
 
 /// A complete frame document around sanitised `body`.
@@ -585,6 +587,12 @@ fn document(head: &str, body: &str) -> String {
 /// 0.7 s, 200,000 (a 1 MB message) would take over a minute. Real mail stays
 /// far below; at this limit the worst case is about 0.4 s.
 const MAX_TAGS: usize = 15_000;
+
+/// Whether `html` has more elements than Regards sanitises: what an agent
+/// gives is refused then, before any of it is parsed ([`MAX_TAGS`]).
+pub fn too_complex(html: &str) -> bool {
+    start_tags(html) > MAX_TAGS
+}
 
 fn start_tags(html: &str) -> usize {
     html.as_bytes()

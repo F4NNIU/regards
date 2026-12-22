@@ -23,6 +23,7 @@ pub mod markdown;
 pub mod notes;
 pub mod oauth;
 pub mod paths;
+pub mod plain;
 pub mod rules;
 pub mod search;
 pub mod secret;

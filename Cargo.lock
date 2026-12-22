@@ -3739,6 +3739,7 @@ dependencies = [
  "ammonia",
  "dirs 7.0.0",
  "getrandom 0.4.3",
+ "html5ever",
  "mail-builder",
  "mail-parser",
  "pulldown-cmark",
