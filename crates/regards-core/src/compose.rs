@@ -690,23 +690,48 @@ pub fn holds_signature(text: &str, signature: &str) -> bool {
 }
 
 /// Where `text` (normalised) holds `signature` in lines of its own, from
-/// the start of a paragraph: the first place, start and end.
+/// the start of a paragraph: the first place, start and end. Blank lines
+/// between its lines don't count: the plain text of a formatted signature
+/// keeps its paragraphs a blank line apart ([`crate::plain`]), while the
+/// signature's own text, as its editor writes it, has them a line apart.
 fn signature_in(text: &str, signature: &str) -> Option<(usize, usize)> {
     let signature = normalise(signature.trim_end());
-    let first = signature.chars().next().filter(|_| !signature.trim().is_empty())?;
-    let mut from = 0;
-    while let Some(found) = text[from..].find(&signature) {
-        let (at, end) = (from + found, from + found + signature.len());
+    let wanted: Vec<&str> = signature
+        .split('\n')
+        .map(str::trim_end)
+        .filter(|line| !line.trim().is_empty())
+        .collect();
+    if wanted.is_empty() {
+        return None;
+    }
+    // Each line of the text: where it starts, where it ends, what it says.
+    let mut lines = Vec::new();
+    let mut start = 0;
+    for line in text.split('\n') {
+        lines.push((start, start + line.len(), line.trim_end()));
+        start += line.len() + 1;
+    }
+    let blank = |at: usize| lines[at].2.trim().is_empty();
+    for first in 0..lines.len() {
         // At the start, or after a blank line.
-        let opens = at == 0
-            || text[..at]
-                .strip_suffix('\n')
-                .is_some_and(|above| above.rsplit('\n').next().is_some_and(|line| line.trim().is_empty()));
-        let closes = end == text.len() || text[end..].starts_with('\n');
-        if opens && closes {
-            return Some((at, end));
+        let opens = first == 0 || blank(first - 1);
+        if !opens || lines[first].2 != wanted[0] {
+            continue;
         }
-        from = at + first.len_utf8();
+        let (mut last, mut next) = (first, first + 1);
+        let mut matched = 1;
+        while matched < wanted.len() {
+            while next < lines.len() && blank(next) {
+                next += 1;
+            }
+            if next == lines.len() || lines[next].2 != wanted[matched] {
+                break;
+            }
+            (last, next, matched) = (next, next + 1, matched + 1);
+        }
+        if matched == wanted.len() {
+            return Some((lines[first].0, lines[last].1));
+        }
     }
     None
 }
@@ -1440,6 +1465,47 @@ mod tests {
             "at the very start"
         );
         assert_eq!(signed_html("Yes!\n\nAda", "  ", card), None, "no signature");
+    }
+
+    #[test]
+    fn a_signature_is_found_whatever_blank_lines_part_its_lines() {
+        let card = "<p><b>Ada</b></p><p>Engines Ltd</p>";
+        let sig = "Ada\nEngines Ltd";
+        // The plain text of formatted text keeps paragraphs a blank line
+        // apart, while the signature's own text has them a line apart.
+        let text = "Yes!\n\nAda\n\nEngines Ltd\n\n> Plans?";
+        assert!(holds_signature(text, sig));
+        assert_eq!(
+            signed_html(text, sig, card).as_deref(),
+            Some(format!("<p>Yes!</p>{card}<blockquote><p>Plans?</p></blockquote>").as_str())
+        );
+        // And the other way round: a signature written with a blank line.
+        assert!(holds_signature("Yes!\n\nAda\nEngines Ltd", "Ada\n\nEngines Ltd\n"));
+        // Still in lines of its own, from the start of a paragraph, in order.
+        for elsewhere in [
+            "Hi\nAda\n\nEngines Ltd",
+            "Ada\n\nEngines Ltd, Paris",
+            "Engines Ltd\n\nAda",
+            "Ada\n\nBob\n\nEngines Ltd",
+        ] {
+            assert!(!holds_signature(elsewhere, sig), "{elsewhere:?}");
+        }
+    }
+
+    #[test]
+    fn a_formatted_draft_keeps_its_signature_through_its_plain_text() {
+        // A draft written in the composer, signature first, as its HTML
+        // has it; then its plain text, as the daemon derives it.
+        let sig = "Ada\nEngines Ltd";
+        for html in [
+            "<p></p><p>Ada</p><p>Engines Ltd</p>",
+            "<p></p><p>Ada<br>Engines Ltd</p>",
+            "<p>Yes!</p><p><b>Ada</b></p><p>Engines Ltd</p><blockquote><p>Plans?</p></blockquote>",
+            "<p>Yes!</p><table border=\"0\"><tr><td><p>Ada</p><p>Engines Ltd</p></td></tr></table>",
+        ] {
+            let text = crate::html::to_text(html);
+            assert!(holds_signature(&text, sig), "{html:?} gave {text:?}");
+        }
     }
 
     #[test]
