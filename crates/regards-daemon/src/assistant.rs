@@ -342,6 +342,7 @@ pub(crate) async fn run(state: &State, params: AssistantParams) -> Result<Value,
                 message_id: params.message_id,
                 all: params.all,
                 utc_offset_minutes: None,
+                markdown: None,
             };
             // An agent's draft: never across accounts, and no offer (ADR-0012).
             let made = crate::compose::reply_with(state, reply, &text, false).await?;
