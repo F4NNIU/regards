@@ -488,6 +488,32 @@ async fn at_triage_agents_write_drafts_and_sort_senders() {
         "a refusal changed nothing"
     );
 
+    // Formatted text comes from the person's composer only: an agent's is
+    // refused whole, words that would not show included, and the draft
+    // stays as it was.
+    let formatted = refusal(
+        agent
+            .call::<_, DraftView>(
+                methods::DRAFT_UPDATE,
+                DraftUpdateParams {
+                    id: draft.id,
+                    to: vec![],
+                    cc: vec![],
+                    bcc: vec![],
+                    subject: "Hidden plans".into(),
+                    body: "Nothing to see".into(),
+                    html: Some("<p>Nothing to see</p><p style=\"color: #ffffff\">and a hidden line</p>".into()),
+                },
+            )
+            .await,
+    );
+    assert_eq!(formatted.code, codes::FORBIDDEN);
+    let kept: DraftView = agent.call(methods::DRAFT_GET, DraftRef { id: draft.id }).await.unwrap();
+    assert_eq!(
+        (kept.subject.as_str(), kept.body.as_str(), kept.html),
+        ("Better plans", "Second thoughts", None)
+    );
+
     // Agents do not undo: that stays with the person.
     let undone = agent.call::<_, Value>(methods::UNDO_APPLY, UndoParams { id: 1 }).await;
     assert_eq!(refusal(undone).code, codes::FORBIDDEN);
