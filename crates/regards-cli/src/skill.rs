@@ -43,9 +43,30 @@ Messages, conversations and drafts come with a `context`: the person's `voice` f
   3. Write a few lines on how they write: language and when they switch, tone, length, formal or familiar address, how they open and close, what they never promise. Describe how they write, never what they wrote about: no names, no facts, no quotes.
   4. Send it with `regards suggest-voice <ADDRESS> <TEXT>`. It waits for the person, who may edit it before approving. Tell them so.
 
+## Writing drafts
+
+Write a draft's words in Markdown, with `--markdown`, as in a GitHub comment: `**bold**`, `*italic*`, `~~struck~~`, `` `code` ``, `#` headings, `-` and `1.` lists, `>` quotes, tables and `[links](https://…)`. A new line is a line break and a blank line starts a paragraph. Regards makes it the same formatted mail its composer writes. It takes no HTML, and a picture can show only a file attached to the draft. `--body` stays plain text, every character as written.
+
+- **Only your words.** The signature, and in a reply or a forward the message itself, go below them by themselves. Never type them.
+- **To change a draft,** read it with `regards draft <id> --json`: `markdown` is your words, `kept` names what stays below them, and `updated_at` says when it last changed. Write the new words from that `markdown` and give them with `regards revise <id> --markdown <TEXT> --if-unchanged-since <updated_at> --json`. What you leave as it was keeps its formatting exactly, even formatting Markdown cannot write, and the signature and the quote stay as they are. If the person changed the draft since you read it, `revise` is refused: read it again. `revise` can change only the recipients or the subject, too. `edit` replaces the whole draft with plain text.
+- **In a shell,** give Markdown in a quoted here-document, so that backticks and `$` stay as written:
+
+```sh
+regards reply 42 --markdown "$(cat <<'EOF'
+Hi Anna,
+
+| Item    | Cost    |
+|---------|--------:|
+| Hosting | 120 CHF |
+
+Best,
+EOF
+)" --json
+```
+
 ## Signatures
 
-Each of the person's addresses starts new mail, replies and forwards with one of their signatures, or none. `regards signatures` lists them. **Drafts get it by themselves: never type a signature into a draft.** When you edit one, keep its signature's lines as they are: a formatted signature (a logo, a layout) stays only while its text is there unchanged.
+Each of the person's addresses starts new mail, replies and forwards with one of their signatures, or none. `regards signatures` lists them. **Drafts get it by themselves: never type a signature into a draft.** `revise` leaves it as it is. With `edit`, keep its lines as they are: a formatted signature (a logo, a layout) stays only while its text is there unchanged.
 
 When the person asks for a new signature or a change, suggest it with `regards suggest-signature save --name <NAME> --text <TEXT> --html <HTML> --default-for <ADDRESS>` (with `--signature-id` to change one). Give the plain text with the HTML. It waits for the person, who sees it as it will look and may edit it before approving. Tell them so.
 
