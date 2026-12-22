@@ -257,7 +257,7 @@ pub fn set_details(
 ) -> Result<(), StoreError> {
     let id: Option<i64> = tx
         .prepare_cached(
-            "UPDATE messages SET has_attachments = ?3, preview = ?4, files_read = 1 \
+            "UPDATE messages SET has_attachments = ?3, preview = ?4, files_read = 1, preview_stale = NULL \
              WHERE mailbox_id = ?1 AND uid = ?2 RETURNING id",
         )?
         .query_row(params![mailbox_id, uid, has_attachments, preview], |r| r.get(0))
@@ -274,11 +274,12 @@ pub fn set_details(
 }
 
 /// Messages of a folder whose details were not fetched yet, newest first;
-/// and those carrying files read before files were listed (migration 38).
+/// those carrying files read before files were listed (migration 38); and
+/// those whose preview showed Markdown marks (migration 59).
 pub fn details_unknown(conn: &Connection, mailbox_id: i64, limit: u32) -> Result<Vec<u32>, StoreError> {
     let mut statement = conn.prepare_cached(
         "SELECT uid FROM messages WHERE mailbox_id = ?1 \
-         AND (has_attachments IS NULL OR (has_attachments = 1 AND files_read IS NULL)) \
+         AND (has_attachments IS NULL OR (has_attachments = 1 AND files_read IS NULL) OR preview_stale = 1) \
          ORDER BY uid DESC LIMIT ?2",
     )?;
     let rows = statement.query_map(params![mailbox_id, limit], |row| row.get(0))?;
