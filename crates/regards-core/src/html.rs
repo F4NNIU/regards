@@ -553,9 +553,11 @@ fn without_empty_images(html: &str) -> String {
     out
 }
 
-/// The plain-text version of written HTML, for the `text/plain` part.
+/// The plain-text version of written HTML, for the `text/plain` part: its
+/// headings, list markers, table rows, quotes and link addresses kept
+/// ([`crate::plain`]).
 pub fn to_text(html: &str) -> String {
-    mail_parser::decoders::html::html_to_text(html)
+    crate::plain::from_html(html)
 }
 
 /// A complete frame document around sanitised `body`.
