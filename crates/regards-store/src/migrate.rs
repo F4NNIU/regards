@@ -67,6 +67,7 @@ const MIGRATIONS: &[M<'static>] = &[
     M::up(include_str!("../migrations/0056_mailbox_role_choices.sql")),
     M::up(include_str!("../migrations/0057_signature_holds.sql")),
     M::up(include_str!("../migrations/0058_sent_copies.sql")),
+    M::up(include_str!("../migrations/0059_preview_markdown.sql")),
 ];
 
 /// Backups kept before older ones are deleted.
@@ -532,5 +533,39 @@ mod tests {
             .query_row("SELECT undone_at FROM agent_audit", [], |r| r.get(0))
             .unwrap();
         assert_eq!(undone_at, None);
+    }
+
+    #[test]
+    fn previews_that_showed_markdown_are_read_again_keeping_their_paperclip() {
+        let temp = tempfile::tempdir().unwrap();
+        let backups = temp.path().join("backups");
+        let mut conn = Connection::open(temp.path().join("mail.db")).unwrap();
+        conn.pragma_update(None, "foreign_keys", true).unwrap();
+        run(&Migrations::from_slice(&MIGRATIONS[..58]), &mut conn, &backups).unwrap();
+        conn.execute_batch(
+            "INSERT INTO accounts (id, display_name, email, auth_kind, username, secret_key, imap_host, imap_port, \
+             imap_security, smtp_host, smtp_port, smtp_security, created_at, position) \
+             VALUES ('a', 'Ada', 'ada@example.test', 'password', 'ada', 'a/mail-password', 'h', 993, 'tls', 'h', 587, \
+             'starttls', 0, 0); \
+             INSERT INTO mailboxes (id, account_id, remote_name, name, selectable) VALUES (1, 'a', x'01', 'INBOX', 1); \
+             INSERT INTO messages (mailbox_id, uid, received_at, to_json, has_attachments, files_read, preview) VALUES \
+             (1, 1, 1, '[]', 0, 1, '[Acme](https://id.acme.example) # Confirm your address'), \
+             (1, 2, 2, '[]', 1, 1, 'Your **invoice** is attached'), \
+             (1, 3, 3, '[]', 0, 1, 'Lunch on Friday?'), \
+             (1, 4, 4, '[]', 0, 1, NULL), \
+             (1, 5, 5, '[]', NULL, NULL, NULL);",
+        )
+        .unwrap();
+
+        to_latest(&mut conn, &backups).unwrap();
+        assert_eq!(crate::messages::details_unknown(&conn, 1, 10).unwrap(), [5, 2, 1]);
+        let paperclip: Option<bool> = conn
+            .query_row("SELECT has_attachments FROM messages WHERE uid = 2", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(paperclip, Some(true), "kept until read again");
+        let tx = conn.transaction().unwrap();
+        crate::messages::set_details(&tx, 1, 1, false, Some("Acme Confirm your address"), &[]).unwrap();
+        tx.commit().unwrap();
+        assert_eq!(crate::messages::details_unknown(&conn, 1, 10).unwrap(), [5, 2]);
     }
 }

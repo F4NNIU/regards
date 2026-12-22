@@ -2203,7 +2203,9 @@ pub struct DraftUpdateParams {
     pub subject: String,
     /// The text. Ignored when `html` is given: the daemon derives it.
     pub body: String,
-    /// The formatted version; the daemon sanitises it.
+    /// The formatted version, from the Regards app only: an agent's is
+    /// refused, since formatting could hide words from the person who
+    /// approves the message. The daemon sanitises it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub html: Option<String>,
 }
