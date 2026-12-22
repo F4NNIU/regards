@@ -720,6 +720,26 @@ async fn an_agents_signature_waits_for_the_person_who_may_change_it_first() {
         );
     }
 
+    // HTML nested past what Regards sanitises is refused before any of it
+    // is read, at once, and nothing waits.
+    let deep = SignatureSuggestParams {
+        name: Some("Deep".into()),
+        body: Some("Ada".into()),
+        html: Some(format!("{}Ada{}", "<div>".repeat(200_000), "</div>".repeat(200_000))),
+        ..suggest(SignatureAction::Save)
+    };
+    let started = std::time::Instant::now();
+    let refused = refusal(agent.call::<_, Value>(methods::SIGNATURE_SUGGEST, deep).await);
+    assert_eq!(
+        (refused.code, refused.message.as_str()),
+        (codes::INVALID_PARAMS, "that signature's formatting is too complex")
+    );
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "{:?}",
+        started.elapsed()
+    );
+
     // No signature for the address, then the signature deleted: each waits.
     let none = held(
         agent
