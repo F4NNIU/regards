@@ -260,6 +260,8 @@ fn written(html: &str, pictures: Pictures) -> String {
         .add_tag_attributes("td", ["colspan", "rowspan", "style"])
         // `type="cite"`: quoted history, which readers fold (fold_quotes).
         .add_tag_attributes("blockquote", ["type"])
+        // A numbered list that starts past 1, as Markdown writes one.
+        .add_tag_attributes("ol", ["start"])
         .add_url_schemes(["http", "https", "mailto", "cid", "data"])
         // An image is one of the message's own, never fetched from the web.
         .attribute_filter(move |element, attribute, value| match (element, attribute) {
@@ -276,6 +278,7 @@ fn written(html: &str, pictures: Pictures) -> String {
             ("table", _) => small_number(value, 0, 20).map(Into::into),
             ("th" | "td", _) => small_number(value, 1, 99).map(Into::into),
             ("blockquote", "type") if value != "cite" => None,
+            ("ol", "start") => list_start(value).map(Into::into),
             ("a", "href") if value.starts_with("cid:") => None,
             _ => Some(value.into()),
         })
@@ -285,6 +288,16 @@ fn written(html: &str, pictures: Pictures) -> String {
         .clean(html)
         .to_string();
     without_empty_images(&clean)
+}
+
+/// A numbered list's first number, 0 to 999,999,999; `None` otherwise.
+fn list_start(value: &str) -> Option<String> {
+    let value = value.trim();
+    let whole = (1..=9).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_digit());
+    whole
+        .then(|| value.parse::<u32>().ok())
+        .flatten()
+        .map(|number| number.to_string())
 }
 
 /// An image's width or height as whole pixels, 1 to 9999; `None` otherwise.
@@ -1491,5 +1504,20 @@ Hi
     fn percent_encoding_keeps_only_unreserved_characters() {
         assert_eq!(percent_encode("aZ09-._~"), "aZ09-._~");
         assert_eq!(percent_encode("a b&c=d/é"), "a%20b%26c%3Dd%2F%C3%A9");
+    }
+
+    #[test]
+    fn a_numbered_list_keeps_a_first_number_and_nothing_else() {
+        assert_eq!(
+            sanitize_outgoing("<ol start=\"3\"><li>c</li></ol>"),
+            "<ol start=\"3\"><li>c</li></ol>"
+        );
+        for wrong in ["-1", "x", "1e9", "", "9999999999"] {
+            assert_eq!(
+                sanitize_outgoing(&format!("<ol start=\"{wrong}\"><li>c</li></ol>")),
+                "<ol><li>c</li></ol>",
+                "{wrong:?}"
+            );
+        }
     }
 }
