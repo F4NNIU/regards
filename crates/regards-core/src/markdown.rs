@@ -71,6 +71,15 @@ pub fn to_html(markdown: &str, picture: impl Fn(&str) -> Option<String>) -> Rend
     }
 }
 
+/// The composer's HTML as Markdown, for an agent to read and write back:
+/// [`to_html`] makes the same HTML of it, as far as Markdown says what the
+/// HTML shows. Text that would read as marks is escaped. `picture` names a
+/// picture of the draft's own by its address (a `cid:` URL); any other
+/// picture is left out.
+pub fn from_html(html: &str, picture: impl Fn(&str) -> Option<String>) -> String {
+    crate::plain::markdown_from_html(html, &picture)
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
     Paragraph,
@@ -629,5 +638,105 @@ mod tests {
     fn nothing_written_is_nothing() {
         assert_eq!(html(""), "");
         assert_eq!(html("\n\n  \n"), "");
+    }
+
+    fn logo(name: &str) -> Option<String> {
+        (name == "logo.png").then(|| "cid:logo@regards".to_owned())
+    }
+
+    fn logo_name(address: &str) -> Option<String> {
+        (address == "cid:logo@regards").then(|| "logo.png".to_owned())
+    }
+
+    /// Markdown read back from the HTML it made makes the same HTML.
+    fn round_trips(markdown: &str) {
+        let first = to_html(markdown, logo).html;
+        let back = from_html(&first, logo_name);
+        assert_eq!(to_html(&back, logo).html, first, "{markdown:?} came back as {back:?}");
+    }
+
+    #[test]
+    fn a_draft_reads_back_as_the_markdown_it_was() {
+        let markdown = "Hi Ada,\n\nHere are the numbers:\n\n\
+            | Item | Cost |\n|---|---:|\n| Hosting | 120 CHF |\n| **Domain** | 15 CHF |\n\n\
+            - First point\n- Second point\n  - inside\n\n\
+            See [the plan](https://example.com/plan).\n\nBest,\nLucien";
+        assert_eq!(
+            from_html(&html(markdown), |_| None),
+            "Hi Ada,\n\nHere are the numbers:\n\n\
+             | Item       | Cost    |\n\
+             | ---------- | ------: |\n\
+             | Hosting    | 120 CHF |\n\
+             | **Domain** | 15 CHF  |\n\n\
+             - First point\n- Second point\n  - inside\n\n\
+             See [the plan](https://example.com/plan).\n\nBest,\nLucien"
+        );
+    }
+
+    #[test]
+    fn what_it_reads_back_makes_the_same_html() {
+        for markdown in [
+            "# Title\n\n## Part\n\n#### Deep\n\nSome *italic*, **bold**, ~~gone~~ and `code`.\n\n\
+             > Quoted\n> > twice\n\n3. three\n4. four\n   - inside\n\n1. one\n\n\
+             ```\nfn main() {}\n```\n\n---\n\n| a | b |\n|:--|:-:|\n| 1 | 2 |\n\n\
+             ![logo](logo.png) and <mailto:ada@example.com>",
+            "- one\n\n  more\n- two\n  - nested\n\n0. zero",
+            "Totals\n---\n\n#hashtag\n\nAddress:\n\n    12 Main Street\n    Geneva",
+            "Hi <b onclick=\"x()\">there</b>\n\n<div>\nraw\n</div>",
+            "<ada@example.com>, <https://example.com/a_b> and [me](mailto:ada@example.com)",
+            "[spaced](<https://example.com/a b>) [parens](https://example.com/(x)) \
+             [entity](https://example.com/?a=1\\&copy;=2) [back](https://example.com/a\\\\b)",
+            "Code: ``a `b` c``, `  x  `, `` ` ``\n\n````\nfenced ```\n````",
+            "***both*** and **bold *inside* it** and *a*b*c*",
+            "Prix\u{a0}: 5 CHF\n\nLove ❤️‍🔥 and 中文",
+        ] {
+            round_trips(markdown);
+        }
+    }
+
+    #[test]
+    fn text_that_looks_like_marks_stays_text() {
+        let text = "<p>2 * 3 = 6, a_b_c, `x`, [not a link](x), &lt;tag&gt;, a | b, ~tilde~, \
+            R&amp;D, &amp;amp; literal, \\back<br># not heading<br>&gt; not quote<br>\
+            + not list<br>- not list<br>2026. Year<br>1) first<br>===<br>\
+            wow!<a href=\"https://example.com\">bang</a></p><h2>Count #</h2><h2>C# and F#</h2>";
+        let back = from_html(text, |_| None);
+        assert_eq!(html(&back), text, "{back}");
+        // Escaped only where Markdown would read a mark.
+        assert!(back.contains("R&D"), "{back}");
+        assert!(back.contains("## C# and F#"), "{back}");
+    }
+
+    #[test]
+    fn spaces_inside_styles_and_links_move_outside() {
+        assert_eq!(
+            from_html(
+                "<p>a<strong> bold </strong>b<em>it </em>c<a href=\"https://example.com\"> link</a></p>",
+                |_| None
+            ),
+            "a **bold** b*it* c [link](https://example.com)"
+        );
+    }
+
+    #[test]
+    fn only_web_and_mail_links_and_the_drafts_pictures_read_back() {
+        assert_eq!(
+            from_html(
+                "<p><a href=\"javascript:x()\">click</a> <a href=\"/relative\">rel</a> \
+                 <img src=\"cid:logo@regards\" alt=\"Our [logo]\"> \
+                 <img src=\"https://tracker.test/p.gif\" alt=\"tracker\"> \
+                 <a href=\"https://example.com\"></a></p>",
+                logo_name
+            ),
+            "click rel ![Our \\[logo\\]](logo.png) <https://example.com>"
+        );
+        assert_eq!(
+            from_html(
+                "<p><a href=\"mailto:ada@example.com?subject=Hi\">mailto:ada@example.com?subject=Hi</a> \
+                 <a href=\"mailto:ada@example.com\">ada@example.com</a></p>",
+                |_| None
+            ),
+            "<mailto:ada@example.com?subject=Hi> <ada@example.com>"
+        );
     }
 }
