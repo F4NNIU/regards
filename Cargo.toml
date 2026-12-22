@@ -47,6 +47,8 @@ keyring-core = "1"
 libc = "0.2"
 mail-builder = { version = "2", default-features = false }
 mail-parser = { version = "0.11", default-features = false, features = ["full_encoding"] }
+# Reading plain-text parts written in Markdown, for their preview. No HTML output.
+pulldown-cmark = { version = "0.13.6", default-features = false }
 # The settings file a mail provider publishes (Thunderbird's autoconfig format).
 quick-xml = "0.42"
 rusqlite = { version = "0.41", features = ["bundled", "functions"] }

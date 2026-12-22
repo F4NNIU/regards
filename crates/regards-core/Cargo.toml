@@ -13,6 +13,7 @@ dirs.workspace = true
 getrandom.workspace = true
 mail-builder.workspace = true
 mail-parser.workspace = true
+pulldown-cmark.workspace = true
 quick-xml.workspace = true
 regards-ispdb.workspace = true
 serde.workspace = true
