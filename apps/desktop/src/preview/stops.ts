@@ -160,6 +160,7 @@ export const TOUR: Group[] = [
     stops: [
       { id: "compose", label: "New message", note: "The c key.", steps: ["wait:700", "key:c"] },
       { id: "compose-colour", label: "Text colour", note: "In the formatting bar, with highlight, headings and Clear.", steps: ["wait:700", "key:c", "wait:600", "click:[aria-label='Text colour']"] },
+      { id: "compose-code", label: "A code block", note: "Code block in the formatting bar (or Ctrl+Alt+C, or ``` and a space): lines and spaces kept as written, as an agent's Markdown gives them.", steps: ["wait:700", "key:c", "wait:600", "click:.compose-body", "type:let total = 0;", "wait:200", "click:[aria-label='Code block']"] },
       { id: "compose-table", label: "A table, fonts and sizes", note: "Font, size, indent and Table in the formatting bar; in a table, rows and columns to add or delete.", steps: ["wait:700", "key:c", "wait:600", "click:.compose-body", "wait:200", "click:[aria-label='Insert a table']"] },
       { id: "reply", label: "Reply", note: "The r key, in a conversation.", steps: [...openRow("Garden plot"), "wait:600", "key:r"] },
       { id: "suggest", label: "People suggested as you type", note: "Those you write to first; arrows and Enter put one in.", steps: ["wait:700", "key:c", "wait:600", "type:ma", "wait:500"] },

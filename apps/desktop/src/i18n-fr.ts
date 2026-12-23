@@ -1353,6 +1353,7 @@ export const FR: Record<string, Entry> = {
   "Nothing answered on port {port}": "Rien n’a répondu sur le port {port}",
   "Nothing more is waiting for you.": "Plus rien ne vous attend.",
   "Numbered list": "Liste numérotée",
+  "Code block": "Bloc de code",
   "Off until you choose one. Turning it off forgets the key.": "Désactivé jusqu’à ce que vous en choisissiez un. Le désactiver oublie la clé.",
   "Off: every agent request is refused. Each account keeps its level for when you turn this on again.": "Désactivé : chaque demande d’agent est refusée. Chaque compte garde son niveau pour quand vous le réactiverez.",
   "Off: the notes are kept, but nobody is shown or given them, and agents add none.": "Désactivé : les notes sont gardées, mais personne ne les voit ni ne les reçoit, et les agents n’en ajoutent pas.",
