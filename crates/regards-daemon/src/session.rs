@@ -23,6 +23,7 @@ use regards_ipc::transport::Stream;
 use regards_store::holds::Reason;
 use regards_store::notes::Author;
 use serde_json::{Value, json};
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
@@ -301,7 +302,8 @@ impl Session {
             }
             methods::HOLD_APPROVE => {
                 self.require_ui()?;
-                holds::approve(&self.state, params(request)?).await
+                let params = params(request)?;
+                boxed(|| holds::approve(&self.state, params)).await
             }
             methods::HOLD_REJECT => {
                 self.require_ui()?;
@@ -335,7 +337,8 @@ impl Session {
             }
             methods::ACCOUNT_ADD => {
                 self.require_ui()?;
-                accounts::add(&self.state, params(request)?).await
+                let params = params(request)?;
+                boxed(|| accounts::add(&self.state, params)).await
             }
             methods::ACCOUNT_REMOVE => {
                 self.require_ui()?;
@@ -351,15 +354,18 @@ impl Session {
             }
             methods::MAILBOX_CREATE => {
                 self.require_ui()?;
-                folders::create(&self.state, params(request)?).await
+                let params = params(request)?;
+                boxed(|| folders::create(&self.state, params)).await
             }
             methods::MAILBOX_RENAME => {
                 self.require_ui()?;
-                folders::rename(&self.state, params(request)?).await
+                let params = params(request)?;
+                boxed(|| folders::rename(&self.state, params)).await
             }
             methods::MAILBOX_DELETE => {
                 self.require_ui()?;
-                folders::delete(&self.state, params(request)?).await
+                let params = params(request)?;
+                boxed(|| folders::delete(&self.state, params)).await
             }
             methods::MAILBOX_EMPTY => {
                 self.require_ui()?;
@@ -375,11 +381,13 @@ impl Session {
             }
             methods::MAILBOX_MAKE_ROLE => {
                 self.require_ui()?;
-                special::make_role(&self.state, params(request)?).await
+                let params = params(request)?;
+                boxed(|| special::make_role(&self.state, params)).await
             }
             methods::ACCOUNT_SET_LOGIN => {
                 self.require_ui()?;
-                accounts::set_login(&self.state, params(request)?).await
+                let params = params(request)?;
+                boxed(|| accounts::set_login(&self.state, params)).await
             }
             methods::ACCOUNT_SET_AUTO_COPY => {
                 self.require_ui()?;
@@ -387,11 +395,13 @@ impl Session {
             }
             methods::ACCOUNT_DISCOVER => {
                 self.require_ui()?;
-                discover::discover(&self.state, params(request)?).await
+                let params = params(request)?;
+                boxed(|| discover::discover(&self.state, params)).await
             }
             methods::ACCOUNT_CHECK_SERVER => {
                 self.require_ui()?;
-                discover::check_server(&self.state, params(request)?).await
+                let params = params(request)?;
+                boxed(|| discover::check_server(&self.state, params)).await
             }
             methods::ACCOUNT_OAUTH_PROVIDERS => {
                 self.require_ui()?;
@@ -403,7 +413,8 @@ impl Session {
             }
             methods::ACCOUNT_OAUTH_FINISH => {
                 self.require_ui()?;
-                oauth::finish(&self.state, params(request)?).await
+                let params = params(request)?;
+                boxed(|| oauth::finish(&self.state, params)).await
             }
             methods::ACCOUNT_OAUTH_CANCEL => {
                 self.require_ui()?;
@@ -411,7 +422,8 @@ impl Session {
             }
             methods::ACCOUNT_SYNC => {
                 self.require_ui()?;
-                accounts::sync_now(&self.state, params(request)?).await
+                let params = params(request)?;
+                boxed(|| accounts::sync_now(&self.state, params)).await
             }
             methods::ACCOUNT_RESYNC => {
                 self.require_ui()?;
@@ -435,15 +447,17 @@ impl Session {
             methods::SEARCH_SERVER => {
                 let params: SearchParams = params(request)?;
                 let scope = self.search_scope(params.account_id.as_deref()).await?;
-                mail::search_server(&self.state, params, scope).await
+                boxed(|| mail::search_server(&self.state, params, scope)).await
             }
             methods::INVITATION_GET => {
                 self.require_ui()?;
-                invitations::get(&self.state, params(request)?).await
+                let params = params(request)?;
+                boxed(|| invitations::get(&self.state, params)).await
             }
             methods::INVITATION_RESPOND => {
                 self.require_ui()?;
-                invitations::respond(&self.state, params(request)?).await
+                let params = params(request)?;
+                boxed(|| invitations::respond(&self.state, params)).await
             }
             methods::MESSAGE_LOCATE => {
                 self.require_ui()?;
@@ -453,30 +467,33 @@ impl Session {
                 let params: MessageRef = params(request)?;
                 self.allow_message(Access::Read, params.id).await?;
                 let of = Some(context::Of::Message(params.id));
-                let result = mail::get(&self.state, params).await?;
+                let result = boxed(|| mail::get(&self.state, params)).await?;
                 Ok(self.with_context(result, of).await)
             }
             methods::MESSAGE_SOURCE => {
                 let params: MessageRef = params(request)?;
                 self.allow_message(Access::Read, params.id).await?;
-                mail::source(&self.state, params).await
+                boxed(|| mail::source(&self.state, params)).await
             }
             methods::ATTACHMENT_PREVIEW => {
                 let params: AttachmentRef = params(request)?;
                 self.allow_message(Access::Read, params.message_id).await?;
-                attachments::preview(&self.state, params).await
+                boxed(|| attachments::preview(&self.state, params)).await
             }
             methods::ATTACHMENT_SAVE => {
                 self.require_ui()?;
-                attachments::save(&self.state, params(request)?).await
+                let params = params(request)?;
+                boxed(|| attachments::save(&self.state, params)).await
             }
             methods::ATTACHMENT_SAVE_ALL => {
                 self.require_ui()?;
-                attachments::save_all(&self.state, params(request)?).await
+                let params = params(request)?;
+                boxed(|| attachments::save_all(&self.state, params)).await
             }
             methods::ATTACHMENT_OPEN => {
                 self.require_ui()?;
-                attachments::open(&self.state, params(request)?).await
+                let params = params(request)?;
+                boxed(|| attachments::open(&self.state, params)).await
             }
             methods::MESSAGE_MARK_ALL_READ => {
                 self.require_ui()?;
@@ -485,7 +502,7 @@ impl Session {
             methods::MESSAGE_HTML => {
                 let params: MessageHtmlParams = params(request)?;
                 self.allow_message(Access::Read, params.id).await?;
-                mail::html(&self.state, params).await
+                boxed(|| mail::html(&self.state, params)).await
             }
             methods::MESSAGE_DELETE => {
                 let params: MessageIds = params(request)?;
@@ -509,21 +526,21 @@ impl Session {
             methods::DRAFT_REPLY => {
                 let params: DraftReplyParams = params(request)?;
                 self.allow_message(Access::Triage, params.message_id).await?;
-                let result = compose::reply(&self.state, params, self.is_ui()).await?;
+                let result = boxed(|| compose::reply(&self.state, params, self.is_ui())).await?;
                 let of = context::Of::draft_in(&result);
                 Ok(self.with_context(result, of).await)
             }
             methods::DRAFT_FORWARD => {
                 let params: DraftForwardParams = params(request)?;
                 self.allow_message(Access::Triage, params.id).await?;
-                let result = compose::forward(&self.state, params, self.is_ui()).await?;
+                let result = boxed(|| compose::forward(&self.state, params, self.is_ui())).await?;
                 let of = context::Of::draft_in(&result);
                 Ok(self.with_context(result, of).await)
             }
             methods::DRAFT_AGAIN => {
                 let params: MessageRef = params(request)?;
                 self.allow_message(Access::Triage, params.id).await?;
-                let result = compose::again(&self.state, params, self.is_ui()).await?;
+                let result = boxed(|| compose::again(&self.state, params, self.is_ui())).await?;
                 let of = context::Of::draft_in(&result);
                 Ok(self.with_context(result, of).await)
             }
@@ -583,7 +600,8 @@ impl Session {
             }
             methods::DRAFT_ADOPT => {
                 self.require_ui()?;
-                draft_sync::adopt(&self.state, params(request)?).await
+                let params = params(request)?;
+                boxed(|| draft_sync::adopt(&self.state, params)).await
             }
             methods::SAVED_SEARCH_LIST => {
                 self.require_ui()?;
@@ -816,7 +834,7 @@ impl Session {
                 if let Some(window) = compose::agent_send_window(&self.state, params.id).await? {
                     return compose::send_for_agent(&self.state, params, window).await;
                 }
-                Err(holds::hold_send(&self.state, self.asker(request), &params).await)
+                Err(boxed(|| holds::hold_send(&self.state, self.asker(request), &params)).await)
             }
             methods::OUTBOX_LIST => {
                 self.require_ui()?;
@@ -845,11 +863,13 @@ impl Session {
             }
             methods::CONTACTS_DISCOVER => {
                 self.require_ui()?;
-                contacts::discover(&self.state, params(request)?).await
+                let params = params(request)?;
+                boxed(|| contacts::discover(&self.state, params)).await
             }
             methods::CONTACTS_CONNECT => {
                 self.require_ui()?;
-                contacts::connect(&self.state, params(request)?).await
+                let params = params(request)?;
+                boxed(|| contacts::connect(&self.state, params)).await
             }
             methods::CONTACTS_SET_BOOKS => {
                 self.require_ui()?;
@@ -857,7 +877,8 @@ impl Session {
             }
             methods::CONTACTS_REFRESH_BOOKS => {
                 self.require_ui()?;
-                contacts::refresh_books(&self.state, params(request)?).await
+                let params = params(request)?;
+                boxed(|| contacts::refresh_books(&self.state, params)).await
             }
             methods::CONTACTS_DISCONNECT => {
                 self.require_ui()?;
@@ -910,19 +931,21 @@ impl Session {
             }
             methods::ASSISTANT_PREVIEW => {
                 self.require_ui()?;
-                assistant::preview(&self.state, params(request)?).await
+                let params = params(request)?;
+                boxed(|| assistant::preview(&self.state, params)).await
             }
             methods::ASSISTANT_RUN => {
                 self.require_ui()?;
-                assistant::run(&self.state, params(request)?).await
+                let params = params(request)?;
+                boxed(|| assistant::run(&self.state, params)).await
             }
             methods::ASSISTANT_LOCAL_SERVERS => {
                 self.require_ui()?;
-                assistant::local_servers(&self.state).await
+                boxed(|| assistant::local_servers(&self.state)).await
             }
             methods::ASSISTANT_CHECK => {
                 self.require_ui()?;
-                assistant::check(&self.state).await
+                boxed(|| assistant::check(&self.state)).await
             }
             methods::CONNECTION_LOG_GET => {
                 self.require_ui()?;
@@ -1035,7 +1058,8 @@ impl Session {
             }
             methods::MESSAGE_UNSUBSCRIBE => {
                 self.require_ui()?;
-                unsubscribe::unsubscribe(&self.state, params(request)?).await
+                let params = params(request)?;
+                boxed(|| unsubscribe::unsubscribe(&self.state, params)).await
             }
             methods::MESSAGE_SNOOZE => {
                 let params: SnoozeParams = params(request)?;
@@ -1362,6 +1386,17 @@ fn has_private_key(params: &Value) -> bool {
         }
     }
     false
+}
+
+/// The future `make` gives, made and kept on the heap, for those of
+/// [`Session::dispatch`] that are large. Unoptimised, a function keeps a
+/// slot on the stack for each future it awaits, side by side, and copies of
+/// them: `dispatch` awaits some 260, those that may fetch mail about 16 KB,
+/// and a debug build used 1.4 MB of a thread's 2 MiB there before a request
+/// did anything. Made in `make`, whose frame is gone once it returns, a
+/// boxed one takes a pointer's room.
+fn boxed<F: Future>(make: impl FnOnce() -> F) -> Pin<Box<F>> {
+    Box::pin(make())
 }
 
 fn to_value<T: serde::Serialize>(value: T) -> Value {
