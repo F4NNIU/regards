@@ -242,8 +242,30 @@ fn refusal<T: std::fmt::Debug>(result: Result<T, ClientError>) -> regards_ipc::p
     }
 }
 
-#[tokio::test]
-async fn a_server_is_found_synced_read_and_forgotten() {
+/// A thread's stack in this test: the 2 MiB threads have, less room to grow.
+const STACK: usize = 1280 * 1024;
+
+/// On a smaller stack than threads have: finding the server goes deepest of
+/// the daemon's paths (TLS, below the session's dispatch). An unoptimised
+/// dispatch keeps a slot for every future it awaits, so what it needs grows
+/// with each method; this fails well before 2 MiB would.
+#[test]
+fn a_server_is_found_synced_read_and_forgotten() {
+    std::thread::Builder::new()
+        .stack_size(STACK)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(Box::pin(found_synced_read_and_forgotten()));
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+async fn found_synced_read_and_forgotten() {
     let version = Arc::new(AtomicUsize::new(1));
     let (port, ca) = serve("ada@example.test", fake_imap::PASSWORD, Arc::clone(&version)).await;
     let mut world = World::new(Duration::from_secs(60)).await;
