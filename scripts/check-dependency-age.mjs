@@ -114,8 +114,12 @@ async function json(url, headers = {}) {
   for (let attempt = 1; ; attempt++) {
     try {
       const response = await fetch(url, { headers: { "User-Agent": "regards-ci (github.com/lucienPochon/regards)", ...headers } });
-      if (response.status === 404) return null;
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      if (!response.ok) {
+        // An answer left unread keeps its connection open, and the script running.
+        await response.body?.cancel();
+        if (response.status === 404) return null;
+        throw new Error(`HTTP ${response.status}`);
+      }
       return await response.json();
     } catch (error) {
       if (attempt === 3) throw new Error(`${url}: ${error.message}`);
@@ -210,19 +214,22 @@ for (const one of incoming) {
   problems.push(`${label}: published ${day(date)}, can come in from ${from}${instead ? ` (newest old enough: ${instead})` : ""}`);
 }
 
+// The exit code is set and Node left to end by itself: on Windows,
+// process.exit() while fetch is still closing down crashes Node (an assertion
+// in libuv, src\win\async.c), and a check that passed is reported as failed.
 if (problems.length === 0) {
   console.log(incoming.length === 0 ? "Nothing new to check." : "All of them are old enough.");
-  process.exit(0);
+} else {
+  console.log(`\n${problems.length} too new or not found:`);
+  for (const problem of problems) console.log(`  TOO NEW   ${problem}`);
+  console.log(
+    [
+      "",
+      "Take an older version: for a crate, `cargo update -p <name>@<version> --precise <older>`;",
+      "for a web package, `npm install <name>@<older>` in apps/desktop (or an `overrides` entry when",
+      "another package brings it); for an action, an older commit. A fix the maintainer approves",
+      "earlier goes in .github/dependency-age.json, with the reason.",
+    ].join("\n"),
+  );
+  process.exitCode = 1;
 }
-console.log(`\n${problems.length} too new or not found:`);
-for (const problem of problems) console.log(`  TOO NEW   ${problem}`);
-console.log(
-  [
-    "",
-    "Take an older version: for a crate, `cargo update -p <name>@<version> --precise <older>`;",
-    "for a web package, `npm install <name>@<older>` in apps/desktop (or an `overrides` entry when",
-    "another package brings it); for an action, an older commit. A fix the maintainer approves",
-    "earlier goes in .github/dependency-age.json, with the reason.",
-  ].join("\n"),
-);
-process.exit(1);
