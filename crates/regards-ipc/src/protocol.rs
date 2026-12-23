@@ -238,6 +238,9 @@ pub mod methods {
     pub const DRAFT_LIST: &str = "draft.list";
     /// Save what the draft says (autosave). Refused while it is being sent.
     pub const DRAFT_UPDATE: &str = "draft.update";
+    /// Change only the fields given (ADR-0023 §6): its words as Markdown, the
+    /// signature and the quote below them kept as they are.
+    pub const DRAFT_REVISE: &str = "draft.revise";
     pub const DRAFT_DELETE: &str = "draft.delete";
     /// Attach a file the user chose, by path; the daemon reads and keeps it. `ui`
     /// only: an agent must never make the daemon read and send local files.
@@ -2039,9 +2042,18 @@ pub struct DraftView {
     pub subject: String,
     /// The text; with `html`, its plain-text version.
     pub body: String,
-    /// The formatted version, when it was written with formatting.
+    /// The formatted version, when it was written with formatting. Withheld
+    /// from agents, who get `markdown` and `kept` instead.
     #[serde(default)]
     pub html: Option<String>,
+    /// For an agent (ADR-0023 §7): the words above the signature and the
+    /// quote, as Markdown, what `draft.revise` changes. All of the text
+    /// when the signature or the quote has been changed since it was made.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub markdown: Option<String>,
+    /// For an agent: what stays below its words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept: Option<DraftKept>,
     /// The stored message it answers, if any.
     pub replying_to: Option<i64>,
     /// Unix time in milliseconds.
@@ -2056,6 +2068,20 @@ pub struct DraftView {
     /// never taken on its own — and withheld from agents.
     #[serde(default)]
     pub offer: Option<DraftOffer>,
+}
+
+/// What stays below an agent's words in a draft (ADR-0023 §7).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DraftKept {
+    /// The signature's name, if one is below.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signature: Option<String>,
+    /// Who wrote the message quoted below (a reply).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quoting: Option<Person>,
+    /// Who wrote the message forwarded below.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forwarding: Option<Person>,
 }
 
 /// Another account's identity offered to the composer of a draft.
@@ -2157,15 +2183,20 @@ pub struct DraftCreateParams {
     pub bcc: Vec<Person>,
     #[serde(default)]
     pub subject: String,
+    /// The text, plain. Not with `markdown`.
     #[serde(default)]
     pub body: String,
     /// Who it is from; the account's default identity when not given.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub identity_id: Option<i64>,
+    /// The text as Markdown (ADR-0023), instead of `body`: the daemon makes
+    /// it formatted, the signature below it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub markdown: Option<String>,
 }
 
 /// Parameters of [`methods::DRAFT_REPLY`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DraftReplyParams {
     /// The stored message to answer.
     pub message_id: i64,
@@ -2176,15 +2207,23 @@ pub struct DraftReplyParams {
     /// UTC when omitted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub utc_offset_minutes: Option<i32>,
+    /// What the reply says, as Markdown (ADR-0023): above the signature and
+    /// the quote. None: the reply starts empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub markdown: Option<String>,
 }
 
 /// Parameters of [`methods::DRAFT_FORWARD`]: `{ "id": … }` as a [`MessageRef`], and
 /// optionally the local time's offset from UTC in minutes for its "Date:" line.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DraftForwardParams {
     pub id: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub utc_offset_minutes: Option<i32>,
+    /// A note above the forwarded message, as Markdown (ADR-0023), above
+    /// the signature. None: it starts empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub markdown: Option<String>,
 }
 
 /// Names a draft.
@@ -2208,6 +2247,28 @@ pub struct DraftUpdateParams {
     /// approves the message. The daemon sanitises it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub html: Option<String>,
+}
+
+/// Parameters of [`methods::DRAFT_REVISE`]: only what is given changes.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DraftReviseParams {
+    pub id: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<Vec<Person>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cc: Option<Vec<Person>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bcc: Option<Vec<Person>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
+    /// New words, as Markdown, for those `markdown` in the draft gave: the
+    /// signature and the quote below stay. Blocks said as they were keep
+    /// their formatting exactly.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub markdown: Option<String>,
+    /// Refused when the draft changed after this (its `updated_at`, as read).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub if_unchanged_since: Option<i64>,
 }
 
 /// One of the names and addresses an account sends as.

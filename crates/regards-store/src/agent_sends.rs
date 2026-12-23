@@ -199,6 +199,7 @@ mod tests {
             identity_id: None,
             offer_identity_id: None,
             auto_copy: AutoCopyState::default(),
+            parts: None,
         }
     }
 

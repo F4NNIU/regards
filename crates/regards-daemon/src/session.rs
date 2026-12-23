@@ -11,13 +11,13 @@ use regards_core::build_info::{BUILD_ID, VERSION};
 use regards_ipc::framing::{self, FrameError};
 use regards_ipc::protocol::{
     AccountRef, AsideParams, AttachmentRef, ChangesNotification, ClientKind, ContactsSearchParams, DraftCreateParams,
-    DraftForwardParams, DraftListParams, DraftRef, DraftReplyParams, DraftSendParams, DraftSetFromParams,
-    DraftUpdateParams, HealthResult, HelloParams, HelloResult, HoldRef, JSONRPC, MemoryParams, MessageHtmlParams,
-    MessageIds, MessageListParams, MessageRef, MoveParams, MuteParams, NoteAddParams, NoteListParams, NoteRef,
-    Notification, PROTOCOL_VERSIONS, PeopleSuggestParams, PinParams, Principal, PriorityParams, RemindParams, Request,
-    Response, RpcError, SearchParams, SenderBlockParams, SenderSetParams, ServerStatusParams, SetFlagsParams,
-    SetLabelsParams, SignatureSuggestParams, SnoozeParams, ViewParams, VoiceSuggestParams, codes, methods, negotiate,
-    notifications,
+    DraftForwardParams, DraftListParams, DraftRef, DraftReplyParams, DraftReviseParams, DraftSendParams,
+    DraftSetFromParams, DraftUpdateParams, HealthResult, HelloParams, HelloResult, HoldRef, JSONRPC, MemoryParams,
+    MessageHtmlParams, MessageIds, MessageListParams, MessageRef, MoveParams, MuteParams, NoteAddParams,
+    NoteListParams, NoteRef, Notification, PROTOCOL_VERSIONS, PeopleSuggestParams, PinParams, Principal,
+    PriorityParams, RemindParams, Request, Response, RpcError, SearchParams, SenderBlockParams, SenderSetParams,
+    ServerStatusParams, SetFlagsParams, SetLabelsParams, SignatureSuggestParams, SnoozeParams, ViewParams,
+    VoiceSuggestParams, codes, methods, negotiate, notifications,
 };
 use regards_ipc::transport::Stream;
 use regards_store::holds::Reason;
@@ -554,6 +554,13 @@ impl Session {
                 }
                 self.allow_draft(Access::Triage, params.id).await?;
                 let result = compose::update(&self.state, params, self.is_ui()).await?;
+                let of = context::Of::draft_in(&result);
+                Ok(self.with_context(result, of).await)
+            }
+            methods::DRAFT_REVISE => {
+                let params: DraftReviseParams = params(request)?;
+                self.allow_draft(Access::Triage, params.id).await?;
+                let result = compose::revise(&self.state, params, self.is_ui()).await?;
                 let of = context::Of::draft_in(&result);
                 Ok(self.with_context(result, of).await)
             }

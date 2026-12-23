@@ -1,12 +1,14 @@
-//! The plain-text version of written HTML: a message's `text/plain` part,
-//! and what is read of a formatted draft without its formatting.
+//! The text of written HTML: a message's `text/plain` part, what is read of
+//! a formatted draft without its formatting, and the same as Markdown for
+//! an agent to read and write back ([`crate::markdown::from_html`]).
 //!
 //! Mail programs give each paragraph its own margins, so paragraphs stay a
 //! blank line apart, as [`crate::compose::text_to_html`] reads them back. A
 //! list item's or a table cell's paragraphs have none (the composer sends
 //! them so): their lines stay together. Headings keep a line of their own,
 //! lists their markers, data tables their rows, quotes their `> ` and links
-//! their address. Pictures and styles go.
+//! their address. Pictures and styles go from plain text; Markdown keeps
+//! what it can say.
 //!
 //! The HTML is read with html5ever's tokenizer into a small tree whose depth
 //! is capped ([`MAX_DEPTH`]), so no HTML, however nested, makes the walk
@@ -36,6 +38,11 @@ const SKIPPED: [&str; 4] = ["script", "style", "template", "title"];
 const VOID: [&str; 13] = [
     "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr",
 ];
+
+/// Attributes the text needs: a link's address, whether a table draws
+/// lines, a picture's address and description, a numbered list's first
+/// number, a table cell's alignment.
+const KEPT: [&str; 6] = ["href", "border", "src", "alt", "start", "style"];
 
 /// Elements that stand as blocks of their own, apart from the text around them.
 const BLOCKS: [&str; 39] = [
@@ -83,20 +90,32 @@ const BLOCKS: [&str; 39] = [
 /// The plain text of `html`: its blocks, a blank line apart.
 pub fn from_html(html: &str) -> String {
     let tree = Tree::parse(html);
-    let mut blocks = Vec::new();
-    tree.blocks(ROOT, &mut blocks);
-    blocks.join("\n\n")
+    Walk {
+        tree: &tree,
+        markdown: None,
+    }
+    .text()
+}
+
+/// `html` as Markdown: [`from_html`], with the marks Markdown has for what
+/// it shows, and its own text escaped. `picture` names a picture by its
+/// address; one it does not name is left out.
+pub(crate) fn markdown_from_html(html: &str, picture: Picture<'_>) -> String {
+    let tree = Tree::parse(html);
+    Walk {
+        tree: &tree,
+        markdown: Some(picture),
+    }
+    .text()
 }
 
 const ROOT: usize = 0;
 
 enum Kind {
-    /// An element, with the attributes the text needs: a link's address and
-    /// whether a table draws lines.
+    /// An element, with the attributes the text needs ([`KEPT`]).
     Element {
         name: String,
-        href: Option<String>,
-        border: Option<String>,
+        attributes: Vec<(String, String)>,
     },
     Text(String),
 }
@@ -133,14 +152,13 @@ impl TokenSink for Sink {
                 let name = tag.name.to_string();
                 match tag.kind {
                     TagKind::StartTag => {
-                        let attribute = |wanted: &str| {
-                            tag.attrs
-                                .iter()
-                                .find(|attribute| &*attribute.name.local == wanted)
-                                .map(|attribute| attribute.value.to_string())
-                        };
-                        let (href, border) = (attribute("href"), attribute("border"));
-                        builder.start(name, href, border, tag.self_closing);
+                        let attributes = tag
+                            .attrs
+                            .iter()
+                            .filter(|attribute| KEPT.contains(&&*attribute.name.local))
+                            .map(|attribute| (attribute.name.local.to_string(), attribute.value.to_string()))
+                            .collect();
+                        builder.start(name, attributes, tag.self_closing);
                     }
                     TagKind::EndTag => builder.end(&name),
                 }
@@ -157,8 +175,7 @@ impl Builder {
         let root = Node {
             kind: Kind::Element {
                 name: String::new(),
-                href: None,
-                border: None,
+                attributes: Vec::new(),
             },
             children: Vec::new(),
         };
@@ -185,7 +202,7 @@ impl Builder {
         id
     }
 
-    fn start(&mut self, name: String, href: Option<String>, border: Option<String>, self_closing: bool) {
+    fn start(&mut self, name: String, attributes: Vec<(String, String)>, self_closing: bool) {
         if let Some((skipped, open)) = &mut self.skipping {
             if *skipped == name {
                 *open += 1;
@@ -201,7 +218,7 @@ impl Builder {
             self.deep += 1;
             return;
         }
-        let id = self.add(Kind::Element { name, href, border });
+        let id = self.add(Kind::Element { name, attributes });
         if !void {
             self.open.push(id);
         }
@@ -262,15 +279,47 @@ impl Tree {
         }
     }
 
+    fn attribute(&self, id: usize, wanted: &str) -> Option<&str> {
+        match &self.nodes[id].kind {
+            Kind::Element { attributes, .. } => attributes
+                .iter()
+                .find(|(name, _)| name == wanted)
+                .map(|(_, value)| value.as_str()),
+            Kind::Text(_) => None,
+        }
+    }
+
     fn is_block(&self, id: usize) -> bool {
         BLOCKS.contains(&self.name(id)) || matches!(self.name(id), "thead" | "tfoot" | "tr")
+    }
+}
+
+/// How a picture is named in Markdown, by its address.
+type Picture<'a> = &'a dyn Fn(&str) -> Option<String>;
+
+/// A walk over the tree, writing plain text or Markdown.
+struct Walk<'a> {
+    tree: &'a Tree,
+    /// Writing Markdown: how a picture is named by its address.
+    markdown: Option<Picture<'a>>,
+}
+
+impl Walk<'_> {
+    fn text(&self) -> String {
+        let mut blocks = Vec::new();
+        self.blocks(ROOT, &mut blocks);
+        blocks.join("\n\n")
+    }
+
+    fn children(&self, id: usize) -> &[usize] {
+        &self.tree.nodes[id].children
     }
 
     /// The blocks `id` holds, in order: its runs of text and the blocks between them.
     fn blocks(&self, id: usize, out: &mut Vec<String>) {
         let mut run = String::new();
-        for &child in &self.nodes[id].children {
-            if self.is_block(child) {
+        for &child in self.children(id) {
+            if self.tree.is_block(child) {
                 flush(&mut run, out);
                 self.block(child, out);
             } else {
@@ -281,7 +330,8 @@ impl Tree {
     }
 
     fn block(&self, id: usize, out: &mut Vec<String>) {
-        match self.name(id) {
+        let markdown = self.markdown.is_some();
+        match self.tree.name(id) {
             "ul" | "ol" => out.extend(self.list(id)),
             "blockquote" => {
                 let mut inner = Vec::new();
@@ -296,39 +346,98 @@ impl Tree {
                 // A line end right after `<pre>` is not part of the text.
                 let text = text.strip_prefix('\n').unwrap_or(&text).trim_end();
                 if !text.trim().is_empty() {
-                    out.push(text.to_owned());
+                    out.push(if markdown { fenced(text) } else { text.to_owned() });
                 }
             }
             "table" => self.table(id, out),
-            "hr" => out.push(RULE.to_owned()),
+            "hr" => out.push(if markdown { "---" } else { RULE }.to_owned()),
+            name @ ("h1" | "h2" | "h3" | "h4" | "h5" | "h6") if markdown => {
+                let mut inner = Vec::new();
+                self.blocks(id, &mut inner);
+                let mut words = inner.join(" ").replace('\n', " ");
+                // `#` marks at the end, after a space, would close the heading.
+                let marks = words.trim_end_matches('#').len();
+                if marks < words.len() && words[..marks].ends_with(' ') {
+                    words.insert(marks, '\\');
+                }
+                if !words.trim().is_empty() {
+                    let marks = match name {
+                        "h1" => "#",
+                        "h2" => "##",
+                        _ => "###",
+                    };
+                    out.push(format!("{marks} {words}"));
+                }
+            }
             _ => self.blocks(id, out),
         }
     }
 
     fn inline(&self, id: usize, out: &mut String) {
-        match &self.nodes[id].kind {
-            Kind::Text(text) => push_words(out, text),
-            Kind::Element { name, href, .. } => match name.as_str() {
+        let markdown = self.markdown.is_some();
+        match &self.tree.nodes[id].kind {
+            Kind::Text(text) => self.words(out, text),
+            Kind::Element { name, .. } => match name.as_str() {
                 "br" => {
                     trim_spaces(out);
                     out.push('\n');
                 }
-                "img" => {}
-                "a" => {
-                    let mut words = String::new();
-                    for &child in &self.nodes[id].children {
-                        self.inline(child, &mut words);
+                "img" => {
+                    if let Some(picture) = self.markdown
+                        && let Some(name) = self.tree.attribute(id, "src").and_then(picture)
+                    {
+                        let alt = self.tree.attribute(id, "alt").unwrap_or_default();
+                        let mut description = String::new();
+                        self.words(&mut description, alt);
+                        out.push_str(&format!("![{description}]({})", destination(&name)));
                     }
-                    if words.starts_with(' ') {
+                }
+                // Markdown links only to web and mail addresses, as Regards
+                // sends: a link to anything else is its words.
+                "a" if markdown
+                    && !self
+                        .tree
+                        .attribute(id, "href")
+                        .is_some_and(|href| web_or_mail(href.trim())) =>
+                {
+                    for &child in self.children(id) {
+                        self.inline(child, out);
+                    }
+                }
+                "a" => {
+                    let (before, words, after) = self.apart(id);
+                    if before {
                         push_words(out, " ");
                     }
-                    out.push_str(&link(words.trim(), href.as_deref()));
-                    if words.ends_with(' ') {
+                    // `!` right before `[` would make the link a picture.
+                    if markdown && out.ends_with('!') {
+                        out.insert(out.len() - 1, '\\');
+                    }
+                    out.push_str(&self.link(&words, self.tree.attribute(id, "href")));
+                    if after {
                         push_words(out, " ");
                     }
                 }
+                "strong" | "b" if markdown => self.styled(id, "**", out),
+                "em" | "i" if markdown => self.styled(id, "*", out),
+                "s" | "strike" | "del" if markdown => self.styled(id, "~~", out),
+                "code" if markdown => {
+                    let mut code = String::new();
+                    self.raw(id, &mut code);
+                    let code = code.replace(['\n', '\r'], " ");
+                    if !code.trim().is_empty() {
+                        // Between more backticks than any run in it, and a
+                        // space inside each when Markdown would take one off.
+                        let fence = "`".repeat(longest_run(&code, '`') + 1);
+                        let pad = code.starts_with('`')
+                            || code.ends_with('`')
+                            || (code.starts_with(' ') && code.ends_with(' '));
+                        let pad = if pad { " " } else { "" };
+                        out.push_str(&format!("{fence}{pad}{code}{pad}{fence}"));
+                    }
+                }
                 _ => {
-                    for &child in &self.nodes[id].children {
+                    for &child in self.children(id) {
                         self.inline(child, out);
                     }
                 }
@@ -336,10 +445,117 @@ impl Tree {
         }
     }
 
-    /// The text of a `<pre>`, as written.
+    /// The words of an element, apart from the spaces around them: whether
+    /// it starts with one, its words, whether it ends with one.
+    fn apart(&self, id: usize) -> (bool, String, bool) {
+        // A mark first, so a space at the start is kept as HTML shows it.
+        let mut words = String::from('\u{1}');
+        for &child in self.children(id) {
+            self.inline(child, &mut words);
+        }
+        let words = &words['\u{1}'.len_utf8()..];
+        (
+            words.starts_with(' '),
+            words.trim_matches(' ').to_owned(),
+            words.ends_with(' '),
+        )
+    }
+
+    /// Words between Markdown's marks for a style, the spaces around them
+    /// outside, where Markdown reads the marks.
+    fn styled(&self, id: usize, mark: &str, out: &mut String) {
+        let (before, words, after) = self.apart(id);
+        if before {
+            push_words(out, " ");
+        }
+        if !words.is_empty() {
+            out.push_str(&format!("{mark}{words}{mark}"));
+        }
+        if after {
+            push_words(out, " ");
+        }
+    }
+
+    /// Text as HTML shows it ([`push_words`]); in Markdown, with what it
+    /// would read as marks escaped.
+    fn words(&self, out: &mut String, text: &str) {
+        if self.markdown.is_none() {
+            push_words(out, text);
+            return;
+        }
+        let chars: Vec<char> = text.chars().collect();
+        let mut at = 0;
+        while at < chars.len() {
+            let c = chars[at];
+            at += 1;
+            if is_space(c) {
+                push_words(out, " ");
+                continue;
+            }
+            if out.is_empty() || out.ends_with('\n') {
+                // At the start of a line: a heading, a quote, a list item,
+                // an underline.
+                if matches!(c, '#' | '>' | '-' | '+' | '=') {
+                    out.push('\\');
+                } else if c.is_ascii_digit() {
+                    let digits = 1 + chars[at..].iter().take_while(|c| c.is_ascii_digit()).count();
+                    if digits <= 9
+                        && let Some(&after @ ('.' | ')')) = chars.get(at - 1 + digits)
+                    {
+                        out.extend(&chars[at - 1..at - 1 + digits]);
+                        out.push('\\');
+                        out.push(after);
+                        at += digits;
+                        continue;
+                    }
+                }
+            }
+            let entity = c == '&' && entity_after(&chars[at..]);
+            if entity || matches!(c, '\\' | '*' | '_' | '`' | '[' | ']' | '<' | '|' | '~') {
+                out.push('\\');
+            }
+            out.push(c);
+        }
+    }
+
+    /// A link: its words and address; in Markdown `[words](address)`, or
+    /// `<address>` when the words say the address.
+    fn link(&self, words: &str, href: Option<&str>) -> String {
+        if self.markdown.is_none() {
+            return link(words, href);
+        }
+        // Tabs and line ends are no part of an address (WHATWG URL).
+        let href: Option<String> = href.map(|href| href.trim().replace(['\t', '\n', '\r'], ""));
+        let Some(href) = href.filter(|href| web_or_mail(href)) else {
+            return words.to_owned();
+        };
+        let said = words.replace('\\', "");
+        if let Some(address) = href.strip_prefix("mailto:")
+            && email(address)
+            && (words.is_empty() || said == address)
+        {
+            return format!("<{address}>");
+        }
+        let bare = !href
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || c == '<' || c == '>');
+        if bare && (words.is_empty() || said == href) {
+            return format!("<{href}>");
+        }
+        let words = if words.is_empty() {
+            let mut text = String::new();
+            self.words(&mut text, &href);
+            text
+        } else {
+            words.to_owned()
+        };
+        format!("[{words}]({})", destination(&href))
+    }
+
+    /// The text of a `<pre>` or `<code>`, as written.
     fn raw(&self, id: usize, out: &mut String) {
-        for &child in &self.nodes[id].children {
-            match &self.nodes[child].kind {
+        for &child in self.children(id) {
+            match &self.tree.nodes[child].kind {
                 Kind::Text(text) => out.push_str(text),
                 Kind::Element { name, .. } if name == "br" => out.push('\n'),
                 Kind::Element { .. } => self.raw(child, out),
@@ -350,22 +566,32 @@ impl Tree {
     /// A list, one item a line: `- ` or its number before it, its further
     /// lines under its first.
     fn list(&self, id: usize) -> Option<String> {
-        let ordered = self.name(id) == "ol";
+        let ordered = self.tree.name(id) == "ol";
+        let first = self
+            .tree
+            .attribute(id, "start")
+            .and_then(|start| start.trim().parse::<u64>().ok())
+            .filter(|_| ordered)
+            .unwrap_or(1);
         let mut lines: Vec<String> = Vec::new();
-        let mut number = 0;
+        let mut number = first;
         let mut indent = 2;
-        for &child in &self.nodes[id].children {
+        for &child in self.children(id) {
             let mut item = Vec::new();
-            if self.name(child) == "li" {
+            if self.tree.name(child) == "li" {
                 self.blocks(child, &mut item);
-                number += 1;
                 let marker = if ordered {
                     format!("{number}. ")
                 } else {
                     "- ".to_owned()
                 };
+                number += 1;
                 indent = marker.chars().count();
-                let body = item.join("\n");
+                let body = if self.markdown.is_some() {
+                    item_markdown(&item)
+                } else {
+                    item.join("\n")
+                };
                 let mut rest = body.lines();
                 match rest.next() {
                     Some(first) => lines.push(format!("{marker}{first}")),
@@ -375,7 +601,7 @@ impl Tree {
             } else {
                 // A list put straight inside a list, as some programs write
                 // it, belongs under the item before it.
-                if self.is_block(child) {
+                if self.tree.is_block(child) {
                     self.block(child, &mut item);
                 } else {
                     let mut run = String::new();
@@ -389,13 +615,16 @@ impl Tree {
     }
 
     /// A table: a data table as rows, its cells in columns between ` | `, a
-    /// line under a heading row; a laid-out one (no lines, as a signature
-    /// with its logo beside the text) as its cells' lines, one after another.
+    /// line under a heading row (in Markdown, under the first row, with
+    /// `|` at each end); a laid-out one (no lines, as a signature with its
+    /// logo beside the text) as its cells' lines, one after another.
     fn table(&self, id: usize, out: &mut Vec<String>) {
         let rows = self.rows(id);
-        let laid_out =
-            matches!(&self.nodes[id].kind, Kind::Element { border: Some(border), .. } if border.trim() == "0");
-        if laid_out {
+        if self
+            .tree
+            .attribute(id, "border")
+            .is_some_and(|border| border.trim() == "0")
+        {
             for &(cell, _) in rows.iter().flatten() {
                 let mut inner = Vec::new();
                 self.blocks(cell, &mut inner);
@@ -405,11 +634,13 @@ impl Tree {
             }
             return;
         }
-        let heading = rows
-            .first()
-            .is_some_and(|row| !row.is_empty() && row.iter().all(|&(_, th)| th));
-        let mut cells: Vec<(Vec<String>, bool)> = Vec::new();
-        for (at, row) in rows.iter().enumerate() {
+        let markdown = self.markdown.is_some();
+        let heading = markdown
+            || rows
+                .first()
+                .is_some_and(|row| !row.is_empty() && row.iter().all(|&(_, th)| th));
+        let mut cells: Vec<Vec<String>> = Vec::new();
+        for row in &rows {
             let texts: Vec<String> = row
                 .iter()
                 .map(|&(cell, _)| {
@@ -420,21 +651,34 @@ impl Tree {
                 })
                 .collect();
             if texts.iter().any(|text| !text.is_empty()) {
-                cells.push((texts, heading && at == 0));
+                cells.push(texts);
             }
         }
-        if cells.is_empty() {
+        let columns = cells.iter().map(Vec::len).max().unwrap_or(0);
+        if columns == 0 {
             return;
         }
-        let columns = cells.iter().map(|(row, _)| row.len()).max().unwrap_or(0);
-        let mut widths = vec![0; columns];
-        for (row, _) in &cells {
+        // Markdown reads only as many cells in a row as its first has.
+        if markdown {
+            cells[0].resize(columns, String::new());
+        }
+        // Each column's alignment, from the first cell of it that has one.
+        let aligns: Vec<Option<&str>> = (0..columns)
+            .map(|column| {
+                rows.iter()
+                    .filter_map(|row| row.get(column))
+                    .find_map(|&(cell, _)| self.tree.attribute(cell, "style").and_then(text_align))
+            })
+            .collect();
+        // A Markdown rule takes three dashes at least.
+        let mut widths = vec![if markdown { 3 } else { 0 }; columns];
+        for row in &cells {
             for (column, text) in row.iter().enumerate() {
                 widths[column] = widths[column].max(width(text).min(MAX_PAD));
             }
         }
         let mut lines = Vec::new();
-        for (row, is_heading) in &cells {
+        for (at, row) in cells.iter().enumerate() {
             // Only the row's own cells: a short row is not padded out to
             // the widest one's columns.
             let parts: Vec<String> = row
@@ -442,10 +686,31 @@ impl Tree {
                 .enumerate()
                 .map(|(column, text)| format!("{text}{}", " ".repeat(widths[column].saturating_sub(width(text)))))
                 .collect();
-            lines.push(parts.join(" | ").trim_end().to_owned());
-            if *is_heading && cells.len() > 1 {
-                let rule: Vec<String> = widths.iter().map(|&width| "-".repeat(width.max(1))).collect();
-                lines.push(rule.join("-|-"));
+            let line = parts.join(" | ");
+            lines.push(if markdown {
+                format!("| {line} |")
+            } else {
+                line.trim_end().to_owned()
+            });
+            if at == 0 && heading && (markdown || cells.len() > 1) {
+                let rule: Vec<String> = widths
+                    .iter()
+                    .zip(&aligns)
+                    .map(|(&width, align)| {
+                        let width = width.max(1);
+                        match align.filter(|_| markdown) {
+                            Some("left") => format!(":{}", "-".repeat(width - 1)),
+                            Some("right") => format!("{}:", "-".repeat(width - 1)),
+                            Some(_) => format!(":{}:", "-".repeat(width - 2)),
+                            None => "-".repeat(width),
+                        }
+                    })
+                    .collect();
+                lines.push(if markdown {
+                    format!("| {} |", rule.join(" | "))
+                } else {
+                    rule.join("-|-")
+                });
             }
         }
         out.push(lines.join("\n"));
@@ -454,12 +719,12 @@ impl Tree {
     /// A table's rows: each cell, and whether it is a heading cell.
     fn rows(&self, table: usize) -> Vec<Vec<(usize, bool)>> {
         let mut rows = Vec::new();
-        for &child in &self.nodes[table].children {
-            match self.name(child) {
+        for &child in self.children(table) {
+            match self.tree.name(child) {
                 "tr" => rows.push(self.cells(child)),
                 "thead" | "tbody" | "tfoot" => {
-                    for &row in &self.nodes[child].children {
-                        if self.name(row) == "tr" {
+                    for &row in self.children(child) {
+                        if self.tree.name(row) == "tr" {
                             rows.push(self.cells(row));
                         }
                     }
@@ -471,10 +736,9 @@ impl Tree {
     }
 
     fn cells(&self, row: usize) -> Vec<(usize, bool)> {
-        self.nodes[row]
-            .children
+        self.children(row)
             .iter()
-            .filter_map(|&cell| match self.name(cell) {
+            .filter_map(|&cell| match self.tree.name(cell) {
                 "td" => Some((cell, false)),
                 "th" => Some((cell, true)),
                 _ => None,
@@ -483,12 +747,20 @@ impl Tree {
     }
 }
 
+fn is_space(c: char) -> bool {
+    matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0C')
+}
+
 /// `text` as HTML shows it: each run of spaces and line ends as one space,
 /// none at the start of a line. A no-break space is text and stays.
 fn push_words(out: &mut String, text: &str) {
     for c in text.chars() {
-        if matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0C') {
-            if !(out.is_empty() || out.ends_with(' ') || out.ends_with('\n')) {
+        if is_space(c) {
+            if !(out.is_empty() || out.ends_with(' ') || out.ends_with('\n') || out.ends_with('\u{1}')) {
+                out.push(' ');
+            } else if out.ends_with('\u{1}') {
+                // Right after the mark that starts an element's words: kept,
+                // as the element's own space before its words.
                 out.push(' ');
             }
         } else {
@@ -538,6 +810,122 @@ fn bare(address: &str) -> String {
         .unwrap_or(address);
     let address = address.strip_prefix("www.").unwrap_or(address);
     address.trim_end_matches('/').to_lowercase()
+}
+
+/// A link Markdown keeps: to a web page or a mail address.
+fn web_or_mail(address: &str) -> bool {
+    let lower = address.to_ascii_lowercase();
+    ["https://", "http://", "mailto:"]
+        .iter()
+        .any(|scheme| lower.starts_with(scheme) && lower.len() > scheme.len())
+}
+
+/// A link's or picture's address as Markdown takes it: between `<` and `>`
+/// when it holds a space or a bracket, and a backslash before what Markdown
+/// would read otherwise (a backslash, an angle bracket, an entity).
+fn destination(address: &str) -> String {
+    let wrap = address
+        .chars()
+        .any(|c| c.is_whitespace() || matches!(c, '(' | ')' | '<' | '>'));
+    let chars: Vec<char> = address.chars().collect();
+    let mut out = String::with_capacity(address.len() + 2);
+    if wrap {
+        out.push('<');
+    }
+    for (at, &c) in chars.iter().enumerate() {
+        if matches!(c, '\\' | '<' | '>') || (c == '&' && entity_after(&chars[at + 1..])) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    if wrap {
+        out.push('>');
+    }
+    out
+}
+
+/// A list item's blocks as Markdown: a line apart where the next one
+/// starts a list, a quote, a heading or code of its own, else a blank line
+/// apart, which Markdown needs to read two paragraphs as two (the list
+/// stays as tight in the HTML all the same). A list numbered from
+/// anything but 1, a rule or a table cannot follow a paragraph that close.
+fn item_markdown(blocks: &[String]) -> String {
+    let mut out = String::new();
+    for (at, block) in blocks.iter().enumerate() {
+        if at > 0 {
+            let own = ["- ", "1. ", ">", "#", "```"]
+                .iter()
+                .any(|start| block.starts_with(start));
+            out.push_str(if own { "\n" } else { "\n\n" });
+        }
+        out.push_str(block);
+    }
+    out
+}
+
+/// Whether what follows a `&` would read as an HTML entity: `name;`,
+/// `#123;` or `#x1F;`.
+fn entity_after(chars: &[char]) -> bool {
+    let chars = chars.strip_prefix(&['#']).unwrap_or(chars);
+    let name = chars.iter().take_while(|c| c.is_ascii_alphanumeric()).count();
+    name > 0 && chars.get(name) == Some(&';')
+}
+
+/// Whether Markdown reads `<address>` as a mail address (CommonMark's
+/// rule: no scheme, one `@`, a domain of letters, digits and hyphens).
+fn email(address: &str) -> bool {
+    let Some((local, domain)) = address.split_once('@') else {
+        return false;
+    };
+    let local_ok = !local.is_empty()
+        && local
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || ".!#$%&'*+/=?^_`{|}~-".contains(c));
+    let label_ok = |label: &str| {
+        (1..=63).contains(&label.len())
+            && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+    };
+    local_ok && domain.split('.').all(label_ok)
+}
+
+/// The longest run of `wanted` in `text`.
+fn longest_run(text: &str, wanted: char) -> usize {
+    let mut longest = 0;
+    let mut run = 0;
+    for c in text.chars() {
+        run = if c == wanted { run + 1 } else { 0 };
+        longest = longest.max(run);
+    }
+    longest
+}
+
+/// A table cell's alignment, from its `style`: `left`, `center` or `right`.
+fn text_align(style: &str) -> Option<&'static str> {
+    style.split(';').find_map(|declaration| {
+        let (property, value) = declaration.split_once(':')?;
+        if !property.trim().eq_ignore_ascii_case("text-align") {
+            return None;
+        }
+        match value.trim().to_ascii_lowercase().as_str() {
+            "left" => Some("left"),
+            "center" => Some("center"),
+            "right" => Some("right"),
+            _ => None,
+        }
+    })
+}
+
+/// Text as a Markdown code block, between fences longer than any in it.
+fn fenced(text: &str) -> String {
+    let longest = text
+        .lines()
+        .map(|line| line.trim_start().chars().take_while(|&c| c == '`').count())
+        .max()
+        .unwrap_or(0);
+    let fence = "`".repeat(longest.max(2) + 1);
+    format!("{fence}\n{text}\n{fence}")
 }
 
 /// `text` quoted, a `> ` before each line (`>` before an empty one, and one
@@ -737,5 +1125,21 @@ mod tests {
     fn nothing_written_is_empty() {
         assert_eq!(from_html(""), "");
         assert_eq!(from_html("<p></p><p> </p>"), "");
+    }
+
+    #[test]
+    fn a_space_at_the_edge_of_a_link_stays_a_space() {
+        assert_eq!(
+            from_html("<p>see<a href=\"https://example.com/plan\"> the plan </a>now</p>"),
+            "see the plan <https://example.com/plan> now"
+        );
+    }
+
+    #[test]
+    fn a_numbered_list_counts_from_its_first_number() {
+        assert_eq!(
+            from_html("<ol start=\"7\"><li>seven</li><li>eight</li></ol><ul start=\"3\"><li>dot</li></ul>"),
+            "7. seven\n8. eight\n\n- dot"
+        );
     }
 }

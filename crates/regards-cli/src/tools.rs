@@ -98,6 +98,19 @@ const ACCOUNT: Param = needed("account_id", Kind::Text, "The account (from `acco
 const MESSAGES: Param = first("message_ids", Kind::Integers, "The messages (their ids).");
 const MESSAGE: Param = first("message_id", Kind::Integer, "The message (its id).");
 const DRAFT: Param = first("draft_id", Kind::Integer, "The draft (its id).");
+/// A draft's words as Markdown (ADR-0023): what `what` is, then the dialect.
+macro_rules! markdown {
+    ($what:literal) => {
+        concat!(
+            $what,
+            " Markdown as in a GitHub comment: **bold**, *italic*, ~~struck~~, `code`, # headings, \
+             - and 1. lists, > quotes, tables, [links](https://…). A new line is a line break; a blank \
+             line starts a paragraph. No HTML. The signature, and a reply's or forward's message, go \
+             below by themselves: leave them out."
+        )
+    };
+}
+
 const LIMIT: Param = param("limit", Kind::Integer, "How many to list (default 50).");
 const BEFORE_ID: Param = param("before_id", Kind::Integer, "Go on from `next.id` of the page before.");
 const BEFORE_AT: Param = param(
@@ -589,7 +602,9 @@ pub(crate) const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "draft",
-        description: "One draft: who it is from and to, its subject, text and files.",
+        description: "One draft: who it is from and to, its subject, text and files. `markdown` is your \
+                      words, above the signature and the quoted or forwarded message, which `kept` names: \
+                      `revise` changes them. Its `updated_at` goes back as `revise`'s `if_unchanged_since`.",
         access: Access::Triage,
         method: "draft.get",
         params: &[DRAFT],
@@ -607,26 +622,47 @@ pub(crate) const TOOLS: &[Tool] = &[
             param("cc", Kind::People, "Copies."),
             param("bcc", Kind::People, "Hidden copies."),
             param("subject", Kind::Text, "The subject."),
-            param("body", Kind::Text, "The text."),
+            param(
+                "body",
+                Kind::Text,
+                "The text, as plain text: every character as written. Or give `markdown`.",
+            ),
+            param(
+                "markdown",
+                Kind::Text,
+                markdown!("The text, formatted, instead of `body`."),
+            ),
         ],
         links: Links::Drafts,
         read_only: false,
     },
     Tool {
         name: "reply",
-        description: "Start a reply to a message, quoting it (to everyone with `all`). Not sent.",
+        description: "Start a reply to a message, quoting it (to everyone with `all`), with your words \
+                      above. Not sent.",
         access: Access::Triage,
         method: "draft.reply",
-        params: &[MESSAGE, param("all", Kind::Flag, "Reply to everyone.")],
+        params: &[
+            MESSAGE,
+            param("all", Kind::Flag, "Reply to everyone."),
+            param("markdown", Kind::Text, markdown!("What you write, above the quote.")),
+        ],
         links: Links::Drafts,
         read_only: false,
     },
     Tool {
         name: "forward",
-        description: "Start forwarding a message, with its files. Not sent.",
+        description: "Start forwarding a message, with its files and your words above. Not sent.",
         access: Access::Triage,
         method: "draft.forward",
-        params: &[MESSAGE],
+        params: &[
+            MESSAGE,
+            param(
+                "markdown",
+                Kind::Text,
+                markdown!("What you write, above the forwarded message."),
+            ),
+        ],
         links: Links::Drafts,
         read_only: false,
     },
@@ -641,8 +677,9 @@ pub(crate) const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "edit",
-        description: "Change a draft: the whole of it (recipients, subject and text) as given. Keep its \
-                      signature's lines as they are: the person's formatted signature stays only with them.",
+        description: "Replace a draft whole: recipients, subject and text, as plain text. Its formatting \
+                      goes, but for a formatted signature whose lines you keep as they are. To change only \
+                      some of it and keep the rest as it is, use `revise`.",
         access: Access::Triage,
         method: "draft.update",
         params: &[
@@ -651,7 +688,32 @@ pub(crate) const TOOLS: &[Tool] = &[
             param("cc", Kind::People, "Copies."),
             param("bcc", Kind::People, "Hidden copies."),
             param("subject", Kind::Text, "The subject."),
-            param("body", Kind::Text, "The text."),
+            param("body", Kind::Text, "The text, as plain text."),
+        ],
+        links: Links::Drafts,
+        read_only: false,
+    },
+    Tool {
+        name: "revise",
+        description: "Change only what you give of a draft: its recipients, its subject, or its words. \
+                      Write new words from the `markdown` that `draft` gives: what you leave as it was \
+                      keeps its formatting exactly, and the signature and the quoted or forwarded message \
+                      stay as they are. Refused if the draft changed after `if_unchanged_since`: read it \
+                      again.",
+        access: Access::Triage,
+        method: "draft.revise",
+        params: &[
+            DRAFT,
+            param("to", Kind::People, "New recipients, instead of its own."),
+            param("cc", Kind::People, "New copies."),
+            param("bcc", Kind::People, "New hidden copies."),
+            param("subject", Kind::Text, "A new subject."),
+            param("markdown", Kind::Text, markdown!("New words, for those `draft` gave.")),
+            param(
+                "if_unchanged_since",
+                Kind::Time,
+                "The draft's `updated_at`, as you read it: refused if it changed since.",
+            ),
         ],
         links: Links::Drafts,
         read_only: false,
@@ -826,7 +888,8 @@ pub(crate) fn request(tool: &Tool, args: &Map<String, Value>) -> Result<Value, S
                 "account_id": text("account_id"),
             })
         }
-        "read" | "thread" | "forward" | "send_again" => json!({ "id": number("message_id") }),
+        "read" | "thread" | "send_again" => json!({ "id": number("message_id") }),
+        "forward" => json!({ "id": number("message_id"), "markdown": text("markdown") }),
         "view" => json!({
             "account_id": text("account_id"),
             "view": text("view"),
@@ -882,8 +945,13 @@ pub(crate) fn request(tool: &Tool, args: &Map<String, Value>) -> Result<Value, S
             "bcc": people("bcc"),
             "subject": text("subject").unwrap_or_default(),
             "body": text("body").unwrap_or_default(),
+            "markdown": text("markdown"),
         }),
-        "reply" => json!({ "message_id": number("message_id"), "all": flag("all").unwrap_or(false) }),
+        "reply" => json!({
+            "message_id": number("message_id"),
+            "all": flag("all").unwrap_or(false),
+            "markdown": text("markdown"),
+        }),
         "edit" => json!({
             "id": number("draft_id"),
             "to": people("to"),
@@ -893,6 +961,23 @@ pub(crate) fn request(tool: &Tool, args: &Map<String, Value>) -> Result<Value, S
             "body": text("body").unwrap_or_default(),
             "html": Value::Null,
         }),
+        "revise" => {
+            let given = |name: &str| args.get(name).is_some_and(|value| !value.is_null());
+            if !["to", "cc", "bcc", "subject", "markdown"].into_iter().any(given) {
+                return Err("say what to change: recipients, subject or markdown".into());
+            }
+            // Only what is given changes: the rest goes as null.
+            let changed = |name: &str| if given(name) { people(name) } else { Value::Null };
+            json!({
+                "id": number("draft_id"),
+                "to": changed("to"),
+                "cc": changed("cc"),
+                "bcc": changed("bcc"),
+                "subject": text("subject"),
+                "markdown": text("markdown"),
+                "if_unchanged_since": time("if_unchanged_since")?,
+            })
+        }
         "send" => json!({ "id": number("draft_id"), "send_at": time("at")? }),
         "hold" => json!({ "id": number("hold_id") }),
         other => return Err(format!("no tool {other}")),
@@ -1223,9 +1308,9 @@ mod tests {
                 methods::SEARCH | methods::SEARCH_SERVER => reads::<SearchParams>(name, request),
                 methods::PEOPLE_SUGGEST => reads::<PeopleSuggestParams>(name, request),
                 methods::CONTACTS_SEARCH => reads::<ContactsSearchParams>(name, request),
-                methods::MESSAGE_GET | methods::THREAD_GET | methods::DRAFT_FORWARD | methods::DRAFT_AGAIN => {
-                    reads::<MessageRef>(name, request)
-                }
+                methods::MESSAGE_GET | methods::THREAD_GET | methods::DRAFT_AGAIN => reads::<MessageRef>(name, request),
+                methods::DRAFT_FORWARD => reads::<DraftForwardParams>(name, request),
+                methods::DRAFT_REVISE => reads::<DraftReviseParams>(name, request),
                 methods::MESSAGE_VIEW => reads::<ViewParams>(name, request),
                 methods::MESSAGE_ARCHIVE
                 | methods::MESSAGE_TRASH
@@ -1343,6 +1428,55 @@ mod tests {
             })
         );
         assert!(request(signature, &Map::new()).is_err(), "says what it does");
+    }
+
+    #[test]
+    fn drafts_take_markdown_and_a_revision_sends_only_what_changes() {
+        let reply = find("reply").unwrap();
+        assert_eq!(
+            request(reply, &args(json!({ "message_id": 3, "markdown": "Sure, **noon**." }))).unwrap(),
+            json!({ "message_id": 3, "all": false, "markdown": "Sure, **noon**." })
+        );
+        let forward = find("forward").unwrap();
+        assert_eq!(
+            request(forward, &args(json!({ "message_id": 3 }))).unwrap(),
+            json!({ "id": 3, "markdown": null })
+        );
+        let write = find("write").unwrap();
+        let made = request(write, &args(json!({ "account_id": "a1", "markdown": "# Plan" }))).unwrap();
+        assert_eq!(
+            (made["body"].clone(), made["markdown"].clone()),
+            (json!(""), json!("# Plan"))
+        );
+
+        let revise = find("revise").unwrap();
+        assert_eq!(
+            request(
+                revise,
+                &args(json!({
+                    "draft_id": 9,
+                    "markdown": "New words.",
+                    "if_unchanged_since": iso(1_792_486_812_345),
+                }))
+            )
+            .unwrap(),
+            json!({
+                "id": 9, "to": null, "cc": null, "bcc": null, "subject": null,
+                "markdown": "New words.", "if_unchanged_since": 1_792_486_812_345_i64,
+            }),
+            "the time read comes back to the millisecond"
+        );
+        let to = request(
+            revise,
+            &args(json!({ "draft_id": 9, "to": ["Bob <bob@example.test>"] })),
+        )
+        .unwrap();
+        assert_eq!(to["to"], json!([{ "name": "Bob", "address": "bob@example.test" }]));
+        assert_eq!((to["cc"].clone(), to["markdown"].clone()), (Value::Null, Value::Null));
+        assert!(
+            request(revise, &args(json!({ "draft_id": 9, "if_unchanged_since": iso(5) }))).is_err(),
+            "says what to change"
+        );
     }
 
     #[test]
