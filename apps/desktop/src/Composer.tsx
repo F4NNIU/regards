@@ -1,6 +1,6 @@
 import type { Editor } from "@tiptap/core";
 import { AddressInput } from "./AddressInput";
-import { type KeyboardEvent, type MutableRefObject, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, type MutableRefObject, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   type Draft,
   type Queued,
@@ -485,21 +485,24 @@ export function Composer({
 
   const close = useCallback(async () => {
     // Started here and closed as it came (Esc after Reply): nothing to keep,
-    // nor to put in the server's Drafts.
-    if (draft && isUntouched(draft.id) && fields && JSON.stringify(fields) === initialFields.current) {
+    // nor to put in the server's Drafts. Not loaded yet, it is as it came too.
+    const id = draft?.id ?? draftId;
+    if (isUntouched(id) && (!fields || JSON.stringify(fields) === initialFields.current)) {
       window.clearTimeout(timer.current);
-      touchDraft(draft.id);
-      await deleteDraft(draft.id).catch(() => undefined);
+      touchDraft(id);
+      await deleteDraft(id).catch(() => undefined);
       onClose();
       return;
     }
     await flush();
     onClose();
-  }, [draft, fields, flush, onClose]);
-  useEffect(() => {
+  }, [draft, draftId, fields, flush, onClose]);
+  // Handed over as the fields show, not a moment later (as useEffect may):
+  // called in between, the one before would not know what is on screen.
+  useLayoutEffect(() => {
     if (saveRef) saveRef.current = flush;
   }, [flush, saveRef]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!closeRef) return;
     closeRef.current = close;
     return () => {
