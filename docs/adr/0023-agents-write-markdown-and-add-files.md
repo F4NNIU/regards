@@ -1,6 +1,6 @@
 # ADR-0023: Agents write Markdown and add files by their bytes
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-23: the project owner agreed with all seven recommendations)
 - **Date:** 2026-12-22
 - **Deciders:** Project owner
 
@@ -47,9 +47,9 @@ The full analysis, an independent second design and an adversarial review are in
 10. **File names and types.** A name loses hidden characters (§4) and path separators. Its type comes from its first bytes where they say it (PNG, JPEG, GIF, WebP, PDF, ZIP), else from its name. Uploads per draft have a byte quota. The audit log keeps each file's name, size, SHA-256 and origin.
 11. **The send card shows what will be sent**: the message as the recipient's mail program will show it, each link's site (bare addresses too), each picture's description, and each file's name, size, type and origin.
 
-## Decisions for the owner
+## The owner's decisions
 
-The proposal's table lists seven, each with a recommendation. This ADR follows the recommendations:
+The proposal's table listed seven, each with a recommendation. On 2026-12-23 the project owner agreed with all seven:
 - Markdown in its own field, `--body` plain;
 - a new line is a line break;
 - agents may attach files from disk;
