@@ -1,10 +1,15 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+const { invoke } = await import("@tauri-apps/api/core");
 const {
+  draftFromLink,
+  draftWithFiles,
   fillPlaceholders,
   insertTemplateHtml,
+  isUntouched,
+  newDraft,
   signatureBlocksIn,
   signatureFormIn,
   swapSignatureBlocks,
@@ -123,5 +128,58 @@ describe("formatted signatures", () => {
     // Edited past recognising, or none at all.
     expect(signatureFormIn("<p>Yes!</p><p>Ada, Engines Limited</p>", forms)).toBeNull();
     expect(signatureFormIn("<p>Yes!</p>", [])).toBeNull();
+  });
+});
+
+// Closed as it opened, a message started here is deleted (see Composer's
+// close): it took the files dropped, or what a link said, with it.
+describe("a message started with something in it", () => {
+  let next = 100;
+  let attached = true;
+  const link = { kind: "compose" as const, to: [], cc: [], bcc: [], subject: "", body: "" };
+  beforeEach(() => {
+    next += 1;
+    attached = true;
+    const draft = { id: next, to: [], cc: [{ name: null, address: "me@example.org" }], bcc: [], subject: "", body: "Ada", html: "<p>Ada</p>" };
+    vi.mocked(invoke).mockReset();
+    vi.mocked(invoke).mockImplementation((command, args) => {
+      if (command === "draft_create") return Promise.resolve(draft);
+      if (command === "draft_update") return Promise.resolve((args as { draft: unknown }).draft);
+      if (command === "draft_attach_dropped") {
+        return Promise.resolve(attached ? { draft, refused: [] } : { draft: null, refused: [{ name: "big.iso", error: "too big" }] });
+      }
+      return Promise.reject(new Error(`not here: ${command}`));
+    });
+  });
+
+  it("is kept with the files dropped on the window", async () => {
+    expect(await draftWithFiles("a1", 3)).toEqual({ id: next, refused: [] });
+    expect(vi.mocked(invoke)).toHaveBeenCalledWith("draft_attach_dropped", { draftId: next, dropId: 3, inline: false });
+    expect(isUntouched(next)).toBe(false);
+  });
+
+  it("is as empty as any new one when every file was refused", async () => {
+    attached = false;
+    expect((await draftWithFiles("a1", 3)).refused).toHaveLength(1);
+    expect(isUntouched(next)).toBe(true);
+  });
+
+  it("is kept with what a link says, beside what the daemon put in", async () => {
+    const saved = await draftFromLink("a1", { ...link, to: ["bo@example.org"], cc: ["ME@example.org"], subject: "Plot", body: "Hi <Bo>" });
+    expect(saved).toMatchObject({
+      to: [{ name: null, address: "bo@example.org" }],
+      cc: [{ name: null, address: "me@example.org" }],
+      subject: "Plot",
+      body: "Hi <Bo>\n\nAda",
+    });
+    expect(saved.html).toMatch(/^<p>Hi &lt;Bo&gt;<\/p>.*<p>Ada<\/p>$/);
+    expect(isUntouched(next)).toBe(false);
+  });
+
+  it("is as empty as any new one from a link that says nothing, or from Write", async () => {
+    await draftFromLink("a1", link);
+    expect(isUntouched(next)).toBe(true);
+    await newDraft("a1");
+    expect(isUntouched(next)).toBe(true);
   });
 });

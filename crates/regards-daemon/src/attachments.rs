@@ -87,6 +87,12 @@ async fn find(state: &State, message_id: i64, index: u32) -> Result<(Arc<Parsed>
     Ok((parsed, index))
 }
 
+/// The file at `index` of a message, with its bytes: to put on a draft.
+pub(crate) async fn file(state: &State, message_id: i64, index: u32) -> Result<body::File, RpcError> {
+    let (parsed, index) = find(state, message_id, index).await?;
+    Ok(parsed[index].1.clone())
+}
+
 /// `attachment.preview`.
 pub(crate) async fn preview(state: &State, params: AttachmentRef) -> Result<Value, RpcError> {
     let (parsed, index) = find(state, params.message_id, params.index).await?;

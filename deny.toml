@@ -41,6 +41,12 @@ ignore = [
     # (`HashMap<bool, _>`) can make a non-UTF-8 error message. Regards has no
     # such map; fixed in 1.0.156 (2026-12-06), taken with 1.0.157 above.
     { id = "RUSTSEC-2026-0659", reason = "no map with bool keys is read from JSON text in Regards; fix serde_json 1.0.156 is from 2026-12-06, taken with 1.0.157 from 2026-12-21" },
+    # ammonia: a `javascript:` link gets through on MathML's `set` tag, when both
+    # `math` and `set` are allowed, and `href` on `set`. Regards allows neither tag,
+    # in mail received or written (regards-core, html.rs). Fixed in 4.2.7
+    # (2026-12-23). From 2027-01-06: `cargo update -p ammonia` (>= 4.2.7) and
+    # remove this entry. Until then, allow neither tag.
+    { id = "RUSTSEC-2026-0716", reason = "Regards allows neither the math nor the set tag; fix ammonia 4.2.7 is from 2026-12-23, take it from 2027-01-06" },
     # pin-project-lite: every release before 0.2.19 (2026-12-02) is yanked, as its
     # macro accepted some unsound code; a check on how crates are written (tokio,
     # hyper and others), not something input reaches. From 2026-12-16:

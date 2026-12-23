@@ -22,6 +22,7 @@ mod discover;
 mod draft_sync;
 mod erase;
 mod feed;
+mod files;
 mod folders;
 mod holds;
 mod identities;

@@ -3,6 +3,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { MessageSummary, Person, UndoInfo } from "./accounts";
 import { t } from "./i18n";
+import type { OpenLink } from "./links";
 
 /** Mirrors `DraftView` in `regards-ipc`. */
 export interface Draft {
@@ -56,7 +57,16 @@ export interface DraftAttachment {
   size: number;
   /** An image in the text (images.ts), not a file beside it. */
   content_id?: string | null;
+  /** Added by an agent, and from where: the draft's send waits for the person's approval (ADR-0023 §9). */
+  agent?: FileOrigin | null;
 }
+
+/**
+ * Where a file an agent added came from (ADR-0023 §10).
+ * `upload`: the agent sent its bytes; `said` is where it says it read them (a path, say), never checked.
+ * `message`: copied from a stored message (a forward, say).
+ */
+export type FileOrigin = { kind: "upload"; said?: string | null } | { kind: "message"; message_id: number };
 
 /**
  * `held`: scheduled, but found well past its time (the computer was off); it waits for the person.
@@ -504,6 +514,53 @@ export const attachDropped = (draftId: number, dropId: number, inline = false) =
     dropId,
     inline,
   });
+
+/**
+ * A new message with the files dropped on the main window. They are something
+ * to keep: closed as it opens, the message stays in Drafts with them. Not so
+ * when every file was refused: then it is as empty as any new one.
+ */
+export const draftWithFiles = async (accountId: string, dropId: number) => {
+  const { id } = await newDraft(accountId);
+  const { draft, refused } = await attachDropped(id, dropId);
+  if (draft) touchDraft(id);
+  return { id, refused };
+};
+
+/** Plain text as HTML paragraphs, for a draft written with formatting. */
+function paragraphs(text: string): string {
+  const escape = (line: string) => line.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return text
+    .split(/\n{2,}/)
+    .map((block) => `<p>${block.split("\n").map(escape).join("<br>")}</p>`)
+    .join("");
+}
+
+/**
+ * A new message from a `mailto:` link. The draft keeps what the daemon put in
+ * it (an automatic copy, a signature); the link's fields join them, and are
+ * something to keep, unless the link had none.
+ */
+export const draftFromLink = async (accountId: string, link: Extract<OpenLink, { kind: "compose" }>): Promise<Draft> => {
+  const draft = await newDraft(accountId);
+  const join = (had: Person[], more: string[]): Person[] => [
+    ...had,
+    ...more
+      .filter((address) => !had.some((one) => one.address?.toLowerCase() === address.toLowerCase()))
+      .map((address) => ({ name: null, address })),
+  ];
+  const saved = await saveDraft({
+    id: draft.id,
+    to: join(draft.to, link.to),
+    cc: join(draft.cc, link.cc),
+    bcc: join(draft.bcc, link.bcc),
+    subject: link.subject || draft.subject,
+    body: link.body ? (draft.body ? `${link.body}\n\n${draft.body}` : link.body) : draft.body,
+    html: draft.html && link.body ? `${paragraphs(link.body)}${draft.html}` : draft.html,
+  });
+  if (link.to.length + link.cc.length + link.bcc.length > 0 || link.subject || link.body) touchDraft(draft.id);
+  return saved;
+};
 
 /**
  * An event for this window only, as files dropped on one window are for it;
