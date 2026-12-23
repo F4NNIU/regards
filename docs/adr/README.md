@@ -30,6 +30,7 @@ Each ADR records one significant decision: its context, the decision itself, the
 | [0020](0020-voice-and-notes.md) | A voice per sending address and notes per person, for agents | Accepted |
 | [0021](0021-signatures.md) | Several signatures, one default per address | Accepted |
 | [0022](0022-contacts-from-carddav.md) | Contacts from the person's CardDAV server, read-only | Accepted |
+| [0023](0023-agents-write-markdown-and-add-files.md) | Agents write Markdown and add files by their bytes | Accepted |
 
 **What Regards is, in one paragraph:**
 - **Regards 1.0** is a fully local desktop email client for Windows, macOS and Linux, with no Regards servers. It is built on a Rust core, Tauri 2 and React.
