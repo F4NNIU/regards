@@ -196,6 +196,7 @@ export const TOUR: Group[] = [
     stops: [
       { id: "holds", label: "Agents waiting for you", note: "What agents asked to do, allowed or refused over the mail; Agent settings has the rest.", steps: ["wait:800", "text:.side-item=Agents", "wait:300", "text:button=Agents are waiting"] },
       { id: "hold-signatures", label: "Signatures an agent suggests", note: "A new one, a change, a delete and a default: each as it would go out, approved, edited or rejected here.", params: { holds: "signatures" }, steps: ["wait:800", "text:.side-item=Agents", "wait:300", "text:button=Agents are waiting", "wait:1200"] },
+      { id: "hold-send-card", label: "A send with files an agent added", note: "The message as it will be sent, where each link leads (one names another site), its picture, and where each file came from.", params: { holds: "files" }, steps: ["wait:800", "text:.side-item=Agents", "wait:300", "text:button=Agents are waiting", "wait:1200"] },
       { id: "hold-link", label: "A hold opened from a link", note: "regards://hold/2 from a notification.", steps: ["wait:800", "call:link=hold:2"] },
       { id: "agents-off", label: "Agents turned off", note: "One switch for every agent; each account keeps its level.", steps: settings("Agents", "wait:300", "click:.agents-gate [role=switch]", "wait:300") },
       { id: "agent-connect", label: "Connect an agent", note: "The command to run, or the lines to paste, for Claude Code, Codex, Cursor and others.", steps: settings("Agents", "wait:300", "see:.agent-connect=Connect") },

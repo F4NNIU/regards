@@ -1967,4 +1967,17 @@ export const ZH: Record<string, Entry> = {
   "Sent, but no copy could be saved in Sent: {problem}": "已发送，但无法在“已发送”中保存副本：{problem}",
   "Sent, but no copy could be saved in Sent.": "已发送，但无法在“已发送”中保存副本。",
   "Don't keep a copy": "不保留副本",
+  // The send card: what an agent asked to send, before it goes (ADR-0023 §11).
+  "“{words}”": "“{words}”",
+  "The message as it will be sent": "将要发送的邮件",
+  "Where its links lead": "其中链接的去向",
+  "Its words say {named}, but it leads to {site}.": "链接文字写的是 {named}，实际却指向 {site}。",
+  "Written as text: the recipient's mail program may make it a link.": "以纯文本写出：收件人的邮件程序可能会把它变成链接。",
+  "{count} more": "还有 {count} 个",
+  "{count} pictures without a description": "{count} 张图片没有描述",
+  "Sent by an agent": "由智能体发送",
+  "Sent by an agent, which says it read it from {place}": "由智能体发送，它称读取自 {place}",
+  "Copied by an agent from a message in your mail": "由智能体从你邮箱中的一封邮件复制",
+  "Copied by an agent from {who}'s message of {when}": "由智能体从 {who} 于 {when} 发来的邮件复制",
+  "An agent added a file, so this send waits for you even when agents' sends go by themselves.": "智能体添加了文件，因此即使智能体的邮件可以自动发出，这次发送也会等你批准。",
 };

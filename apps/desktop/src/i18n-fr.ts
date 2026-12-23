@@ -2027,4 +2027,17 @@ export const FR: Record<string, Entry> = {
   "Sent, but no copy could be saved in Sent: {problem}": "Envoyé, mais aucune copie n’a pu être enregistrée dans Envoyés : {problem}",
   "Sent, but no copy could be saved in Sent.": "Envoyé, mais aucune copie n’a pu être enregistrée dans Envoyés.",
   "Don't keep a copy": "Ne pas garder de copie",
+  // The send card: what an agent asked to send, before it goes (ADR-0023 §11).
+  "“{words}”": "« {words} »",
+  "The message as it will be sent": "Le message tel qu’il sera envoyé",
+  "Where its links lead": "Où mènent ses liens",
+  "Its words say {named}, but it leads to {site}.": "Son texte indique {named}, mais il mène à {site}.",
+  "Written as text: the recipient's mail program may make it a link.": "Écrit en texte : la messagerie du destinataire peut en faire un lien.",
+  "{count} more": { one: "{count} de plus", other: "{count} de plus" },
+  "{count} pictures without a description": { one: "{count} image sans description", other: "{count} images sans description" },
+  "Sent by an agent": "Envoyé par un agent",
+  "Sent by an agent, which says it read it from {place}": "Envoyé par un agent, qui dit l’avoir lu dans {place}",
+  "Copied by an agent from a message in your mail": "Copié par un agent depuis un message de votre messagerie",
+  "Copied by an agent from {who}'s message of {when}": "Copié par un agent depuis le message de {who} du {when}",
+  "An agent added a file, so this send waits for you even when agents' sends go by themselves.": "Un agent a ajouté un fichier : cet envoi vous attend, même quand les envois des agents partent d’eux-mêmes.",
 };
