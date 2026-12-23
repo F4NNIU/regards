@@ -35,7 +35,9 @@ const INSTRUCTIONS: &str = "Regards is the person's email client. These tools ac
     you read); a suggested voice and notes with links, addresses or bank details wait for them too. \
     Write a draft's words as Markdown (`markdown`): the signature, and a reply's or forward's message, \
     go below by themselves. To change a draft, `revise` it from the `markdown` that `draft` gives. \
-    Links (regards://message/<id>) open things in the app for the person.";
+    `attach` adds a stored message's file to a draft; a draft carrying a file an agent added is sent \
+    only once the person approves it. Links (regards://message/<id>) open things in the app for the \
+    person.";
 
 /// How the server reaches the daemon: started if need be, again after it went.
 pub(crate) struct Server {
@@ -146,6 +148,26 @@ impl Server {
     }
 
     async fn call(&mut self, tool: &Tool, args: &Map<String, Value>) -> Value {
+        let structured = self.version.as_deref().is_some_and(|v| v >= STRUCTURED_FROM);
+        // Paths are the command line's: a file named here would be one the
+        // daemon or this server opened for the agent (ADR-0023 §8). Said, not
+        // dropped, so no draft goes without a file the agent thinks it added.
+        if let Some(param) = tool
+            .params
+            .iter()
+            .find(|param| param.cli_only && args.contains_key(param.name))
+        {
+            let refused = Outcome::Failed {
+                code: regards_ipc::protocol::codes::INVALID_PARAMS,
+                message: format!(
+                    "{} is for the `regards` command, which reads files on its computer; this server \
+                     opens none. Add a stored message's file to a draft with `attach` (from_message and file).",
+                    param.name
+                ),
+                data: None,
+            };
+            return result(tool, refused, structured);
+        }
         let outcome = match self.client().await {
             Ok(client) => {
                 let outcome = tools::run(client, tool, args).await;
@@ -162,7 +184,6 @@ impl Server {
                 data: None,
             },
         };
-        let structured = self.version.as_deref().is_some_and(|v| v >= STRUCTURED_FROM);
         result(tool, outcome, structured)
     }
 
@@ -201,7 +222,9 @@ impl Server {
 fn describe(tool: &Tool) -> Value {
     let mut properties = Map::new();
     let mut required = Vec::new();
-    for param in tool.params {
+    // What only the command line does on its computer (reads a file) is not
+    // offered here (ADR-0023 §8).
+    for param in tool.params.iter().filter(|param| !param.cli_only) {
         let schema = match param.kind {
             Kind::Text | Kind::Words => json!({ "type": "string" }),
             Kind::Integer => json!({ "type": "integer" }),
@@ -210,6 +233,10 @@ fn describe(tool: &Tool) -> Value {
             Kind::People => json!({ "type": "array", "items": { "type": "string" } }),
             Kind::Time => json!({ "type": "string", "format": "date-time" }),
             Kind::OneOf(values) => json!({ "type": "string", "enum": values }),
+            Kind::Texts => json!({ "type": "array", "items": { "type": "string" } }),
+            Kind::Pairs => json!({ "type": "array", "items": {
+                "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2,
+            } }),
         };
         let mut schema = schema;
         schema["description"] = json!(param.help);
@@ -375,6 +402,32 @@ mod tests {
                 .unwrap()
                 .ends_with("Needs agent access: Read.")
         );
+
+        // Files: from stored messages only; what reads this computer's files is the CLI's.
+        let attach = listed.iter().find(|t| t["name"] == "attach").unwrap();
+        let fields = attach["inputSchema"]["properties"].as_object().unwrap();
+        let mut names: Vec<&String> = fields.keys().collect();
+        names.sort();
+        assert_eq!(
+            names,
+            ["draft_id", "file", "from_message"],
+            "no paths, no standard input"
+        );
+        let write = listed.iter().find(|t| t["name"] == "write").unwrap();
+        for local in ["attach", "attach_stream", "attach_from", "markdown_file"] {
+            assert!(write["inputSchema"]["properties"].get(local).is_none(), "{local}");
+        }
+        let path = server
+            .handle(json!({ "jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {
+                "name": "write",
+                "arguments": { "account_id": "a1", "attach": ["/home/ada/.ssh/id_ed25519"] },
+            } }))
+            .await
+            .unwrap();
+        assert_eq!(path["result"]["isError"], true, "refused, not dropped: {path}");
+        let said = path["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(said.starts_with("attach is for the `regards` command"), "{said}");
+        assert!(said.contains("`attach` (from_message and file)"), "{said}");
 
         let unknown = server
             .handle(json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": { "name": "hack" } }))

@@ -30,6 +30,10 @@ pub(crate) enum Kind {
     /// A moment: ISO 8601 (`2026-10-20T09:00:00Z`, `2026-10-20T11:00+02:00`).
     Time,
     OneOf(&'static [&'static str]),
+    /// Several texts (`--attach a.pdf b.pdf`, or the flag again).
+    Texts,
+    /// Two whole numbers, as often as wanted (`--attach-from 42 0 --attach-from 43 1`).
+    Pairs,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -39,6 +43,10 @@ pub(crate) struct Param {
     pub required: bool,
     /// On the command line, given without its name (`read 42`).
     pub positional: bool,
+    /// Only on the command line: the `regards` command does it on this
+    /// computer (reads a file) before asking Regards. The MCP server neither
+    /// lists nor takes it (ADR-0023 §8).
+    pub cli_only: bool,
     pub help: &'static str,
 }
 
@@ -48,6 +56,7 @@ const fn param(name: &'static str, kind: Kind, help: &'static str) -> Param {
         kind,
         required: false,
         positional: false,
+        cli_only: false,
         help,
     }
 }
@@ -58,6 +67,7 @@ const fn needed(name: &'static str, kind: Kind, help: &'static str) -> Param {
         kind,
         required: true,
         positional: false,
+        cli_only: false,
         help,
     }
 }
@@ -68,6 +78,31 @@ const fn first(name: &'static str, kind: Kind, help: &'static str) -> Param {
         kind,
         required: true,
         positional: true,
+        cli_only: false,
+        help,
+    }
+}
+
+/// A [`Param`] only the command line has, given with its name.
+const fn local(name: &'static str, kind: Kind, help: &'static str) -> Param {
+    Param {
+        name,
+        kind,
+        required: false,
+        positional: false,
+        cli_only: true,
+        help,
+    }
+}
+
+/// A [`Param`] only the command line has, given without its name.
+const fn local_rest(name: &'static str, kind: Kind, help: &'static str) -> Param {
+    Param {
+        name,
+        kind,
+        required: false,
+        positional: true,
+        cli_only: true,
         help,
     }
 }
@@ -110,6 +145,30 @@ macro_rules! markdown {
         )
     };
 }
+
+/// Files on this computer, which the command reads (ADR-0023 §8).
+const ATTACH: Param = local(
+    "attach",
+    Kind::Texts,
+    "Files on this computer to add: the command reads them and gives Regards their bytes. \
+     Not a file in Regards' own data folder. 25 MB in all.",
+);
+const ATTACH_STREAM: Param = local(
+    "attach_stream",
+    Kind::Text,
+    "Add what comes on standard input, as a file of this name.",
+);
+const ATTACH_FROM: Param = local(
+    "attach_from",
+    Kind::Pairs,
+    "Add a stored message's file, of the same account: the message's id, then the file's place \
+     in `read`'s `attachments`, counting from 0. Again for more.",
+);
+const MARKDOWN_FILE: Param = local(
+    "markdown_file",
+    Kind::Text,
+    "Read the Markdown from this file instead (`--markdown -` reads it from standard input).",
+);
 
 const LIMIT: Param = param("limit", Kind::Integer, "How many to list (default 50).");
 const BEFORE_ID: Param = param("before_id", Kind::Integer, "Go on from `next.id` of the page before.");
@@ -632,6 +691,10 @@ pub(crate) const TOOLS: &[Tool] = &[
                 Kind::Text,
                 markdown!("The text, formatted, instead of `body`."),
             ),
+            MARKDOWN_FILE,
+            ATTACH,
+            ATTACH_STREAM,
+            ATTACH_FROM,
         ],
         links: Links::Drafts,
         read_only: false,
@@ -646,6 +709,10 @@ pub(crate) const TOOLS: &[Tool] = &[
             MESSAGE,
             param("all", Kind::Flag, "Reply to everyone."),
             param("markdown", Kind::Text, markdown!("What you write, above the quote.")),
+            MARKDOWN_FILE,
+            ATTACH,
+            ATTACH_STREAM,
+            ATTACH_FROM,
         ],
         links: Links::Drafts,
         read_only: false,
@@ -662,6 +729,10 @@ pub(crate) const TOOLS: &[Tool] = &[
                 Kind::Text,
                 markdown!("What you write, above the forwarded message."),
             ),
+            MARKDOWN_FILE,
+            ATTACH,
+            ATTACH_STREAM,
+            ATTACH_FROM,
         ],
         links: Links::Drafts,
         read_only: false,
@@ -709,10 +780,63 @@ pub(crate) const TOOLS: &[Tool] = &[
             param("bcc", Kind::People, "New hidden copies."),
             param("subject", Kind::Text, "A new subject."),
             param("markdown", Kind::Text, markdown!("New words, for those `draft` gave.")),
+            MARKDOWN_FILE,
             param(
                 "if_unchanged_since",
                 Kind::Time,
                 "The draft's `updated_at`, as you read it: refused if it changed since.",
+            ),
+        ],
+        links: Links::Drafts,
+        read_only: false,
+    },
+    Tool {
+        name: "attach",
+        description: "Add a file to a draft: one of a stored message's files, of the same account \
+                      (`from_message`, and `file`, its place in `read`'s `attachments` counting from 0). \
+                      On the command line, also files on this computer, which the command reads. A draft \
+                      carrying a file an agent added is sent only once the person approves it.",
+        access: Access::Triage,
+        method: "draft.copy_file",
+        params: &[
+            DRAFT,
+            param(
+                "from_message",
+                Kind::Integer,
+                "The stored message the file is in (its id).",
+            ),
+            param(
+                "file",
+                Kind::Integer,
+                "Which of its files: its place in `read`'s `attachments`, counting from 0.",
+            ),
+            local_rest(
+                "paths",
+                Kind::Texts,
+                "Files on this computer to add: the command reads them and gives Regards their \
+                 bytes. Not a file in Regards' own data folder. 25 MB in all.",
+            ),
+            local(
+                "stream",
+                Kind::Text,
+                "Add what comes on standard input, as a file of this name.",
+            ),
+        ],
+        links: Links::Drafts,
+        read_only: false,
+    },
+    Tool {
+        name: "detach",
+        description: "Take a file off a draft: one an agent added (with `agent` in `draft`'s \
+                      `attachments`). The person's own files stay.",
+        access: Access::Triage,
+        method: "draft.detach",
+        params: &[
+            DRAFT,
+            first(
+                "attachment_id",
+                Kind::Integer,
+                "The file: its `id` in `draft`'s `attachments`.",
             ),
         ],
         links: Links::Drafts,
@@ -978,6 +1102,13 @@ pub(crate) fn request(tool: &Tool, args: &Map<String, Value>) -> Result<Value, S
                 "if_unchanged_since": time("if_unchanged_since")?,
             })
         }
+        "attach" => {
+            let (Some(message_id), Some(index)) = (number("from_message"), number("file")) else {
+                return Err("say which file: from_message and file".into());
+            };
+            json!({ "draft_id": number("draft_id"), "message_id": message_id, "index": index })
+        }
+        "detach" => json!({ "draft_id": number("draft_id"), "attachment_id": number("attachment_id") }),
         "send" => json!({ "id": number("draft_id"), "send_at": time("at")? }),
         "hold" => json!({ "id": number("hold_id") }),
         other => return Err(format!("no tool {other}")),
@@ -1038,12 +1169,19 @@ pub(crate) async fn run(client: &mut Client, tool: &Tool, args: &Map<String, Val
             }
             Outcome::Held(shape(held, Links::None))
         }
-        Err(ClientError::Rpc(error)) => Outcome::Failed {
+        Err(error) => failure(error),
+    }
+}
+
+/// A request that failed, as agents see it.
+pub(crate) fn failure(error: ClientError) -> Outcome {
+    match error {
+        ClientError::Rpc(error) => Outcome::Failed {
             code: error.code,
             message: error.message,
             data: error.data,
         },
-        Err(other) => Outcome::Failed {
+        other => Outcome::Failed {
             code: codes::INTERNAL_ERROR,
             message: other.to_string(),
             data: None,
@@ -1236,6 +1374,11 @@ mod tests {
             // With every parameter given, each tool builds a request.
             let mut given = Map::new();
             for param in tool.params {
+                assert!(
+                    !(param.cli_only && param.required),
+                    "{}: what the MCP server does not take is never needed",
+                    tool.name
+                );
                 let value = match param.kind {
                     Kind::Text | Kind::Words => json!("x"),
                     Kind::OneOf(values) => json!(values[0]),
@@ -1244,6 +1387,8 @@ mod tests {
                     Kind::Boolean | Kind::Flag => json!(true),
                     Kind::People => json!(["Bob <bob@example.test>"]),
                     Kind::Time => json!("2026-10-20T09:00:00Z"),
+                    Kind::Texts => json!(["x"]),
+                    Kind::Pairs => json!([[1, 0]]),
                 };
                 given.insert(param.name.into(), value);
             }
@@ -1294,6 +1439,8 @@ mod tests {
                     Kind::Boolean | Kind::Flag => json!(true),
                     Kind::People => json!(["Bob <bob@example.test>"]),
                     Kind::Time => json!("2026-10-20T09:00:00Z"),
+                    Kind::Texts => json!(["x"]),
+                    Kind::Pairs => json!([[1, 0]]),
                 };
                 given.insert(param.name.into(), value);
             }
@@ -1331,6 +1478,8 @@ mod tests {
                 methods::DRAFT_REPLY => reads::<DraftReplyParams>(name, request),
                 methods::DRAFT_UPDATE => reads::<DraftUpdateParams>(name, request),
                 methods::DRAFT_SEND => reads::<DraftSendParams>(name, request),
+                methods::DRAFT_COPY_FILE => reads::<DraftCopyFileParams>(name, request),
+                methods::DRAFT_DETACH => reads::<DraftDetachParams>(name, request),
                 methods::HOLD_GET => reads::<HoldRef>(name, request),
                 methods::ACCESS_ASK => reads::<AccessAskParams>(name, request),
                 methods::MEMORY_GET => reads::<MemoryParams>(name, request),

@@ -60,6 +60,15 @@ fn command(tool: &Tool) -> Command {
             Kind::People => arg.num_args(1..).value_parser(value_parser!(String)),
             Kind::Time => arg.value_parser(value_parser!(String)),
             Kind::OneOf(values) => arg.value_parser(values.to_vec()),
+            Kind::Texts => arg
+                .num_args(1..)
+                .action(ArgAction::Append)
+                .value_parser(value_parser!(String)),
+            Kind::Pairs => arg
+                .num_args(2)
+                .value_names(["MESSAGE", "FILE"])
+                .action(ArgAction::Append)
+                .value_parser(value_parser!(i64)),
         };
         command = command.arg(arg);
     }
@@ -89,9 +98,12 @@ pub(crate) fn parse(name: &str, matches: &ArgMatches) -> Option<(&'static Tool, 
                 .map(|ids| json!(ids.copied().collect::<Vec<_>>())),
             Kind::Boolean => matches.get_one::<bool>(param.name).map(|v| json!(v)),
             Kind::Flag => matches.get_flag(param.name).then_some(json!(true)),
-            Kind::People => matches
+            Kind::People | Kind::Texts => matches
                 .get_many::<String>(param.name)
-                .map(|people| json!(people.cloned().collect::<Vec<_>>())),
+                .map(|texts| json!(texts.cloned().collect::<Vec<_>>())),
+            Kind::Pairs => matches
+                .get_occurrences::<i64>(param.name)
+                .map(|pairs| json!(pairs.map(|pair| pair.copied().collect::<Vec<_>>()).collect::<Vec<_>>())),
         };
         if let Some(value) = value {
             args.insert(param.name.to_owned(), value);
@@ -279,13 +291,23 @@ fn human(tool: &Tool, result: &Value) -> String {
                 people(&draft["to"])
             )
         }),
-        "draft" | "write" | "reply" | "forward" | "send_again" | "edit" | "revise" => format!(
-            "Draft {}: “{}” to {}\n\n{}",
-            result["id"],
-            text(&result["subject"]),
-            people(&result["to"]),
-            text(&result["body"]).trim_end()
-        ),
+        "draft" | "write" | "reply" | "forward" | "send_again" | "edit" | "revise" | "attach" | "detach" => {
+            let mut out = format!(
+                "Draft {}: “{}” to {}\n\n{}",
+                result["id"],
+                text(&result["subject"]),
+                people(&result["to"]),
+                text(&result["body"]).trim_end()
+            );
+            if let Some(files) = result["attachments"].as_array().filter(|files| !files.is_empty()) {
+                let names: Vec<String> = files.iter().map(|file| text(&file["name"])).collect();
+                out.push_str(&format!("\n\nFiles: {}", names.join(", ")));
+                if files.iter().any(|file| file["agent"].is_object()) {
+                    out.push_str("\nAn agent added a file: sending it waits for approval in Regards.");
+                }
+            }
+            out
+        }
         "hold" => {
             let mut out = format!("{} — {}", text(&result["description"]), text(&result["status"]));
             if let Some(error) = result["error"].as_str() {
@@ -346,6 +368,50 @@ mod tests {
         let (tool, args) = parse(&name, &sub).unwrap();
         assert_eq!(tool.name, "write");
         assert_eq!(args["to"].as_array().unwrap().len(), 2);
+
+        // Files: several at once or the flag again; a stored message's, by two numbers.
+        let (name, sub) = matches(&[
+            "regards",
+            "write",
+            "--account-id",
+            "a1",
+            "--attach",
+            "a.pdf",
+            "b.pdf",
+            "--attach",
+            "c.pdf",
+            "--attach-from",
+            "42",
+            "0",
+            "--attach-from",
+            "43",
+            "1",
+            "--markdown-file",
+            "note.md",
+        ]);
+        let args = parse(&name, &sub).unwrap().1;
+        assert_eq!(args["attach"], json!(["a.pdf", "b.pdf", "c.pdf"]));
+        assert_eq!(args["attach_from"], json!([[42, 0], [43, 1]]));
+        assert_eq!(args["markdown_file"], "note.md");
+        let (name, sub) = matches(&["regards", "attach", "12", "a.pdf", "b.pdf", "--stream", "notes.txt"]);
+        let args = parse(&name, &sub).unwrap().1;
+        assert_eq!(
+            args,
+            json!({ "draft_id": 12, "paths": ["a.pdf", "b.pdf"], "stream": "notes.txt" })
+                .as_object()
+                .cloned()
+                .unwrap()
+        );
+        let (name, sub) = matches(&["regards", "detach", "12", "5"]);
+        assert_eq!(parse(&name, &sub).unwrap().1["attachment_id"], 5);
+        let half = Command::new("regards").subcommands(all()).try_get_matches_from([
+            "regards",
+            "reply",
+            "4",
+            "--attach-from",
+            "42",
+        ]);
+        assert!(half.is_err(), "a message and a file");
 
         let (name, sub) = matches(&["regards", "set-aside", "9", "--aside", "true"]);
         assert_eq!(parse(&name, &sub).unwrap().0.name, "set_aside");
@@ -415,6 +481,31 @@ mod tests {
         assert_eq!(
             human(ask, &json!({ "status": "pending", "message": "Asked." })),
             "Asked."
+        );
+    }
+
+    #[test]
+    fn a_draft_names_its_files_and_says_when_its_send_waits() {
+        let attach = tools::find("attach").unwrap();
+        let draft = |files: Value| {
+            human(
+                attach,
+                &json!({ "id": 7, "subject": "Figures", "to": [{ "name": null, "address": "bob@example.org" }],
+                         "body": "Here.\n", "attachments": files }),
+            )
+        };
+        assert_eq!(draft(json!([])), "Draft 7: “Figures” to bob@example.org\n\nHere.");
+        assert_eq!(
+            draft(json!([{ "id": 1, "name": "plan.pdf" }])),
+            "Draft 7: “Figures” to bob@example.org\n\nHere.\n\nFiles: plan.pdf"
+        );
+        let waits = draft(json!([{ "id": 1, "name": "plan.pdf" },
+                                  { "id": 2, "name": "report.pdf", "agent": { "kind": "upload" } }]));
+        assert!(
+            waits.ends_with(
+                "Files: plan.pdf, report.pdf\nAn agent added a file: sending it waits for approval in Regards."
+            ),
+            "{waits}"
         );
     }
 }
