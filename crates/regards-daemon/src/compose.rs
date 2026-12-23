@@ -12,8 +12,8 @@ use regards_ipc::protocol::{
     DraftAttachFileParams, DraftAttachImageParams, DraftAttachment, DraftCheckResult, DraftCreateParams,
     DraftDetachParams, DraftForwardParams, DraftImage, DraftImagesResult, DraftKept, DraftListParams, DraftListResult,
     DraftOffer, DraftRef, DraftReplyParams, DraftReviseParams, DraftSendParams, DraftSendResult, DraftSetFromParams,
-    DraftUpdateParams, DraftView, MessageRef, OutboxEntryView, OutboxListResult, OutboxRef, OutboxRescheduleParams,
-    OutboxState, OutboxUndoResult, RpcError, codes,
+    DraftUpdateParams, DraftView, FileOrigin, MessageRef, OutboxEntryView, OutboxListResult, OutboxRef,
+    OutboxRescheduleParams, OutboxState, OutboxUndoResult, RpcError, codes,
 };
 use regards_store::drafts::{self, Content, Draft, Edit};
 use regards_store::identities::{self, Identity};
@@ -36,7 +36,7 @@ const MAX_RECIPIENTS: usize = 100;
 /// Bodies larger than this are not a typed message.
 const MAX_BODY: usize = 2 * 1024 * 1024;
 /// Most mail servers take messages up to about 25 MB (attachments grow by a third in transit).
-const MAX_ATTACHMENTS: u64 = 25 * 1024 * 1024;
+pub(crate) const MAX_ATTACHMENTS: u64 = 25 * 1024 * 1024;
 /// An image in the text: at most this big …
 const MAX_IMAGE: u64 = 5 * 1024 * 1024;
 /// … and all of a draft's together, so they reach the editor in one piece.
@@ -456,6 +456,8 @@ pub(crate) async fn forward(state: &State, params: DraftForwardParams, by_person
     let formatted_original = regards_core::html::quotable(&source);
     // The original's files go too.
     let (text, files) = text_and_files(state, source).await?;
+    // An agent's forward: each one flagged as its (ADR-0023 §9).
+    let origin = (!by_person).then(|| copied_from(params.id));
     let forwarded = compose::forwarded_at(
         &text,
         original.from.as_ref(),
@@ -541,9 +543,7 @@ pub(crate) async fn forward(state: &State, params: DraftForwardParams, by_person
             };
             let id = drafts::create(tx, &found.account_id, &content, now)?;
             drafts::thread_forward(tx, id)?;
-            for (hash, name, mime, size) in &files {
-                drafts::attach(tx, id, hash, name, mime, *size)?;
-            }
+            attach_kept(tx, id, &files, origin.as_deref())?;
             if let (Some(formatted), Some((_, ids))) = (&formatted, &html) {
                 formatted.attach(tx, id, ids)?;
             }
@@ -565,6 +565,7 @@ pub(crate) async fn again(state: &State, params: MessageRef, by_person: bool) ->
     let original = headers::parse(&source);
     let formatted = regards_core::html::quotable(&source);
     let (text, files) = text_and_files(state, source).await?;
+    let origin = (!by_person).then(|| copied_from(params.id));
     let now = now_ms();
     let id = state
         .store
@@ -595,9 +596,7 @@ pub(crate) async fn again(state: &State, params: MessageRef, by_person: bool) ->
                 ..Content::default()
             };
             let id = drafts::create(tx, &account.id, &content, now)?;
-            for (hash, name, mime, size) in &files {
-                drafts::attach(tx, id, hash, name, mime, *size)?;
-            }
+            attach_kept(tx, id, &files, origin.as_deref())?;
             Ok(id)
         })
         .await
@@ -823,7 +822,9 @@ fn keep_draft(tx: &Transaction<'_>, id: i64) -> Result<Option<KeptDraft>, StoreE
     let Some(draft) = drafts::get(tx, id)? else {
         return Ok(None);
     };
-    let files = drafts::attachments(tx, id)?
+    let attached = drafts::attachments(tx, id)?;
+    let origins = attached.iter().map(|file| file.agent_origin.clone()).collect();
+    let files = attached
         .into_iter()
         .map(|file| (file.blob_hash, file.name, file.mime, file.size, file.content_id))
         .collect();
@@ -843,6 +844,7 @@ fn keep_draft(tx: &Transaction<'_>, id: i64) -> Result<Option<KeptDraft>, StoreE
         identity_id: draft.identity_id,
         offer_identity_id: draft.offer_identity_id,
         files,
+        origins,
         parts: draft.parts,
     }))
 }
@@ -868,6 +870,10 @@ pub(crate) struct KeptDraft {
     threaded_forward: bool,
     /// Blob, name, type, size, and Content-ID for an image in the text.
     files: Vec<(String, String, String, u64, Option<String>)>,
+    /// For each file, where from when an agent added it: still flagged once
+    /// the draft is back (ADR-0023 §9).
+    #[serde(default)]
+    origins: Vec<Option<String>>,
     /// What it was made of (ADR-0023 §5).
     #[serde(default)]
     parts: Option<String>,
@@ -905,10 +911,12 @@ pub(crate) fn restore_draft(tx: &Transaction<'_>, kept: &KeptDraft, now: i64) ->
     if kept.threaded_forward {
         drafts::thread_forward(tx, id)?;
     }
-    for (hash, name, mime, size, content_id) in &kept.files {
-        match content_id {
-            Some(cid) => drafts::attach_inline(tx, id, (hash, name, mime, *size), cid)?,
-            None => drafts::attach(tx, id, hash, name, mime, *size)?,
+    for (at, (hash, name, mime, size, content_id)) in kept.files.iter().enumerate() {
+        let file = (hash.as_str(), name.as_str(), mime.as_str(), *size);
+        match (content_id, kept.origins.get(at).cloned().flatten()) {
+            (Some(cid), _) => drafts::attach_inline(tx, id, file, cid)?,
+            (None, Some(origin)) => drafts::attach_by_agent(tx, id, file, &origin, false)?,
+            (None, None) => drafts::attach(tx, id, hash, name, mime, *size)?,
         };
     }
     Ok(Some(id))
@@ -1174,6 +1182,10 @@ pub(crate) async fn agent_send_window(state: &State, draft_id: i64) -> Result<Op
             let Some(window) = accounts::agent_send_window(conn, &draft.account_id)? else {
                 return Ok(None);
             };
+            // A file an agent added: the person sees it first (ADR-0023 §9).
+            if drafts::has_agent_files(conn, draft_id)? {
+                return Ok(None);
+            }
             // The same message asked again within a day: the person looks first.
             let since = now - agent_sends::REPEAT_WITHIN_MS;
             let fingerprint = agent_sends::fingerprint(&draft);
@@ -1330,6 +1342,17 @@ pub(crate) async fn reschedule(state: &Arc<State>, params: OutboxRescheduleParam
 /// A file kept for a draft: its blob, name, type and size.
 pub(crate) type KeptFile = (String, String, String, u64);
 
+/// Put kept files on a draft; `origin`: an agent's action put them there.
+fn attach_kept(tx: &Transaction<'_>, id: i64, files: &[KeptFile], origin: Option<&str>) -> Result<(), StoreError> {
+    for (hash, name, mime, size) in files {
+        match origin {
+            Some(origin) => drafts::attach_by_agent(tx, id, (hash, name, mime, *size), origin, false)?,
+            None => drafts::attach(tx, id, hash, name, mime, *size)?,
+        };
+    }
+    Ok(())
+}
+
 /// A message's text, and its files kept in blobs/ like attached ones (up to
 /// the usual limit), for a draft made from it (a forward, a draft picked up).
 pub(crate) async fn text_and_files(state: &State, source: Vec<u8>) -> Result<(String, Vec<KeptFile>), RpcError> {
@@ -1370,6 +1393,10 @@ pub(crate) async fn draft_copy(state: &State, id: i64) -> Result<Option<(String,
             };
             if draft.sending || draft.updated_at != version {
                 return Ok(None); // Changed since the files were read: next time.
+            }
+            // Not before the person approves a file an agent added (ADR-0023 §9).
+            if drafts::has_agent_files(tx, id)? {
+                return Ok(None);
             }
             let account =
                 accounts::get(tx, &draft.account_id)?.ok_or_else(|| StoreError::Conflict("no such account".into()))?;
@@ -2284,6 +2311,7 @@ fn draft_view(
                 mime: file.mime,
                 size: file.size,
                 content_id: file.content_id,
+                agent: file.agent_origin.as_deref().map(origin_of),
             })
             .collect(),
         id: draft.id,
@@ -2303,6 +2331,17 @@ fn draft_view(
         sending: draft.sending,
         offer,
     }
+}
+
+/// Where a file an agent added came from, as stored. One that does not
+/// read is still an agent's: an upload, of an origin it did not say.
+fn origin_of(stored: &str) -> FileOrigin {
+    serde_json::from_str(stored).unwrap_or(FileOrigin::Upload { said: None })
+}
+
+/// How a file an agent copied from a stored message is flagged.
+fn copied_from(message_id: i64) -> String {
+    serde_json::to_string(&FileOrigin::Message { message_id }).expect("an origin always serializes")
 }
 
 fn entry_view(entry: Entry) -> OutboxEntryView {
@@ -2347,7 +2386,7 @@ fn check_content(to: &[Person], cc: &[Person], bcc: &[Person], body: &str) -> Re
     Ok(())
 }
 
-fn conflict(error: StoreError) -> RpcError {
+pub(crate) fn conflict(error: StoreError) -> RpcError {
     match error {
         StoreError::Conflict(message) => RpcError::new(codes::CONFLICT, message),
         other => crate::session::internal(other),
@@ -2500,6 +2539,7 @@ mod tests {
             mime: "image/png".into(),
             size: 8,
             content_id: Some("kept@regards".into()),
+            agent_origin: None,
         }];
         let (html, ids) = formatted
             .draft_html(&kept, |own| compose::signed_html(&body, &formatted.text, own))

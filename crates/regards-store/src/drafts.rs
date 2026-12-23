@@ -349,6 +349,8 @@ pub struct Attachment {
     pub size: u64,
     /// An image in the text, which the HTML refers to as `cid:`.
     pub content_id: Option<String>,
+    /// Added by an agent: where from, as JSON the daemon reads (ADR-0023 §9).
+    pub agent_origin: Option<String>,
 }
 
 /// Attach a stored blob. Refused while the draft is being sent.
@@ -360,7 +362,7 @@ pub fn attach(
     mime: &str,
     size: u64,
 ) -> Result<i64, StoreError> {
-    attach_as(tx, draft_id, blob_hash, name, mime, size, None)
+    attach_as(tx, draft_id, (blob_hash, name, mime, size), None, None)
 }
 
 /// [`attach`] an image for the draft's text, by its Content-ID.
@@ -370,24 +372,65 @@ pub fn attach_inline(
     file: (&str, &str, &str, u64),
     content_id: &str,
 ) -> Result<i64, StoreError> {
-    let (blob_hash, name, mime, size) = file;
-    attach_as(tx, draft_id, blob_hash, name, mime, size, Some(content_id))
+    attach_as(tx, draft_id, file, Some(content_id), None)
+}
+
+/// [`attach`] a file an agent added (ADR-0023 §9), `origin` saying where
+/// from (JSON, which the daemon reads). `uploaded`: the agent sent its
+/// bytes, which count towards the draft's [`agent_uploaded`] bytes.
+pub fn attach_by_agent(
+    tx: &Transaction<'_>,
+    draft_id: i64,
+    file: (&str, &str, &str, u64),
+    origin: &str,
+    uploaded: bool,
+) -> Result<i64, StoreError> {
+    let id = attach_as(tx, draft_id, file, None, Some(origin))?;
+    if uploaded {
+        tx.execute(
+            "UPDATE drafts SET agent_upload_bytes = agent_upload_bytes + ?2 WHERE id = ?1",
+            params![draft_id, file.3 as i64],
+        )?;
+    }
+    Ok(id)
+}
+
+/// The bytes agents have uploaded to a draft, files taken off since
+/// included; `None` if there is no such draft.
+pub fn agent_uploaded(conn: &Connection, draft_id: i64) -> Result<Option<u64>, StoreError> {
+    Ok(conn
+        .query_row(
+            "SELECT agent_upload_bytes FROM drafts WHERE id = ?1",
+            [draft_id],
+            |row| row.get::<_, i64>(0),
+        )
+        .optional()?
+        .map(|bytes| bytes as u64))
+}
+
+/// Whether a file an agent added is on the draft: then its send waits for
+/// the person, and it is not copied to the server's Drafts folder.
+pub fn has_agent_files(conn: &Connection, draft_id: i64) -> Result<bool, StoreError> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM draft_attachments WHERE draft_id = ?1 AND agent_origin IS NOT NULL)",
+        [draft_id],
+        |row| row.get(0),
+    )?)
 }
 
 fn attach_as(
     tx: &Transaction<'_>,
     draft_id: i64,
-    blob_hash: &str,
-    name: &str,
-    mime: &str,
-    size: u64,
+    file: (&str, &str, &str, u64),
     content_id: Option<&str>,
+    agent_origin: Option<&str>,
 ) -> Result<i64, StoreError> {
+    let (blob_hash, name, mime, size) = file;
     editable(tx, draft_id)?;
     tx.execute(
-        "INSERT INTO draft_attachments (draft_id, blob_hash, name, mime, size, content_id, added_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, CAST(unixepoch('subsec') * 1000 AS INTEGER))",
-        params![draft_id, blob_hash, name, mime, size as i64, content_id],
+        "INSERT INTO draft_attachments (draft_id, blob_hash, name, mime, size, content_id, agent_origin, added_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, CAST(unixepoch('subsec') * 1000 AS INTEGER))",
+        params![draft_id, blob_hash, name, mime, size as i64, content_id, agent_origin],
     )?;
     tx.execute(
         "UPDATE drafts SET updated_at = updated_at + 1 WHERE id = ?1",
@@ -445,7 +488,8 @@ pub fn drop_unused_images(
 /// A draft's files, in the order they were attached.
 pub fn attachments(conn: &Connection, draft_id: i64) -> Result<Vec<Attachment>, StoreError> {
     let mut statement = conn.prepare_cached(
-        "SELECT id, blob_hash, name, mime, size, content_id FROM draft_attachments WHERE draft_id = ?1 ORDER BY id",
+        "SELECT id, blob_hash, name, mime, size, content_id, agent_origin FROM draft_attachments \
+         WHERE draft_id = ?1 ORDER BY id",
     )?;
     let rows = statement
         .query_map([draft_id], |row| {
@@ -456,6 +500,7 @@ pub fn attachments(conn: &Connection, draft_id: i64) -> Result<Vec<Attachment>, 
                 mime: row.get(3)?,
                 size: row.get::<_, i64>(4)? as u64,
                 content_id: row.get(5)?,
+                agent_origin: row.get(6)?,
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;

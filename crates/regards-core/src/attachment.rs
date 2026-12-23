@@ -376,6 +376,45 @@ fn looks_like_svg(data: &[u8]) -> bool {
     start.starts_with('<') && start.contains("<svg")
 }
 
+/// Types told by a file's first bytes, and those of formats made of a ZIP.
+const BY_BYTES: &[&str] = &[
+    "image/png",
+    "image/jpeg",
+    "image/gif",
+    "image/webp",
+    "application/pdf",
+    "application/zip",
+];
+const IN_A_ZIP: &[&str] = &[
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "application/vnd.oasis.opendocument.text",
+    "application/vnd.oasis.opendocument.spreadsheet",
+];
+
+/// The media type of a file an agent sends (ADR-0023 §10): from its first
+/// bytes where they say it (PNG, JPEG, GIF, WebP, PDF, ZIP), else from its
+/// name. A name claiming one of those that the bytes are not gets
+/// `application/octet-stream`; a ZIP keeps the type of a format made of
+/// one (Word, Excel, OpenDocument…) that its name says.
+pub fn sent_type(name: &str, data: &[u8]) -> &'static str {
+    let by_name = crate::compose::guess_mime(name);
+    // SVG is text: its name says it.
+    let by_bytes = match image_type(data) {
+        Some(image) if image != "image/svg+xml" => Some(image),
+        _ if data.starts_with(b"%PDF-") => Some("application/pdf"),
+        _ if data.starts_with(b"PK\x03\x04") || data.starts_with(b"PK\x05\x06") => Some("application/zip"),
+        _ => None,
+    };
+    match by_bytes {
+        Some("application/zip") if IN_A_ZIP.contains(&by_name) => by_name,
+        Some(found) => found,
+        None if BY_BYTES.contains(&by_name) || IN_A_ZIP.contains(&by_name) => "application/octet-stream",
+        None => by_name,
+    }
+}
+
 /// What the app can show of an attachment by itself: an image when its bytes
 /// are one and its name agrees, text when its name says so and its bytes
 /// hold no NUL.
@@ -515,5 +554,27 @@ mod tests {
         assert_eq!(preview(Some("notes.txt"), "text/plain", b"he\0llo"), None);
         assert_eq!(preview(Some("report.pdf"), "application/pdf", b"%PDF-1.7"), None);
         assert_eq!(preview(Some("script.js"), "text/javascript", b"alert(1)"), None);
+    }
+
+    #[test]
+    fn a_sent_file_is_typed_by_its_bytes_where_they_say_it() {
+        // The bytes win over the name.
+        assert_eq!(sent_type("photo.pdf", b"\x89PNG\r\n\x1a\n...."), "image/png");
+        assert_eq!(sent_type("report", b"%PDF-1.7\n"), "application/pdf");
+        assert_eq!(sent_type("x.txt", b"GIF89a.."), "image/gif");
+        // A name claiming such a type the bytes are not.
+        assert_eq!(sent_type("invoice.pdf", b"MZ\x90\0"), "application/octet-stream");
+        assert_eq!(sent_type("cat.jpg", b"<html>"), "application/octet-stream");
+        // A ZIP: its name's format when that is made of one.
+        assert_eq!(
+            sent_type("plan.docx", b"PK\x03\x04...."),
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        );
+        assert_eq!(sent_type("plan.exe", b"PK\x03\x04...."), "application/zip");
+        assert_eq!(sent_type("plan.docx", b"{\\rtf1"), "application/octet-stream");
+        // Else the name.
+        assert_eq!(sent_type("notes.txt", b"hello"), "text/plain");
+        assert_eq!(sent_type("logo.svg", b"<svg xmlns=\"\"/>"), "image/svg+xml");
+        assert_eq!(sent_type("data.bin", b"\0\x01"), "application/octet-stream");
     }
 }

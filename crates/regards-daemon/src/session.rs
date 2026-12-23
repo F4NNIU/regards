@@ -2,22 +2,22 @@
 
 use crate::{
     State, access, access_requests, accounts, actions, agents, assistant, attachments, audit, compose, contacts,
-    context, discover, draft_sync, erase, folders, holds, identities, invitations, labels, mail, notes, notices, oauth,
-    people, prefetch, queue, routes, rules, saved, scheduler, signatures, smart, special, templates, unsubscribe,
-    voice,
+    context, discover, draft_sync, erase, files, folders, holds, identities, invitations, labels, mail, notes, notices,
+    oauth, people, prefetch, queue, routes, rules, saved, scheduler, signatures, smart, special, templates,
+    unsubscribe, voice,
 };
 use regards_core::agents::Access;
 use regards_core::build_info::{BUILD_ID, VERSION};
 use regards_ipc::framing::{self, FrameError};
 use regards_ipc::protocol::{
-    AccountRef, AsideParams, AttachmentRef, ChangesNotification, ClientKind, ContactsSearchParams, DraftCreateParams,
-    DraftForwardParams, DraftListParams, DraftRef, DraftReplyParams, DraftReviseParams, DraftSendParams,
-    DraftSetFromParams, DraftUpdateParams, HealthResult, HelloParams, HelloResult, HoldRef, JSONRPC, MemoryParams,
-    MessageHtmlParams, MessageIds, MessageListParams, MessageRef, MoveParams, MuteParams, NoteAddParams,
-    NoteListParams, NoteRef, Notification, PROTOCOL_VERSIONS, PeopleSuggestParams, PinParams, Principal,
-    PriorityParams, RemindParams, Request, Response, RpcError, SearchParams, SenderBlockParams, SenderSetParams,
-    ServerStatusParams, SetFlagsParams, SetLabelsParams, SignatureSuggestParams, SnoozeParams, ViewParams,
-    VoiceSuggestParams, codes, methods, negotiate, notifications,
+    AccountRef, AsideParams, AttachmentRef, ChangesNotification, ClientKind, ContactsSearchParams, DraftAddFileParams,
+    DraftCopyFileParams, DraftCreateParams, DraftDetachParams, DraftForwardParams, DraftListParams, DraftRef,
+    DraftReplyParams, DraftReviseParams, DraftSendParams, DraftSetFromParams, DraftUpdateParams, HealthResult,
+    HelloParams, HelloResult, HoldRef, JSONRPC, MemoryParams, MessageHtmlParams, MessageIds, MessageListParams,
+    MessageRef, MoveParams, MuteParams, NoteAddParams, NoteListParams, NoteRef, Notification, PROTOCOL_VERSIONS,
+    PeopleSuggestParams, PinParams, Principal, PriorityParams, RemindParams, Request, Response, RpcError, SearchParams,
+    SenderBlockParams, SenderSetParams, ServerStatusParams, SetFlagsParams, SetLabelsParams, SignatureSuggestParams,
+    SnoozeParams, ViewParams, VoiceSuggestParams, codes, methods, negotiate, notifications,
 };
 use regards_ipc::transport::Stream;
 use regards_store::holds::Reason;
@@ -52,6 +52,11 @@ struct Session {
     feed: Option<watch::Receiver<ChangesNotification>>,
     /// For an agent that said which app it runs in: listed while connected.
     app: Option<agents::AppSeen>,
+    /// Files being sent in parts (ADR-0023 §8), dropped with the connection.
+    uploads: files::Uploads,
+    /// The file an agent's request put on a draft: its name, size, SHA-256
+    /// and origin, kept with the request in the agents' activity (§10).
+    added: Option<Value>,
 }
 
 /// What woke the session up.
@@ -74,6 +79,8 @@ pub(crate) async fn run(stream: Stream, state: Arc<State>) -> Result<(), FrameEr
         limits: crate::limits::Limits::new(),
         feed: None,
         app: None,
+        uploads: files::Uploads::default(),
+        added: None,
     };
 
     // Set once an agent has said hello: it changes when agents are sent away.
@@ -188,6 +195,7 @@ impl Session {
                 None => self.dispatch(&request).await,
             }
         };
+        let added = self.added.take();
         // Everything an agent asks, but the handshake, is kept (ADR-0012 §4).
         if let (Some(session), Some(client)) = (&self.agent_session, self.client)
             && request.method != methods::HELLO
@@ -208,11 +216,20 @@ impl Session {
                 Ok(result) => actions::keep_undo_for_agent(&self.state, result).await,
                 Err(_) => None,
             };
+            // A file it put on a draft is kept with what it asked.
+            let kept_params = match (added, &request.params) {
+                (Some(added), Value::Object(asked)) => {
+                    let mut asked = asked.clone();
+                    asked.insert("added".to_owned(), added);
+                    Some(Value::Object(asked))
+                }
+                _ => None,
+            };
             let answered = audit::Answered {
                 session,
                 client,
                 method: &request.method,
-                params: &request.params,
+                params: kept_params.as_ref().unwrap_or(&request.params),
                 checked,
                 error: outcome.as_ref().err(),
                 duration: started.elapsed(),
@@ -591,8 +608,32 @@ impl Session {
                 compose::attach_file(&self.state, params(request)?).await
             }
             methods::DRAFT_DETACH => {
-                self.require_ui()?;
-                compose::detach(&self.state, params(request)?).await
+                let params: DraftDetachParams = params(request)?;
+                if self.is_ui() {
+                    return compose::detach(&self.state, params).await;
+                }
+                // An agent takes off only what an agent added (ADR-0023 §8).
+                self.allow_draft(Access::Triage, params.draft_id).await?;
+                let result = boxed(|| files::detach_for_agent(&self.state, params)).await?;
+                let of = context::Of::draft_in(&result);
+                Ok(self.with_context(result, of).await)
+            }
+            methods::DRAFT_ADD_FILE => {
+                let params: DraftAddFileParams = params(request)?;
+                self.allow_draft(Access::Triage, params.draft_id).await?;
+                let by_person = self.is_ui();
+                let (result, added) = boxed(|| files::add(&self.state, &mut self.uploads, params, by_person)).await?;
+                self.added = added;
+                Ok(result)
+            }
+            methods::DRAFT_COPY_FILE => {
+                let params: DraftCopyFileParams = params(request)?;
+                self.allow_message(Access::Read, params.message_id).await?;
+                self.allow_draft(Access::Triage, params.draft_id).await?;
+                let (result, added) = boxed(|| files::copy(&self.state, params, self.is_ui())).await?;
+                self.added = Some(added);
+                let of = context::Of::draft_in(&result);
+                Ok(self.with_context(result, of).await)
             }
             methods::DRAFT_ELSEWHERE => {
                 self.require_ui()?;

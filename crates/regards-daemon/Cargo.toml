@@ -19,6 +19,8 @@ regards-vault.workspace = true
 serde.workspace = true
 rusqlite.workspace = true
 serde_json.workspace = true
+# The SHA-256 of files agents send (ADR-0023 §8).
+sha2.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
@@ -28,7 +30,6 @@ mail-parser.workspace = true
 bytes.workspace = true
 futures-util.workspace = true
 rcgen.workspace = true
-sha2.workspace = true
 tempfile.workspace = true
 tokio-rustls.workspace = true
 

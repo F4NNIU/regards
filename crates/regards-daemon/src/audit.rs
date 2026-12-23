@@ -80,7 +80,8 @@ pub(crate) fn client_name(client: ClientKind) -> &'static str {
     }
 }
 
-/// The parameters as kept: secrets taken out, cut short when long.
+/// The parameters as kept: secrets taken out, a file's bytes too (its name,
+/// size, SHA-256 and origin stay: ADR-0023 §10), cut short when long.
 fn kept_args(params: &Value) -> String {
     fn scrub(value: &mut Value) {
         match value {
@@ -89,6 +90,8 @@ fn kept_args(params: &Value) -> String {
                     let key = key.to_ascii_lowercase();
                     if ["password", "secret", "token"].iter().any(|word| key.contains(word)) {
                         *field = json!("[removed]");
+                    } else if let (true, Value::String(data)) = (key == "data", &field) {
+                        *field = json!(format!("[{} characters]", data.len()));
                     } else {
                         scrub(field);
                     }
@@ -210,5 +213,23 @@ mod tests {
         let parsed: Value = serde_json::from_str(&long).unwrap();
         assert!(parsed["cut"].as_str().unwrap().ends_with('…'));
         assert!(long.len() < MAX_ARGS + 100);
+    }
+
+    #[test]
+    fn a_file_is_kept_without_its_bytes() {
+        let sha256 = "ab".repeat(32);
+        let kept = kept_args(&json!({
+            "draft_id": 4,
+            "name": "report.pdf",
+            "size": 6_000_000,
+            "sha256": sha256,
+            "origin": "~/Documents/report.pdf",
+            "data": "JVBERi0".repeat(1_000),
+        }));
+        let parsed: Value = serde_json::from_str(&kept).unwrap();
+        assert_eq!(parsed["data"], "[7000 characters]");
+        assert_eq!(parsed["sha256"], sha256);
+        assert_eq!(parsed["origin"], "~/Documents/report.pdf");
+        assert_eq!(parsed["size"], 6_000_000);
     }
 }
