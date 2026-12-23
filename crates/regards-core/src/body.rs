@@ -54,6 +54,7 @@ pub const PREVIEW_CHARS: usize = 200;
 /// The start of a message's text for its row in a list, from the first
 /// octets of its text part as stored (`encoding`: its transfer encoding, so
 /// base64 or quoted-printable, which may be cut anywhere). Quoted lines go,
+/// plain text is read as the Markdown it may be ([`markdown_words`]),
 /// whitespace (and the invisible padding of newsletter previews) collapses.
 pub fn preview(start: &[u8], encoding: &str, charset: Option<&str>, html: bool) -> String {
     let mut part = format!(
@@ -74,22 +75,83 @@ pub fn preview(start: &[u8], encoding: &str, charset: Option<&str>, html: bool) 
         .parse(&part)
         .and_then(|message| message.body_text(0).map(|text| text.into_owned()))
         .unwrap_or_default();
+    let unquoted = text
+        .lines()
+        .filter(|line| !line.trim_start().starts_with('>'))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let words = if html { unquoted } else { markdown_words(&unquoted) };
     let mut out = String::new();
-    for line in text.lines().filter(|line| !line.trim_start().starts_with('>')) {
-        for word in line
-            .split(|c: char| c.is_whitespace() || is_padding(c))
-            .filter(|w| !w.is_empty())
-        {
-            if !out.is_empty() {
-                out.push(' ');
-            }
-            out.push_str(word);
+    for word in words
+        .split(|c: char| c.is_whitespace() || is_padding(c))
+        .filter(|w| !w.is_empty())
+    {
+        if !out.is_empty() {
+            out.push(' ');
         }
+        out.push_str(word);
         if out.chars().count() >= PREVIEW_CHARS {
             break;
         }
     }
     out.chars().take(PREVIEW_CHARS).collect()
+}
+
+/// Plain text read as Markdown, which is how mail sent from Markdown
+/// templates (Laravel's, GitHub's notifications…) writes its text version:
+/// a link shows its words, not `[words](address)`, a title loses its `#`,
+/// emphasis its stars, a code block its fences, an image goes. Text that is
+/// not Markdown reads the same, but for a bullet's dash and a separator line.
+/// What CommonMark would hide but a reader of plain text sees stays as
+/// written: tags (`<b>`), `<address>` links and `[1]` footnote marks.
+fn markdown_words(text: &str) -> String {
+    use pulldown_cmark::{Event, LinkType, Parser, Tag, TagEnd};
+    let mut out = String::new();
+    // Each open list's next number; `None` for bullets.
+    let mut lists: Vec<Option<u64>> = Vec::new();
+    // For each open link, what closes it as written.
+    let mut links: Vec<&str> = Vec::new();
+    let mut images = 0usize;
+    for event in Parser::new(text) {
+        match event {
+            Event::Start(Tag::Image { .. }) => images += 1,
+            Event::End(TagEnd::Image) => images = images.saturating_sub(1),
+            _ if images > 0 => {}
+            Event::Text(text) | Event::Code(text) | Event::Html(text) | Event::InlineHtml(text) => out.push_str(&text),
+            Event::SoftBreak | Event::HardBreak | Event::Rule => out.push('\n'),
+            Event::Start(Tag::List(first)) => lists.push(first),
+            Event::End(TagEnd::List(_)) => {
+                lists.pop();
+            }
+            Event::Start(Tag::Item) => {
+                out.push('\n');
+                if let Some(Some(number)) = lists.last_mut() {
+                    out.push_str(&format!("{number}. "));
+                    *number += 1;
+                }
+            }
+            Event::Start(Tag::Link { link_type, .. }) => {
+                let (open, close) = match link_type {
+                    LinkType::Shortcut => ("[", "]"),
+                    LinkType::Autolink | LinkType::Email => ("<", ">"),
+                    _ => ("", ""),
+                };
+                out.push_str(open);
+                links.push(close);
+            }
+            Event::End(TagEnd::Link) => out.push_str(links.pop().unwrap_or_default()),
+            Event::End(
+                TagEnd::Paragraph
+                | TagEnd::Heading(_)
+                | TagEnd::BlockQuote(_)
+                | TagEnd::CodeBlock
+                | TagEnd::HtmlBlock
+                | TagEnd::Item,
+            ) => out.push('\n'),
+            _ => {}
+        }
+    }
+    out
 }
 
 /// Characters newsletters use to pad their preview text: invisible here.
@@ -329,6 +391,44 @@ mod tests {
         assert_eq!(
             preview(long.as_bytes(), "7bit", None, false).chars().count(),
             PREVIEW_CHARS
+        );
+    }
+
+    #[test]
+    fn previews_read_a_text_version_written_in_markdown() {
+        // As a Markdown mail template writes its text version.
+        let template = "[Acme](https://id.acme.example)\n\n# Confirm your address\n\n\
+                        Welcome to **Acme**! Please _confirm_ it within `24h`.\n\n\
+                        ![logo](https://acme.example/logo.png)\n\n\
+                        Confirm: https://acme.example/confirm?token=a_b_c\n";
+        assert_eq!(
+            preview(template.as_bytes(), "7bit", None, false),
+            "Acme Confirm your address Welcome to Acme! Please confirm it within 24h. \
+             Confirm: https://acme.example/confirm?token=a_b_c"
+        );
+        // A notification quoting a comment: fences, lists, a reference link.
+        let comment = "Looks good, see [the guide][g].\n\n```rust\nlet x = 1;\n```\n\n\
+                       1. first\n2. second\n\n- one\n- two\n\n[g]: https://example.com/guide\n";
+        assert_eq!(
+            preview(comment.as_bytes(), "7bit", None, false),
+            "Looks good, see the guide. let x = 1; 1. first 2. second one two"
+        );
+        // The same reading in an HTML part's text would change what it says.
+        assert_eq!(
+            preview(b"<p>[not](a link) **here**</p>", "7bit", None, true),
+            "[not](a link) **here**"
+        );
+    }
+
+    #[test]
+    fn plain_text_that_is_not_markdown_reads_as_written() {
+        let plain = "Hi Sam,\n\nIt costs 5 * 3 = 15 CHF, see file_name_v2.txt in C:\\Users\\sam.\n\
+                     Bob <bob@example.net> said <b>no</b> & left [1].\n\
+                     #hashtag 2) done\n\n[1]: https://example.com/notes\n";
+        assert_eq!(
+            preview(plain.as_bytes(), "7bit", None, false),
+            "Hi Sam, It costs 5 * 3 = 15 CHF, see file_name_v2.txt in C:\\Users\\sam. \
+             Bob <bob@example.net> said <b>no</b> & left [1]. #hashtag 2) done"
         );
     }
 }

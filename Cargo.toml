@@ -43,10 +43,15 @@ futures-util = { version = "0.3", default-features = false, features = ["sink", 
 getrandom = "0.4"
 # DNS for finding an address's mail servers (MX, SRV); the system's resolvers.
 hickory-resolver = { version = "=0.26.4", default-features = false, features = ["system-config", "tokio"] }
+# The HTML tokenizer ammonia already uses: the plain text of written HTML.
+html5ever = "0.40.1"
 keyring-core = "1"
 libc = "0.2"
 mail-builder = { version = "2", default-features = false }
 mail-parser = { version = "0.11", default-features = false, features = ["full_encoding"] }
+# Markdown: the previews of plain-text parts written in it, and what agents
+# write in it (ADR-0023). Our own code writes the HTML, not its `html` feature.
+pulldown-cmark = { version = "0.13.6", default-features = false }
 # The settings file a mail provider publishes (Thunderbird's autoconfig format).
 quick-xml = "0.42"
 rusqlite = { version = "0.41", features = ["bundled", "functions"] }

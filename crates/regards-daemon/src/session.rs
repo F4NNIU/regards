@@ -11,13 +11,13 @@ use regards_core::build_info::{BUILD_ID, VERSION};
 use regards_ipc::framing::{self, FrameError};
 use regards_ipc::protocol::{
     AccountRef, AsideParams, AttachmentRef, ChangesNotification, ClientKind, ContactsSearchParams, DraftCreateParams,
-    DraftForwardParams, DraftListParams, DraftRef, DraftReplyParams, DraftSendParams, DraftSetFromParams,
-    DraftUpdateParams, HealthResult, HelloParams, HelloResult, HoldRef, JSONRPC, MemoryParams, MessageHtmlParams,
-    MessageIds, MessageListParams, MessageRef, MoveParams, MuteParams, NoteAddParams, NoteListParams, NoteRef,
-    Notification, PROTOCOL_VERSIONS, PeopleSuggestParams, PinParams, Principal, PriorityParams, RemindParams, Request,
-    Response, RpcError, SearchParams, SenderBlockParams, SenderSetParams, ServerStatusParams, SetFlagsParams,
-    SetLabelsParams, SignatureSuggestParams, SnoozeParams, ViewParams, VoiceSuggestParams, codes, methods, negotiate,
-    notifications,
+    DraftForwardParams, DraftListParams, DraftRef, DraftReplyParams, DraftReviseParams, DraftSendParams,
+    DraftSetFromParams, DraftUpdateParams, HealthResult, HelloParams, HelloResult, HoldRef, JSONRPC, MemoryParams,
+    MessageHtmlParams, MessageIds, MessageListParams, MessageRef, MoveParams, MuteParams, NoteAddParams,
+    NoteListParams, NoteRef, Notification, PROTOCOL_VERSIONS, PeopleSuggestParams, PinParams, Principal,
+    PriorityParams, RemindParams, Request, Response, RpcError, SearchParams, SenderBlockParams, SenderSetParams,
+    ServerStatusParams, SetFlagsParams, SetLabelsParams, SignatureSuggestParams, SnoozeParams, ViewParams,
+    VoiceSuggestParams, codes, methods, negotiate, notifications,
 };
 use regards_ipc::transport::Stream;
 use regards_store::holds::Reason;
@@ -546,8 +546,21 @@ impl Session {
             }
             methods::DRAFT_UPDATE => {
                 let params: DraftUpdateParams = params(request)?;
+                // Formatted text comes from the person's composer only: an
+                // agent writes text, which Regards formats, so nothing it
+                // sends can hide words from the person (ADR-0012).
+                if params.html.is_some() {
+                    self.require_ui()?;
+                }
                 self.allow_draft(Access::Triage, params.id).await?;
                 let result = compose::update(&self.state, params, self.is_ui()).await?;
+                let of = context::Of::draft_in(&result);
+                Ok(self.with_context(result, of).await)
+            }
+            methods::DRAFT_REVISE => {
+                let params: DraftReviseParams = params(request)?;
+                self.allow_draft(Access::Triage, params.id).await?;
+                let result = compose::revise(&self.state, params, self.is_ui()).await?;
                 let of = context::Of::draft_in(&result);
                 Ok(self.with_context(result, of).await)
             }
