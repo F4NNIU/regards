@@ -26,11 +26,14 @@ pub struct Due {
 
 /// Drafts whose copy is missing or older than they are, changed at least
 /// `quiet_ms` ago, of accounts that have a Drafts folder; oldest first.
+/// Not one carrying a file an agent added: none leaves before the person
+/// approves it (ADR-0023 §9).
 pub fn due(conn: &Connection, now: i64, quiet_ms: i64, limit: u32) -> Result<Vec<Due>, StoreError> {
     let mut statement = conn.prepare_cached(
         "SELECT d.id, d.account_id, d.updated_at FROM drafts d \
          WHERE (d.uploaded_at IS NULL OR d.uploaded_at != d.updated_at) AND d.updated_at <= ?1 - ?2 \
          AND NOT EXISTS (SELECT 1 FROM outbox o WHERE o.draft_id = d.id) \
+         AND NOT EXISTS (SELECT 1 FROM draft_attachments a WHERE a.draft_id = d.id AND a.agent_origin IS NOT NULL) \
          AND EXISTS (SELECT 1 FROM mailboxes b WHERE b.account_id = d.account_id AND b.role = 'drafts') \
          ORDER BY d.updated_at LIMIT ?3",
     )?;
@@ -317,6 +320,42 @@ mod tests {
             body: "Half written".into(),
             ..Content::default()
         }
+    }
+
+    #[tokio::test]
+    async fn a_draft_carrying_a_file_an_agent_added_stays_off_the_server() {
+        let (_temp, store, account, _folder) = fixture().await;
+        let a = account.clone();
+        let (draft, file) = store
+            .write(move |tx| {
+                let draft = drafts::create(tx, &a, &content("Report"), 1_000)?;
+                drafts::attach(tx, draft, "aa", "notes.txt", "text/plain", 5)?;
+                let file = drafts::attach_by_agent(
+                    tx,
+                    draft,
+                    ("bb", "report.pdf", "application/pdf", 7),
+                    r#"{"kind":"upload"}"#,
+                    true,
+                )?;
+                Ok((draft, file))
+            })
+            .await
+            .unwrap()
+            .value;
+        assert!(store.read(|c| due(c, 99_000, 5_000, 10)).await.unwrap().is_empty());
+        assert!(store.read(move |c| drafts::has_agent_files(c, draft)).await.unwrap());
+        assert_eq!(
+            store.read(move |c| drafts::agent_uploaded(c, draft)).await.unwrap(),
+            Some(7)
+        );
+
+        // The person takes it off: copied again; the bytes stay counted.
+        store.write(move |tx| drafts::detach(tx, draft, file)).await.unwrap();
+        assert_eq!(store.read(|c| due(c, 99_000, 5_000, 10)).await.unwrap().len(), 1);
+        assert_eq!(
+            store.read(move |c| drafts::agent_uploaded(c, draft)).await.unwrap(),
+            Some(7)
+        );
     }
 
     #[tokio::test]

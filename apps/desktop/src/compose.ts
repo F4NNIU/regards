@@ -56,7 +56,16 @@ export interface DraftAttachment {
   size: number;
   /** An image in the text (images.ts), not a file beside it. */
   content_id?: string | null;
+  /** Added by an agent, and from where: the draft's send waits for the person's approval (ADR-0023 §9). */
+  agent?: FileOrigin | null;
 }
+
+/**
+ * Where a file an agent added came from (ADR-0023 §10).
+ * `upload`: the agent sent its bytes; `said` is where it says it read them (a path, say), never checked.
+ * `message`: copied from a stored message (a forward, say).
+ */
+export type FileOrigin = { kind: "upload"; said?: string | null } | { kind: "message"; message_id: number };
 
 /**
  * `held`: scheduled, but found well past its time (the computer was off); it waits for the person.

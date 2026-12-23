@@ -245,7 +245,20 @@ pub mod methods {
     /// Attach a file the user chose, by path; the daemon reads and keeps it. `ui`
     /// only: an agent must never make the daemon read and send local files.
     pub const DRAFT_ATTACH_FILE: &str = "draft.attach_file";
+    /// Take a file off a draft. An agent may take off only a file an agent
+    /// added (ADR-0023 §8).
     pub const DRAFT_DETACH: &str = "draft.detach";
+    /// Add a file to a draft by its bytes ([`DraftAddFileParams`] →
+    /// [`DraftAddFileResult`]), in parts of at most [`MAX_FILE_PART`]: the
+    /// last part attaches it (ADR-0023 §8). The daemon opens no path: the
+    /// caller read the file. A file an agent adds holds the send (§9).
+    ///
+    /// [`MAX_FILE_PART`]: super::MAX_FILE_PART
+    pub const DRAFT_ADD_FILE: &str = "draft.add_file";
+    /// Copy a stored message's file onto a draft, as a forward does
+    /// ([`DraftCopyFileParams`] → [`DraftView`]). The message and the draft
+    /// are of the same account.
+    pub const DRAFT_COPY_FILE: &str = "draft.copy_file";
     /// An account's identities: the names and addresses it sends as, each with
     /// its signature, the default first. `ui` only.
     pub const IDENTITY_LIST: &str = "identity.list";
@@ -2104,6 +2117,74 @@ pub struct DraftAttachment {
     /// An image in the text: the draft's HTML refers to it as `cid:<content_id>`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content_id: Option<String>,
+    /// Added by an agent, and from where: its draft's send waits for the
+    /// person's approval (ADR-0023 §9).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<FileOrigin>,
+}
+
+/// Where a file an agent added to a draft came from (ADR-0023 §10).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum FileOrigin {
+    /// Its bytes, sent by the agent ([`methods::DRAFT_ADD_FILE`]).
+    Upload {
+        /// Where the agent says it read them (a path, say). Never opened,
+        /// nor checked: shown to the person as what the agent said.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        said: Option<String>,
+    },
+    /// A file of a stored message, copied by an agent (a forward, say).
+    Message { message_id: i64 },
+}
+
+/// The most bytes in one part of [`methods::DRAFT_ADD_FILE`]: in base64,
+/// well under the 16 MiB frame.
+pub const MAX_FILE_PART: usize = 8 * 1024 * 1024;
+
+/// Parameters of [`methods::DRAFT_ADD_FILE`]: one part of a file. Parts
+/// come in order, the first at `offset` 0; another file can be sent before
+/// one is done. What is not finished when the connection closes is dropped.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DraftAddFileParams {
+    pub draft_id: i64,
+    /// The file's name, as the recipients will see it.
+    pub name: String,
+    /// The whole file's size in bytes.
+    pub size: u64,
+    /// The whole file's SHA-256, hex: checked once all of it has come.
+    pub sha256: String,
+    /// Where the file came from, as the caller says (a path, say): shown
+    /// to the person and kept in the agents' activity, never opened.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
+    /// Where this part starts in the file.
+    #[serde(default)]
+    pub offset: u64,
+    /// This part's bytes, base64: at most [`MAX_FILE_PART`] of them.
+    pub data: String,
+    /// This part's SHA-256, hex.
+    pub part_sha256: String,
+}
+
+/// What [`methods::DRAFT_ADD_FILE`] gives.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DraftAddFileResult {
+    /// The file's bytes received so far.
+    pub received: u64,
+    /// The draft, once the last part has come and the file is on it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft: Option<DraftView>,
+}
+
+/// Parameters of [`methods::DRAFT_COPY_FILE`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DraftCopyFileParams {
+    pub draft_id: i64,
+    /// The stored message the file is in.
+    pub message_id: i64,
+    /// Which of its files, as [`AttachmentRef`] counts them.
+    pub index: u32,
 }
 
 /// Parameters of [`methods::DRAFT_ATTACH_IMAGE`]: an image put in the text

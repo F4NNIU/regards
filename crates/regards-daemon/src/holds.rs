@@ -122,9 +122,18 @@ pub(crate) async fn hold(state: &State, asker: Asker<'_>, about: About) -> RpcEr
 /// that is sent on their approval.
 pub(crate) async fn hold_send(state: &State, asker: Asker<'_>, params: &DraftSendParams) -> RpcError {
     let id = params.id;
-    let found = state.store.read(move |conn| drafts::get(conn, id)).await;
-    let draft = match found {
-        Ok(Some(draft)) => draft,
+    let found = state
+        .store
+        .read(move |conn| {
+            let Some(draft) = drafts::get(conn, id)? else {
+                return Ok(None);
+            };
+            let files = drafts::attachments(conn, id)?;
+            Ok(Some((draft, files)))
+        })
+        .await;
+    let (draft, files) = match found {
+        Ok(Some(found)) => found,
         Ok(None) => return RpcError::new(codes::NOT_FOUND, "no such draft"),
         Err(error) => return crate::session::internal(error),
     };
@@ -144,13 +153,28 @@ pub(crate) async fn hold_send(state: &State, asker: Asker<'_>, params: &DraftSen
     let about = About {
         account_id: draft.account_id.clone(),
         reason: Reason::Sending,
-        description: format!("{verb} “{subject}” to {}", names(&people)),
+        description: format!("{verb} “{subject}” to {}{}", names(&people), agent_files(&files)),
         draft: Some((draft.id, draft.updated_at)),
         send: Some(agent_sends::fingerprint(&draft)),
         people,
         subject,
     };
     hold(state, asker, about).await
+}
+
+/// ", with report.pdf from an agent": the files an agent added, which are why
+/// the send waits (ADR-0023 §9).
+fn agent_files(files: &[drafts::Attachment]) -> String {
+    let added: Vec<&str> = files
+        .iter()
+        .filter(|file| file.agent_origin.is_some())
+        .map(|file| file.name.as_str())
+        .collect();
+    match added.as_slice() {
+        [] => String::new(),
+        [one] => format!(", with {one} from an agent"),
+        many => format!(", with {} files from an agent", many.len()),
+    }
 }
 
 /// "Bob, Ada and 2 others".
