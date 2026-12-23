@@ -1,6 +1,7 @@
 //! `regards`: the Regards command-line tool.
 
 mod commands;
+mod local;
 mod logging;
 mod mcp;
 mod on_path;
@@ -109,9 +110,22 @@ async fn main() -> ExitCode {
 }
 
 /// One tool, as an agent: the daemon is started if it is not running.
-async fn run_tool(tool: &tools::Tool, args: serde_json::Map<String, serde_json::Value>, as_json: bool) -> ExitCode {
+async fn run_tool(tool: &tools::Tool, mut args: serde_json::Map<String, serde_json::Value>, as_json: bool) -> ExitCode {
+    let dirs = match DataDirs::resolve() {
+        Ok(dirs) => dirs,
+        Err(error) => {
+            eprintln!("error: {error:#}");
+            return ExitCode::FAILURE;
+        }
+    };
+    // The files and Markdown it names on this computer are read first:
+    // nothing is made if one cannot be.
+    let local = match local::take(tool, &mut args, &dirs, local::stdin) {
+        Ok(local) => local,
+        Err(refused) => return commands::print(tool, &refused.outcome(), as_json),
+    };
     let connected = async {
-        let launcher = Launcher::new(DataDirs::resolve()?, std::env::current_exe()?);
+        let launcher = Launcher::new(dirs, std::env::current_exe()?);
         anyhow::Ok(launcher.connect_or_start(ClientKind::Cli, None, false).await?)
     };
     let mut connected = match connected.await {
@@ -121,7 +135,7 @@ async fn run_tool(tool: &tools::Tool, args: serde_json::Map<String, serde_json::
             return ExitCode::FAILURE;
         }
     };
-    let outcome = tools::run(&mut connected.client, tool, &args).await;
+    let outcome = local::run(&mut connected.client, tool, &args, local).await;
     commands::print(tool, &outcome, as_json)
 }
 

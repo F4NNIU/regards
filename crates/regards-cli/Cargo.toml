@@ -18,6 +18,7 @@ regards-ipc.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 tokio = { workspace = true, features = ["io-std"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true
@@ -28,6 +29,8 @@ windows-registry = "=0.6.1"
 windows-sys = { workspace = true, features = ["Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
+regards-store.workspace = true
+regards-vault.workspace = true
 serde.workspace = true
 tempfile.workspace = true
 
