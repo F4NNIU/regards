@@ -220,7 +220,8 @@ export const Cited = Extension.create({
 const EXTENSIONS = [
   StarterKit.configure({
     heading: { levels: [1, 2, 3] },
-    codeBlock: false,
+    // Code blocks: what an agent's Markdown fences become (ADR-0023), kept
+    // as `<pre><code>`, its lines as written. Ctrl/Cmd+Alt+C, or ``` and a space.
     link: {
       openOnClick: false,
       autolink: true,
@@ -398,6 +399,7 @@ export function RichEditor({
       bullets: editor?.isActive("bulletList") ?? false,
       numbers: editor?.isActive("orderedList") ?? false,
       quote: editor?.isActive("blockquote") ?? false,
+      code: editor?.isActive("codeBlock") ?? false,
       heading: ([1, 2, 3] as const).find((level) => editor?.isActive("heading", { level })) ?? 0,
       colour: (editor?.getAttributes("textStyle").colour as string | undefined) ?? null,
       highlight: (editor?.getAttributes("textStyle").highlight as string | undefined) ?? null,
@@ -549,6 +551,7 @@ export function RichEditor({
         {button(<Icon name="bullets" size={16} />, active?.bullets ?? false, () => chain().toggleBulletList().run(), t("Bulleted list"))}
         {button(<Icon name="numbers" size={16} />, active?.numbers ?? false, () => chain().toggleOrderedList().run(), t("Numbered list"))}
         {button(<Icon name="quote" size={16} />, active?.quote ?? false, () => chain().toggleBlockquote().run(), t("Quote"))}
+        {button(<Icon name="code" size={16} />, active?.code ?? false, () => chain().toggleCodeBlock().run(), t("Code block"))}
         <span className="format-sep" />
         {button(<Icon name="indentLess" size={16} />, false, () => (active?.listItem ? chain().liftListItem("listItem").run() : chain().outdent().run()), t("Indent less"))}
         {button(<Icon name="indentMore" size={16} />, false, () => (active?.listItem ? chain().sinkListItem("listItem").run() : chain().indent().run()), t("Indent more"))}

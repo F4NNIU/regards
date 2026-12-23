@@ -58,7 +58,7 @@ createRoot(tour).render(<Tour />);
 // `?do=click:.row-main|key:j|right:.row-main` plays steps after loading, for screenshots and
 // the Tour: wait:ms, click:css, right:css (right-click), text:css=words (click the first match
 // containing the words), see:css=words (scroll it into view), hover:css (the pointer over it), key:Mod+Shift+k (Mod is Ctrl, or Cmd on a Mac; sent to the focused
-// element), type:words (into the focused field), settings:Page (open Settings at that page),
+// element), type:words (into the focused field or message body), settings:Page (open Settings at that page),
 // call:drop (files dropped on the window), call:link=hold:2 (a regards:// link).
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 const sleep = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
@@ -89,8 +89,12 @@ async function play(step: string) {
   const [kind, ...rest] = step.split(":");
   const value = rest.join(":");
   if (kind === "wait") return sleep(Number(value));
-  if (kind === "click") document.querySelector<HTMLElement>(value)?.click();
-  else if (kind === "text") {
+  if (kind === "click") {
+    const element = document.querySelector<HTMLElement>(value);
+    element?.click();
+    // A click event alone does not put the caret in the message body.
+    if (element?.isContentEditable) element.focus();
+  } else if (kind === "text") {
     const at = value.indexOf("=");
     byText(value.slice(0, at), value.slice(at + 1))?.click();
   } else if (kind === "see") {
@@ -111,7 +115,7 @@ async function play(step: string) {
       const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")?.set;
       setter?.call(field, value);
       field.dispatchEvent(new Event("input", { bubbles: true }));
-    }
+    } else if (field instanceof HTMLElement && field.isContentEditable) document.execCommand("insertText", false, value);
   } else if (kind === "settings") {
     press("Mod+,");
     await sleep(350);

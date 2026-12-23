@@ -1310,6 +1310,7 @@ export const ZH: Record<string, Entry> = {
   "Nothing answered on port {port}": "端口 {port} 上没有任何响应",
   "Nothing more is waiting for you.": "没有其他等你处理的事项了。",
   "Numbered list": "编号列表",
+  "Code block": "代码块",
   "Off until you choose one. Turning it off forgets the key.": "在你选择之前保持关闭。关闭后会忘记密钥。",
   "Off: every agent request is refused. Each account keeps its level for when you turn this on again.": "关闭时：所有智能体请求都会被拒绝。每个账户会保留其级别，以便你重新开启时使用。",
   "Off: the notes are kept, but nobody is shown or given them, and agents add none.": "关闭时：备注会保留，但不会向任何人显示或提供，智能体也不会添加新备注。",
