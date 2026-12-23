@@ -4,6 +4,7 @@
 // close it but unmounting it, which would have lost what was not saved yet.
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createRef, type MutableRefObject } from "react";
+import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Draft } from "./compose";
 
@@ -54,20 +55,24 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
+type CloseRef = MutableRefObject<(() => Promise<void>) | null>;
+
+const composer = (closeRef: CloseRef, onClose: () => void) => (
+  <Composer
+    draftId={draft.id}
+    mode="full"
+    closeRef={closeRef}
+    onClose={onClose}
+    onQueued={() => {}}
+    pickSendTime={() => Promise.resolve(null)}
+    pickReminder={() => Promise.resolve(null)}
+  />
+);
+
 const open = async () => {
-  const closeRef = createRef<(() => Promise<void>) | null>() as MutableRefObject<(() => Promise<void>) | null>;
+  const closeRef = createRef<(() => Promise<void>) | null>() as CloseRef;
   const onClose = vi.fn();
-  render(
-    <Composer
-      draftId={draft.id}
-      mode="full"
-      closeRef={closeRef}
-      onClose={onClose}
-      onQueued={() => {}}
-      pickSendTime={() => Promise.resolve(null)}
-      pickReminder={() => Promise.resolve(null)}
-    />,
-  );
+  render(composer(closeRef, onClose));
   await screen.findByDisplayValue("Garden plot");
   return { closeRef, onClose };
 };
@@ -107,6 +112,60 @@ describe("closing the composer from the main window", () => {
     await act(() => again.closeRef.current!());
     expect(calls("draft_delete")).toHaveLength(0);
     expect(again.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  // The close handed over came a moment after the draft showed: until then
+  // it was one that knew no draft, and the empty draft stayed in Drafts.
+  it("lets it go when closed the moment it shows", async () => {
+    await newDraft("a1");
+    const closeRef: CloseRef = { current: null };
+    const onClose = vi.fn();
+    const host = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(host);
+    // Without act, which runs every effect before the test goes on.
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", false);
+    try {
+      const closed = new Promise<void>((resolve, reject) => {
+        const shown = new MutationObserver(() => {
+          if (![...host.querySelectorAll("input")].some((input) => input.value === draft.subject)) return;
+          shown.disconnect();
+          closeRef.current!().then(resolve, reject);
+        });
+        shown.observe(host, { childList: true, subtree: true, attributes: true });
+      });
+      root.render(composer(closeRef, onClose));
+      await closed;
+      expect(calls("draft_delete")).toEqual([["draft_delete", { id: 7 }]]);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    } finally {
+      root.unmount();
+      host.remove();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  describe("before the draft has loaded", () => {
+    const closeEarly = async () => {
+      invoked.mockImplementation((command: string) =>
+        command === "draft_get" || !(command in replies) ? new Promise(() => {}) : Promise.resolve(replies[command]),
+      );
+      const closeRef: CloseRef = { current: null };
+      const onClose = vi.fn();
+      render(composer(closeRef, onClose));
+      await act(() => closeRef.current!());
+      expect(onClose).toHaveBeenCalledTimes(1);
+    };
+
+    it("lets a message started here go", async () => {
+      await newDraft("a1");
+      await closeEarly();
+      expect(calls("draft_delete")).toEqual([["draft_delete", { id: 7 }]]);
+    });
+
+    it("keeps a draft opened from Drafts", async () => {
+      await closeEarly();
+      expect(calls("draft_delete")).toHaveLength(0);
+    });
   });
 
   it("is no longer offered once the composer is gone", async () => {
