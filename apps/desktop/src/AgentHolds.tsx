@@ -5,18 +5,16 @@ import { applyUndo } from "./accounts";
 import { type Hold, approveHold, listHolds, rejectHold } from "./agents";
 import { useChanges } from "./changes";
 import { type Draft, getDraft, undoSend } from "./compose";
-import { fileSize, fullDate, peopleFull } from "./format";
+import { fullDate } from "./format";
 import { Icon } from "./icons";
 import { useDialogFocus } from "./dialogFocus";
 import { VOICE_MAX } from "./identities";
 import { stylesForMail } from "./images";
+import { SendCard } from "./SendCard";
 import { type SignatureDraft, SignatureHold, heldSignature } from "./SignatureHold";
 import { useShortcuts } from "./shortcuts";
 import { t } from "./i18n";
 import { fromService } from "./i18n-daemon";
-
-/** The draft's text shown in full up to this, then cut. */
-const TEXT_SHOWN = 1500;
 
 /** The text an agent wrote for a voice or a note hold: what is decided on. */
 function heldText(hold: Hold): string | null {
@@ -275,40 +273,7 @@ function HoldCard({
         ) : draft === "gone" ? (
           <p className="error hold-why" role="alert">{t("The draft is gone: approving won't send anything.")}</p>
         ) : (
-          <div className="hold-draft">
-            <dl>
-              <dt>{t("From")}</dt>
-              <dd>{peopleFull([draft.from])}</dd>
-              <dt>{t("To")}</dt>
-              <dd>{peopleFull(draft.to) || "nobody"}</dd>
-              {draft.cc.length > 0 && (
-                <>
-                  <dt>{t("Cc")}</dt>
-                  <dd>{peopleFull(draft.cc)}</dd>
-                </>
-              )}
-              {draft.bcc.length > 0 && (
-                <>
-                  <dt>{t("Bcc")}</dt>
-                  <dd>{peopleFull(draft.bcc)}</dd>
-                </>
-              )}
-            </dl>
-            <p className="hold-subject">{draft.subject || t("(no subject)")}</p>
-            <pre className="hold-text">
-              {draft.body.length > TEXT_SHOWN ? `${draft.body.slice(0, TEXT_SHOWN)}…` : draft.body}
-            </pre>
-            {draft.attachments.length > 0 && (
-              <ul className="hold-files">
-                {draft.attachments.map((file) => (
-                  <li key={file.id}>
-                    <Icon name="paperclip" size={13} />
-                    {file.name} <span className="muted">{fileSize(file.size)}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+          <SendCard draft={draft} />
         ))}
       {problem && <p className="error hold-why" role="alert">{problem}</p>}
       <div className="hold-buttons">

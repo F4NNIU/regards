@@ -496,9 +496,58 @@ function sampleAccessRequests(): AccessRequest[] {
 /** What an assistant asked for and waits for the person: a send (its draft is made here) and a bulk archive. */
 const holdDecisions = new Map<number, "approved" | "rejected">();
 let heldDraft: number | null = null;
+let heldFiles: number | null = null;
+/** A small picture for the send card's sample, as the daemon would serve it (a `data:` URL). */
+const SAMPLE_PICTURE =
+  "data:image/svg+xml;base64," +
+  btoa('<svg xmlns="http://www.w3.org/2000/svg" width="240" height="90"><rect width="240" height="90" rx="8" fill="#dfeee0"/><path d="M20 70 70 30l40 30 30-20 80 30z" fill="#2e7d32"/></svg>');
 function sampleHolds(): Hold[] {
   const owner = accounts[0];
   if (!owner) return [];
+  // `?holds=files`: an agent's formatted message with a link that names another site, a picture and files it added.
+  if (params.get("holds") === "files") {
+    if (heldFiles === null) {
+      const draft = newDraftFor(owner.account.id, {
+        to: [{ name: "Lena Okafor", address: "lena.okafor@example.net" }],
+        subject: "Garden plot: the rota and the plan",
+        body: "Hi Lena,\n\nHere is the rota for the season.",
+      });
+      draft.html =
+        "<p>Hi Lena,</p><p>Here is the rota for the season, as we agreed:</p>" +
+        '<table border="1" cellpadding="6" cellspacing="0"><thead><tr><th>Week</th><th>Who</th></tr></thead>' +
+        "<tbody><tr><td>1–2</td><td>Sam</td></tr><tr><td>3–4</td><td>Lena</td></tr></tbody></table>" +
+        "<p>To book the water, run:</p><pre><code>book --plot 12 --day sat</code></pre>" +
+        '<p>The plan is on <a href="https://gardens.example/plots/12">our site</a>, and you can pay the fee at ' +
+        '<a href="https://pay.garden-fees.example/login">gardens.example/pay</a>. Questions: www.allotments.example/help.</p>' +
+        `<p><img src="${SAMPLE_PICTURE}" alt="The plot from the gate"></p><p>Sam</p>`;
+      draft.attachments = [
+        { id: 9101, name: "rota-2027.pdf", mime: "application/pdf", size: 184_320, agent: { kind: "upload", said: "C:\\Users\\sam\\Documents\\rota-2027.pdf" } },
+        { id: 9102, name: "notes.txt", mime: "text/plain", size: 812, agent: { kind: "upload", said: null } },
+        { id: 9103, name: "plot-map.pdf", mime: "application/pdf", size: 96_000, agent: { kind: "message", message_id: messages[0]?.id ?? 1 } },
+        { id: 9104, name: "seeds.xlsx", mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", size: 22_500 },
+      ];
+      heldFiles = draft.id;
+    }
+    return [
+      {
+        id: 21,
+        created_at: started - 2 * 60_000,
+        expires_at: started - 2 * 60_000 + 24 * 3_600_000,
+        session: "cli-1",
+        client: "cli",
+        account_id: owner.account.id,
+        method: "draft.send",
+        params: { id: heldFiles },
+        description: "Send “Garden plot: the rota and the plan” to Lena Okafor",
+        reason: "sending",
+        draft_id: heldFiles,
+        status: holdDecisions.get(21) ?? "pending",
+        decided_at: null,
+        result: null,
+        error: null,
+      },
+    ];
+  }
   if (heldDraft === null) {
     heldDraft = newDraftFor(owner.account.id, {
       to: [{ name: "Lena Okafor", address: "lena.okafor@example.net" }],
@@ -2643,11 +2692,15 @@ mockIPC(
   void emit("link_open", parseLink(link));
 };
 
-// Message bodies: the HTML straight into the sandboxed frame.
+// Message bodies, and drafts as the messages they would send: the HTML straight into the sandboxed frame.
 (window as unknown as { __TAURI_INTERNALS__: { convertFileSrc: (path: string) => string } }).__TAURI_INTERNALS__.convertFileSrc =
   (path: string) => {
+    const draftId = path.match(/^draft\/(\d+)/)?.[1];
     const id = Number(path.match(/message\/(\d+)/)?.[1]);
-    const html = messages.find((m) => m.id === id)?.html ?? "";
+    const html =
+      draftId !== undefined
+        ? (drafts.find((d) => d.id === Number(draftId))?.html ?? "")
+        : (messages.find((m) => m.id === id)?.html ?? "");
     // As the desktop darkens it (`dark=1`), roughly: inverted with its hues kept, pictures as sent.
     const dark =
       "<style>html{background:#fff;filter:invert(0.88) hue-rotate(180deg)}img,picture,video,[style*=background-image]{filter:invert(1) hue-rotate(180deg)}</style>";

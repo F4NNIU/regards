@@ -8123,6 +8123,87 @@ body.dragging-account :is(button, .account-card) {
   gap: 5px;
 }
 
+/* The send card (ADR-0023 §11): the message as it will be sent, in the reading
+   pane's sandboxed frame, then where its links lead, its pictures and its files. */
+.send-card-message {
+  margin-top: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.send-card-part {
+  margin-top: 10px;
+}
+
+.send-card-part h5 {
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.send-card-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.send-card-list li,
+.send-card-files li {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  min-width: 0;
+}
+
+.send-card-list .icon,
+.send-card-files .icon,
+.send-card-pictures .icon,
+.send-card-why .icon {
+  flex: none;
+  margin-top: 3px;
+  color: var(--muted);
+}
+
+.send-card-list li.warned .icon {
+  color: var(--warm-icon);
+}
+
+.send-card-site,
+.send-card-file {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.send-card-site .send-card-named {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.send-card-part button.link {
+  margin: 2px 0 0 13px;
+}
+
+.send-card-pictures,
+.send-card-why {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 8px 0 0;
+}
+
+.send-card-files {
+  display: grid;
+  gap: 6px;
+}
+
+.send-card-files li.agent .icon {
+  color: var(--accent);
+}
+
 .hold-buttons {
   display: flex;
   justify-content: flex-end;
