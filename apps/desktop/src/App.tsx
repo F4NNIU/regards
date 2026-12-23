@@ -43,8 +43,9 @@ import {
   type OutboxEntry,
   type Queued,
   type SentElsewhere,
-  attachDropped,
   composerWindowOpen,
+  draftFromLink,
+  draftWithFiles,
   getDraft,
   newDraft,
   onFilesDrag,
@@ -224,15 +225,6 @@ const PALETTE_ACTIONS = [
 ] as const;
 
 type Picking = { title: string; confirm: string; initial: number; resolve: (time: number | null) => void };
-
-/** Plain text as HTML paragraphs, for a draft written with formatting. */
-function paragraphs(text: string): string {
-  const escape = (line: string) => line.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  return text
-    .split(/\n{2,}/)
-    .map((block) => `<p>${block.split("\n").map(escape).join("<br>")}</p>`)
-    .join("");
-}
 
 export function App() {
   const { check, recheck } = useService();
@@ -1070,15 +1062,13 @@ export function App() {
   dropped.current = (drop) => {
     setFilesOver(false);
     if (!canDrop || !composeFrom) return;
-    newDraft(composeFrom)
-      .then((draft) =>
-        attachDropped(draft.id, drop.id).then((result) => {
-          setComposer({ id: draft.id, mode: "full" });
-          if (result.refused.length > 0) {
-            setNotice(t("Not attached: {files}", { files: result.refused.map((file) => `${file.name} (${file.error})`).join(", ") }));
-          }
-        }),
-      )
+    draftWithFiles(composeFrom, drop.id)
+      .then(({ id, refused }) => {
+        setComposer({ id, mode: "full" });
+        if (refused.length > 0) {
+          setNotice(t("Not attached: {files}", { files: refused.map((file) => `${file.name} (${file.error})`).join(", ") }));
+        }
+      })
       .catch(failed);
   };
   // A message sent from a window of its own: its undo is shown here.
@@ -1106,35 +1096,14 @@ export function App() {
   const writeNew = () => {
     if (composeFrom) startDraft(newDraft(composeFrom), "full");
   };
-  /**
-   * A new message from a mailto: link, from the default account. The draft keeps what
-   * the daemon put in it (an automatic copy, a signature); the link's fields join them.
-   */
+  /** A new message from a mailto: link, from the default account. */
   const writeFromLink = (link: Extract<OpenLink, { kind: "compose" }>) => {
     const from = defaultFrom ?? accounts[0]?.account.id;
     if (!from) {
       setNotice(t("Add an account first: then email links open a new message here."));
       return;
     }
-    const people = (addresses: string[]): Person[] => addresses.map((address) => ({ name: null, address }));
-    const join = (had: Person[], more: string[]) => [
-      ...had,
-      ...people(more).filter((person) => !had.some((one) => one.address?.toLowerCase() === person.address?.toLowerCase())),
-    ];
-    startDraft(
-      newDraft(from).then((draft) =>
-        saveDraft({
-          id: draft.id,
-          to: join(draft.to, link.to),
-          cc: join(draft.cc, link.cc),
-          bcc: join(draft.bcc, link.bcc),
-          subject: link.subject || draft.subject,
-          body: link.body ? (draft.body ? `${link.body}\n\n${draft.body}` : link.body) : draft.body,
-          html: draft.html && link.body ? `${paragraphs(link.body)}${draft.html}` : draft.html,
-        }),
-      ),
-      "full",
-    );
+    startDraft(draftFromLink(from, link), "full");
   };
   /** A new message to someone, from the account they wrote to (the sender card's Write to them). */
   const writeTo = (person: Person, accountId: string) =>
