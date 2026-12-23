@@ -259,6 +259,14 @@ pub mod methods {
     /// ([`DraftCopyFileParams`] → [`DraftView`]). The message and the draft
     /// are of the same account.
     pub const DRAFT_COPY_FILE: &str = "draft.copy_file";
+    /// A draft's formatted version as the message it would send shows it
+    /// ([`DraftHtmlParams`] → [`MessageHtml`]): built as sending builds it,
+    /// then rendered as [`MESSAGE_HTML`] renders received mail. For the card
+    /// on which the person approves an agent's send (ADR-0023 §11). `ui` only.
+    ///
+    /// [`DraftHtmlParams`]: super::DraftHtmlParams
+    /// [`MessageHtml`]: super::MessageHtml
+    pub const DRAFT_HTML: &str = "draft.html";
     /// An account's identities: the names and addresses it sends as, each with
     /// its signature, the default first. `ui` only.
     pub const IDENTITY_LIST: &str = "identity.list";
@@ -2185,6 +2193,16 @@ pub struct DraftCopyFileParams {
     pub message_id: i64,
     /// Which of its files, as [`AttachmentRef`] counts them.
     pub index: u32,
+}
+
+/// Parameters of [`methods::DRAFT_HTML`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DraftHtmlParams {
+    pub id: i64,
+    /// As in [`MessageHtmlParams`]: every web link becomes
+    /// `<link_prefix><percent-encoded URL>`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link_prefix: Option<String>,
 }
 
 /// Parameters of [`methods::DRAFT_ATTACH_IMAGE`]: an image put in the text

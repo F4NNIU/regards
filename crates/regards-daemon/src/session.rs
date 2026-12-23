@@ -635,6 +635,11 @@ impl Session {
                 let of = context::Of::draft_in(&result);
                 Ok(self.with_context(result, of).await)
             }
+            methods::DRAFT_HTML => {
+                self.require_ui()?;
+                let params = params(request)?;
+                boxed(|| compose::html(&self.state, params)).await
+            }
             methods::DRAFT_ELSEWHERE => {
                 self.require_ui()?;
                 draft_sync::elsewhere(&self.state, params(request)?).await

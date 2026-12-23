@@ -29,7 +29,7 @@ const MAX_PAGE: u32 = 500;
 /// Larger messages are not downloaded yet (they need chunked FETCH).
 const MAX_DOWNLOAD: u32 = 50 * 1024 * 1024;
 /// Longer than any frame host needs.
-const MAX_LINK_PREFIX: usize = 512;
+pub(crate) const MAX_LINK_PREFIX: usize = 512;
 /// Longer than anyone types.
 const MAX_QUERY: usize = 1_000;
 

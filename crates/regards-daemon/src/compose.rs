@@ -10,10 +10,10 @@ use regards_core::headers::{self, Person, WrittenTo};
 use regards_core::invisible;
 use regards_ipc::protocol::{
     DraftAttachFileParams, DraftAttachImageParams, DraftAttachment, DraftCheckResult, DraftCreateParams,
-    DraftDetachParams, DraftForwardParams, DraftImage, DraftImagesResult, DraftKept, DraftListParams, DraftListResult,
-    DraftOffer, DraftRef, DraftReplyParams, DraftReviseParams, DraftSendParams, DraftSendResult, DraftSetFromParams,
-    DraftUpdateParams, DraftView, FileOrigin, MessageRef, OutboxEntryView, OutboxListResult, OutboxRef,
-    OutboxRescheduleParams, OutboxState, OutboxUndoResult, RpcError, codes,
+    DraftDetachParams, DraftForwardParams, DraftHtmlParams, DraftImage, DraftImagesResult, DraftKept, DraftListParams,
+    DraftListResult, DraftOffer, DraftRef, DraftReplyParams, DraftReviseParams, DraftSendParams, DraftSendResult,
+    DraftSetFromParams, DraftUpdateParams, DraftView, FileOrigin, MessageHtml, MessageRef, OutboxEntryView,
+    OutboxListResult, OutboxRef, OutboxRescheduleParams, OutboxState, OutboxUndoResult, RpcError, codes,
 };
 use regards_store::drafts::{self, Content, Draft, Edit};
 use regards_store::identities::{self, Identity};
@@ -1413,6 +1413,91 @@ pub(crate) async fn draft_copy(state: &State, id: i64) -> Result<Option<(String,
         .map_err(conflict)?
         .value;
     Ok(built)
+}
+
+/// `draft.html` (`ui` only): the draft's formatted version as the message it
+/// would send shows it, for the card on which the person approves an agent's
+/// send (ADR-0023 §11). The message is built as sending builds it, then
+/// rendered as the reading pane renders received mail: what is shown is what
+/// goes, not what the composer can hold. Only the pictures in the text are
+/// read, and nobody is addressed: the files beside the text and the headers
+/// change nothing shown, and an address the send would refuse does not hide
+/// the text.
+pub(crate) async fn html(state: &State, params: DraftHtmlParams) -> Result<Value, RpcError> {
+    let DraftHtmlParams { id, link_prefix } = params;
+    if link_prefix
+        .as_ref()
+        .is_some_and(|prefix| prefix.len() > crate::mail::MAX_LINK_PREFIX)
+    {
+        return Err(RpcError::new(codes::INVALID_PARAMS, "link_prefix is too long"));
+    }
+    let found = state
+        .store
+        .read(move |conn| {
+            let Some(draft) = drafts::get(conn, id)? else {
+                return Ok(None);
+            };
+            let account = accounts::get(conn, &draft.account_id)?
+                .ok_or_else(|| StoreError::Conflict("no such account".into()))?;
+            let identity = identity_of(conn, &account, draft.identity_id)?;
+            let pictures: Vec<_> = drafts::attachments(conn, id)?
+                .into_iter()
+                .filter(|attachment| attachment.content_id.is_some())
+                .collect();
+            Ok(Some((draft, identity, pictures)))
+        })
+        .await
+        .map_err(conflict)?;
+    let (draft, identity, pictures) = found.ok_or_else(|| RpcError::new(codes::NOT_FOUND, "no such draft"))?;
+    if draft.html.is_none() {
+        return Err(RpcError::new(codes::NOT_FOUND, "this draft has no formatted version"));
+    }
+    let mut files = Vec::with_capacity(pictures.len());
+    for picture in pictures {
+        let blobs = state.blobs.clone();
+        let hash = picture.blob_hash.clone();
+        let data = tokio::task::spawn_blocking(move || blobs.get(&hash))
+            .await
+            .map_err(crate::session::internal)?
+            .map_err(crate::session::internal)?;
+        // A picture whose bytes are gone shows as missing here; sending says so.
+        if let Some(data) = data {
+            files.push(compose::Attachment {
+                name: picture.name,
+                mime: picture.mime,
+                data,
+                content_id: picture.content_id,
+            });
+        }
+    }
+    let mut message = outgoing(
+        &draft,
+        &identity,
+        files,
+        compose::new_message_id(&identity.email),
+        draft.updated_at,
+    );
+    message.to.clear();
+    message.cc.clear();
+    message.bcc.clear();
+    let rendered = tokio::task::spawn_blocking(move || {
+        let raw = message.build_draft().map_err(|error| error.to_string())?;
+        // Links as they go: tracking parameters are the recipient's to clean.
+        Ok::<_, String>(regards_core::html::render_with(
+            &raw,
+            false,
+            link_prefix.as_deref(),
+            false,
+        ))
+    })
+    .await
+    .map_err(crate::session::internal)?
+    .map_err(|error| RpcError::new(codes::CONFLICT, error))?
+    .ok_or_else(|| RpcError::new(codes::NOT_FOUND, "this draft has no formatted version"))?;
+    Ok(json!(MessageHtml {
+        html: rendered.html,
+        blocked_remote: rendered.blocked_remote,
+    }))
 }
 
 fn check_send_at(at: i64, now: i64) -> Result<(), RpcError> {
