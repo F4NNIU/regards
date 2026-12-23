@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import type { MessageSummary, Person, UndoInfo } from "./accounts";
@@ -204,6 +204,14 @@ export const forwardDraft = (messageId: number) =>
 export const againDraft = (messageId: number) => invoke<Draft>("draft_again", { messageId }).then(started);
 export const listDrafts = () => invoke<{ drafts: Draft[] }>("draft_list");
 export const getDraft = (id: number) => invoke<Draft>("draft_get", { id });
+/**
+ * Where a sandboxed frame loads a draft's formatted version, as the message it
+ * would send shows it (ADR-0023 §11): built as sending builds it, rendered as
+ * received mail is (`regards-mail` scheme; see `messageHtmlUrl`). Only for a
+ * draft with `html`. With `dark`, darkened for the dark theme.
+ */
+export const draftHtmlUrl = (id: number, dark = false) =>
+  convertFileSrc(`draft/${id}${dark ? "?dark=1" : ""}`, "regards-mail");
 /** Pick files with the system dialog and attach them; `null` if cancelled. */
 export const attachFiles = (draftId: number) => invoke<Draft | null>("draft_attach_files", { draftId });
 export const detachFile = (draftId: number, attachmentId: number) =>

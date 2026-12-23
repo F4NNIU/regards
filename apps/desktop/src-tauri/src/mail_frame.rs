@@ -8,7 +8,10 @@
 //! WebView, which allows scripts but no same-origin access, forms, popups or
 //! navigation.
 //!
-//! URLs look like `regards-mail://localhost/message/123?remote=0`. On Windows
+//! URLs look like `regards-mail://localhost/message/123?remote=0`. A draft
+//! shows at `/draft/45`, as the message it would send (ADR-0023 §11), on the
+//! card where the person approves an agent's send; it never loads remote
+//! images, which outgoing mail does not carry. On Windows
 //! the WebView knows no schemes of ours, so the page is really at
 //! `http://regards-mail.localhost/…`; requests still reach us in the first
 //! form, and [`page_origin`] turns it back for the links we write.
@@ -23,7 +26,7 @@
 //! back, for copying and dragging, and puts ours back only for a click.
 
 use crate::Bridge;
-use regards_ipc::protocol::{MessageHtml, MessageHtmlParams, methods};
+use regards_ipc::protocol::{DraftHtmlParams, MessageHtml, MessageHtmlParams, methods};
 use std::sync::LazyLock;
 use tauri::http::{Request, Response, StatusCode};
 use tauri::{Manager, UriSchemeContext, UriSchemeResponder, Url, Wry};
@@ -45,8 +48,23 @@ static LINK_TOKEN: LazyLock<Option<String>> = LazyLock::new(|| {
 
 #[derive(Debug, PartialEq, Eq)]
 enum Route {
-    Message { id: i64, allow_remote: bool, dark: bool },
+    Page { shown: Shown, dark: bool },
     Open(Url),
+}
+
+/// What a page shows.
+#[derive(Debug, PartialEq, Eq)]
+enum Shown {
+    /// A stored message; remote images only when the reader allowed them.
+    Message { id: i64, allow_remote: bool },
+    /// A draft, as the message it would send shows it.
+    Draft { id: i64 },
+}
+
+impl Shown {
+    fn allow_remote(&self) -> bool {
+        matches!(self, Shown::Message { allow_remote: true, .. })
+    }
 }
 
 pub(crate) fn handle(ctx: UriSchemeContext<'_, Wry>, request: Request<Vec<u8>>, responder: UriSchemeResponder) {
@@ -55,27 +73,34 @@ pub(crate) fn handle(ctx: UriSchemeContext<'_, Wry>, request: Request<Vec<u8>>, 
     }
     let token = LINK_TOKEN.as_deref();
     match route(&request, token) {
-        Some(Route::Message { id, allow_remote, dark }) => {
+        Some(Route::Page { shown, dark }) => {
             let opener = token.and(origin(&request)).map(|origin| format!("{origin}/open"));
             let link_prefix = opener
                 .as_ref()
                 .zip(token)
                 .map(|(opener, token)| format!("{opener}?t={token}&url="));
+            let allow_remote = shown.allow_remote();
             let app = ctx.app_handle().clone();
             tauri::async_runtime::spawn(async move {
                 let bridge = app.state::<Bridge>();
-                let params = MessageHtmlParams {
-                    id,
-                    allow_remote,
-                    link_prefix,
-                };
                 let result = match bridge.connect().await {
                     Ok(connected) => {
                         let mut client = connected.client;
-                        client
-                            .call::<_, MessageHtml>(methods::MESSAGE_HTML, params)
-                            .await
-                            .map_err(crate::describe)
+                        match shown {
+                            Shown::Message { id, allow_remote } => {
+                                let params = MessageHtmlParams {
+                                    id,
+                                    allow_remote,
+                                    link_prefix,
+                                };
+                                client.call::<_, MessageHtml>(methods::MESSAGE_HTML, params).await
+                            }
+                            Shown::Draft { id } => {
+                                let params = DraftHtmlParams { id, link_prefix };
+                                client.call::<_, MessageHtml>(methods::DRAFT_HTML, params).await
+                            }
+                        }
+                        .map_err(crate::describe)
                     }
                     Err(error) => Err(error),
                 };
@@ -105,19 +130,28 @@ fn route(request: &Request<Vec<u8>>, token: Option<&str>) -> Option<Route> {
     if let Some(query) = raw.strip_prefix("/open?") {
         return open_target(query, token?).map(Route::Open);
     }
-    let (id, allow_remote, dark) = parse_message(raw)?;
-    Some(Route::Message { id, allow_remote, dark })
+    let (shown, dark) = parse_page(raw)?;
+    Some(Route::Page { shown, dark })
 }
 
-/// `/message/<id>` with an optional `remote=1` and `dark=1`; the path may
-/// arrive percent-encoded.
-fn parse_message(raw: &str) -> Option<(i64, bool, bool)> {
+/// `/message/<id>` with an optional `remote=1`, or `/draft/<id>`, each with
+/// an optional `dark=1`; the path may arrive percent-encoded.
+fn parse_page(raw: &str) -> Option<(Shown, bool)> {
     let decoded = percent_decode(raw)?;
     let (path, query) = decoded.split_once('?').unwrap_or((&decoded, ""));
-    let id = path.trim_start_matches('/').strip_prefix("message/")?.parse().ok()?;
-    let allow_remote = query.split('&').any(|pair| pair == "remote=1");
+    let path = path.trim_start_matches('/');
+    let shown = if let Some(id) = path.strip_prefix("message/") {
+        Shown::Message {
+            id: id.parse().ok()?,
+            allow_remote: query.split('&').any(|pair| pair == "remote=1"),
+        }
+    } else {
+        Shown::Draft {
+            id: path.strip_prefix("draft/")?.parse().ok()?,
+        }
+    };
     let dark = query.split('&').any(|pair| pair == "dark=1");
-    Some((id, allow_remote, dark))
+    Some((shown, dark))
 }
 
 /// The web page an `/open` link names, if the link is one of ours.
@@ -355,9 +389,38 @@ mod tests {
 
     fn message(uri: &str) -> Option<(i64, bool)> {
         match route(&request(uri), Some("k")) {
-            Some(Route::Message { id, allow_remote, .. }) => Some((id, allow_remote)),
+            Some(Route::Page {
+                shown: Shown::Message { id, allow_remote },
+                ..
+            }) => Some((id, allow_remote)),
             _ => None,
         }
+    }
+
+    fn draft(uri: &str) -> Option<(i64, bool)> {
+        match route(&request(uri), Some("k")) {
+            Some(Route::Page {
+                shown: Shown::Draft { id },
+                dark,
+            }) => Some((id, dark)),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn a_draft_shows_as_the_message_it_sends_without_remote_images() {
+        assert_eq!(draft("regards-mail://localhost/draft/12"), Some((12, false)));
+        assert_eq!(draft("http://regards-mail.localhost/draft/12?dark=1"), Some((12, true)));
+        assert_eq!(
+            draft("http://regards-mail.localhost/draft%2F12%3Fdark%3D1"),
+            Some((12, true))
+        );
+        assert_eq!(draft("regards-mail://localhost/draft/abc"), None);
+        assert_eq!(draft("regards-mail://localhost/drafts/12"), None);
+        assert_eq!(message("regards-mail://localhost/draft/12"), None);
+        // Outgoing mail carries no remote image: asking changes nothing.
+        let page = route(&request("regards-mail://localhost/draft/12?remote=1"), Some("k"));
+        assert!(matches!(page, Some(Route::Page { shown, .. }) if !shown.allow_remote()));
     }
 
     fn opened(uri: &str) -> Option<String> {
@@ -474,7 +537,7 @@ mod tests {
 
     #[test]
     fn the_dark_theme_gets_a_darkened_page_when_asked() {
-        let dark = |uri: &str| matches!(route(&request(uri), Some("k")), Some(Route::Message { dark: true, .. }));
+        let dark = |uri: &str| matches!(route(&request(uri), Some("k")), Some(Route::Page { dark: true, .. }));
         assert!(dark("http://regards-mail.localhost/message/42?remote=0&dark=1"));
         assert!(dark("regards-mail://localhost/message%2F42%3Fdark%3D1"));
         assert!(!dark("regards-mail://localhost/message/42?remote=1"));
