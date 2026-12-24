@@ -54,6 +54,7 @@ pub(crate) async fn create(state: &State, params: DraftCreateParams, by_person: 
     if !by_person {
         params.subject = invisible::strip(&params.subject);
         params.body = invisible::strip(&params.body);
+        check_blank_lines(&params.body)?;
     }
     let account_id = params.account_id.clone();
     // Who it goes from, and the signature that adds: a formatted one goes in
@@ -290,6 +291,17 @@ pub(crate) async fn reply_with(
     written: &str,
     by_person: bool,
 ) -> Result<Value, RpcError> {
+    // What an agent writes (the assistant's reply too) loses the characters
+    // that hide words, and holds no long run of empty lines (ADR-0023 §4).
+    let written = if by_person {
+        written.to_owned()
+    } else {
+        invisible::strip(written)
+    };
+    if !by_person {
+        check_blank_lines(&written)?;
+    }
+    let written = written.as_str();
     let words = markdown_words(params.markdown.as_deref(), written)?;
     let (message, source) = crate::mail::load(state, params.message_id).await?;
     let mailbox_id = message.mailbox_id;
@@ -711,6 +723,7 @@ pub(crate) async fn update(state: &State, params: DraftUpdateParams, by_person: 
     if !by_person {
         params.subject = invisible::strip(&params.subject);
         params.body = invisible::strip(&params.body);
+        check_blank_lines(&params.body)?;
     }
     // Formatted text is sanitised here, once, and its plain version derived from it.
     let (body, html) = match &params.html {
@@ -1972,7 +1985,24 @@ fn markdown_words(markdown: Option<&str>, plain: &str) -> Result<Option<Words>, 
     }
     let html = regards_core::html::sanitize_outgoing(&rendered.html);
     let text = regards_core::html::to_text(&html);
+    check_blank_lines(&text)?;
     Ok(Some(Words { html, text }))
+}
+
+/// What an agent writes holds no long run of empty lines: the words below
+/// one would be out of sight of the person approving (ADR-0023 §4).
+fn check_blank_lines(text: &str) -> Result<(), RpcError> {
+    let run = invisible::blank_lines(text);
+    if run > invisible::MAX_BLANK_LINES {
+        return Err(RpcError::new(
+            codes::INVALID_PARAMS,
+            format!(
+                "the text has {run} empty lines in a row, which would hide what follows them: at most {}",
+                invisible::MAX_BLANK_LINES
+            ),
+        ));
+    }
+    Ok(())
 }
 
 impl Words {
@@ -2195,9 +2225,10 @@ pub(crate) async fn revise(state: &State, params: DraftReviseParams, by_person: 
                     format!("a picture can show only a file attached to the draft, and \"{name}\" is not one"),
                 ));
             }
+            let text = regards_core::plain::from_html(&words.html);
+            check_blank_lines(&text)?;
             // What stays below is not written again above it.
             if let Some(parts) = &parts {
-                let text = regards_core::plain::from_html(&words.html);
                 if !identity.signature.trim().is_empty() && compose::holds_signature(&text, &identity.signature) {
                     return Err(RpcError::new(
                         codes::INVALID_PARAMS,

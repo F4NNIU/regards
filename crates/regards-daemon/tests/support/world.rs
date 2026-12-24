@@ -32,6 +32,9 @@ pub struct World {
     pub oauth_apps: Vec<OauthApp>,
     /// The wait after a Sent copy is first refused, if a test shortens it.
     pub copy_retry: Option<Duration>,
+    /// How often drafts go to the server's Drafts folder, and how long one
+    /// is left alone first, if a test shortens them.
+    pub draft_pace: Option<(Duration, Duration)>,
 }
 
 pub struct Running {
@@ -87,6 +90,7 @@ impl World {
             sent,
             oauth_apps: Vec::new(),
             copy_retry: None,
+            draft_pace: None,
         }
     }
 
@@ -101,6 +105,10 @@ impl World {
             .with_late_send_grace(self.grace);
         let daemon = match self.copy_retry {
             Some(first) => daemon.with_copy_retry(first),
+            None => daemon,
+        };
+        let daemon = match self.draft_pace {
+            Some((pass, quiet)) => daemon.with_draft_pace(pass, quiet),
             None => daemon,
         };
         let endpoint = daemon.endpoint().clone();
