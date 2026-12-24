@@ -335,6 +335,14 @@ pub(crate) async fn run(state: &State, params: AssistantParams) -> Result<Value,
     let (system, user) = assistant::prompt(&params.task, &gathered.messages, &gathered.me);
     let key = vault(state).await?.get(&key()).await.map_err(vault_error)?;
     let text = ask(state, &chosen, key.as_ref(), &params.task, &system, &user).await?;
+    let text = match &params.task {
+        Task::Summary => text,
+        // Written into a draft for the person to send, by a model that read
+        // the mail: nothing hides words in it, and no tall stretch that shows
+        // nothing pushes some out of sight; shortened, since the model
+        // cannot be asked again (ADR-0023 §4).
+        Task::Reply { .. } => regards_core::invisible::shorten_blank_stretches(&regards_core::invisible::strip(&text)),
+    };
     let draft = match params.task {
         Task::Summary => None,
         Task::Reply { .. } => {

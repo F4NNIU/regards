@@ -55,6 +55,9 @@ pub(crate) async fn create(state: &State, params: DraftCreateParams, by_person: 
         params.subject = invisible::strip(&params.subject);
         params.body = invisible::strip(&params.body);
         check_blank_lines(&params.body)?;
+        for people in [&mut params.to, &mut params.cc, &mut params.bcc] {
+            clean_people(people);
+        }
     }
     let account_id = params.account_id.clone();
     // Who it goes from, and the signature that adds: a formatted one goes in
@@ -305,7 +308,10 @@ pub(crate) async fn reply_with(
     let words = markdown_words(params.markdown.as_deref(), written)?;
     let (message, source) = crate::mail::load(state, params.message_id).await?;
     let mailbox_id = message.mailbox_id;
-    let original = headers::parse(&source);
+    let mut original = headers::parse(&source);
+    if !by_person {
+        clean_headers(&mut original);
+    }
     let written_to = original.written_to();
     let written_by = original.from.as_ref().and_then(|who| who.address.clone());
     let (account_id, identity, mine, offer, signature, signature_name) = state
@@ -462,7 +468,10 @@ pub(crate) async fn forward(state: &State, params: DraftForwardParams, by_person
         .await
         .map_err(crate::session::internal)?
         .ok_or_else(|| RpcError::new(codes::NOT_FOUND, "the message's account no longer exists"))?;
-    let original = headers::parse(&source);
+    let mut original = headers::parse(&source);
+    if !by_person {
+        clean_headers(&mut original);
+    }
     let written_to = original.written_to();
     let written_by = original.from.as_ref().and_then(|who| who.address.clone());
     let formatted_original = regards_core::html::quotable(&source);
@@ -723,7 +732,19 @@ pub(crate) async fn update(state: &State, params: DraftUpdateParams, by_person: 
     if !by_person {
         params.subject = invisible::strip(&params.subject);
         params.body = invisible::strip(&params.body);
-        check_blank_lines(&params.body)?;
+        for people in [&mut params.to, &mut params.cc, &mut params.bcc] {
+            clean_people(people);
+        }
+        // The whole text comes back: what the draft had (a forwarded
+        // message, the person's own spacing) may stay as it was.
+        let id = params.id;
+        let before = state
+            .store
+            .read(move |conn| Ok(drafts::get(conn, id)?.map(|draft| draft.body)))
+            .await
+            .map_err(crate::session::internal)?
+            .unwrap_or_default();
+        check_new_blank(&before, &params.body)?;
     }
     // Formatted text is sanitised here, once, and its plain version derived from it.
     let (body, html) = match &params.html {
@@ -1989,20 +2010,52 @@ fn markdown_words(markdown: Option<&str>, plain: &str) -> Result<Option<Words>, 
     Ok(Some(Words { html, text }))
 }
 
-/// What an agent writes holds no long run of empty lines: the words below
-/// one would be out of sight of the person approving (ADR-0023 §4).
+/// What an agent writes holds no tall stretch that shows nothing: the
+/// words below one would be out of sight of the person approving
+/// (ADR-0023 §4).
 fn check_blank_lines(text: &str) -> Result<(), RpcError> {
-    let run = invisible::blank_lines(text);
-    if run > invisible::MAX_BLANK_LINES {
-        return Err(RpcError::new(
+    check_new_blank("", text)
+}
+
+/// What an agent writes back over `old` adds no tall stretch that shows
+/// nothing; those `old` had may stay.
+fn check_new_blank(old: &str, new: &str) -> Result<(), RpcError> {
+    match invisible::new_blank_stretch(old, new) {
+        None => Ok(()),
+        Some(tall) => Err(RpcError::new(
             codes::INVALID_PARAMS,
             format!(
-                "the text has {run} empty lines in a row, which would hide what follows them: at most {}",
+                "the text has a stretch {tall} empty lines tall that shows nothing, which would hide what \
+                 follows it: at most {}",
                 invisible::MAX_BLANK_LINES
             ),
-        ));
+        )),
     }
-    Ok(())
+}
+
+/// People as an agent writes them: without the characters that hide
+/// words, in names and addresses (ADR-0023 §4). The send card shows them.
+fn clean_people(people: &mut [Person]) {
+    for person in people {
+        for part in [&mut person.name, &mut person.address].into_iter().flatten() {
+            *part = invisible::strip(part);
+        }
+    }
+}
+
+/// The people of a mail an agent answers or forwards, cleaned the same way:
+/// its sender wrote their names, which go into the draft's recipients and
+/// the line above the quote.
+fn clean_headers(original: &mut headers::Headers) {
+    clean_people(original.from.as_mut_slice());
+    for people in [
+        &mut original.to,
+        &mut original.cc,
+        &mut original.reply_to,
+        &mut original.bcc,
+    ] {
+        clean_people(people);
+    }
 }
 
 impl Words {
@@ -2199,9 +2252,14 @@ pub(crate) async fn revise(state: &State, params: DraftReviseParams, by_person: 
     if params.if_unchanged_since.is_some_and(|since| since != draft.updated_at) {
         return Err(changed());
     }
-    let to = params.to.unwrap_or_else(|| draft.to.clone());
-    let cc = params.cc.unwrap_or_else(|| draft.cc.clone());
-    let bcc = params.bcc.unwrap_or_else(|| draft.bcc.clone());
+    let mut to = params.to.unwrap_or_else(|| draft.to.clone());
+    let mut cc = params.cc.unwrap_or_else(|| draft.cc.clone());
+    let mut bcc = params.bcc.unwrap_or_else(|| draft.bcc.clone());
+    if !by_person {
+        for people in [&mut to, &mut cc, &mut bcc] {
+            clean_people(people);
+        }
+    }
     let mut subject = params.subject.unwrap_or_else(|| draft.subject.clone());
     // What an agent writes loses the characters that hide words (ADR-0023 §4).
     if !by_person {
@@ -2226,7 +2284,7 @@ pub(crate) async fn revise(state: &State, params: DraftReviseParams, by_person: 
                 ));
             }
             let text = regards_core::plain::from_html(&words.html);
-            check_blank_lines(&text)?;
+            check_new_blank(&regards_core::plain::from_html(&blocks[..start].concat()), &text)?;
             // What stays below is not written again above it.
             if let Some(parts) = &parts {
                 if !identity.signature.trim().is_empty() && compose::holds_signature(&text, &identity.signature) {

@@ -17,8 +17,9 @@
 //! So a hidden message would need a visible character for every few
 //! hidden ones.
 //!
-//! Lines can hide words too: a long run of empty ones pushes what follows
-//! out of sight of the person approving. [`blank_lines`] counts them.
+//! Space can hide words too: a tall stretch that shows nothing (empty
+//! lines, or a line of blanks long enough to wrap) pushes what follows out
+//! of sight of the person approving. [`blank_stretches`] measures them.
 
 /// What came last among the characters kept.
 #[derive(Clone, Copy, PartialEq)]
@@ -121,24 +122,135 @@ fn hidden(code: u32) -> bool {
     )
 }
 
-/// Empty lines in a row that what an agent writes may hold: more would push
-/// the words below them out of sight of the person approving.
+/// How tall, in empty lines, a stretch that shows nothing may be in what
+/// an agent writes: a taller one would push the words below it out of
+/// sight of the person approving.
 pub const MAX_BLANK_LINES: usize = 3;
 
-/// The most empty lines `text` has in a row above words. A line of
-/// spaces, no-break spaces or braille blanks (which show as one) is empty;
-/// those at the end hide nothing.
-pub fn blank_lines(text: &str) -> usize {
-    let (mut most, mut run) = (0, 0);
-    for line in text.split('\n') {
-        if line.chars().all(|c| c.is_whitespace() || c == '\u{2800}') {
-            run += 1;
+/// Blank characters in a row that take a line of their own: a run on one
+/// line this long wraps like an empty line (a message at its narrowest).
+pub const BLANK_LINE: usize = 40;
+
+/// A character that shows nothing where words would be: a space of any
+/// kind, a braille blank, a joiner, mark, selector or soft hyphen, a
+/// combining mark, a hidden character. Quote marks (`>`) and table rules
+/// (`|`) too: in plain text they stand for a quote's bar and a cell's
+/// border, which carry no words.
+fn blank(c: char) -> bool {
+    let code = u32::from(c);
+    c.is_whitespace()
+        || hidden(code)
+        || matches!(
+            code,
+            0x2800
+                | 0x003E
+                | 0x007C
+                | 0x00AD
+                | 0x061C
+                | 0x180B..=0x180F
+                | 0x200C..=0x200F
+                | 0xFE00..=0xFE0F
+                | 0xE0100..=0xE01EF
+                | 0x0300..=0x036F
+                | 0x1AB0..=0x1AFF
+                | 0x1DC0..=0x1DFF
+                | 0x20D0..=0x20FF
+                | 0xFE20..=0xFE2F
+        )
+}
+
+/// Each stretch above words in `text` that shows nothing, by how many
+/// empty lines tall it is: its empty lines, and a line for every
+/// [`BLANK_LINE`] blank characters in a row on one line. A stretch at the
+/// end hides nothing and is left out.
+pub fn blank_stretches(text: &str) -> Vec<usize> {
+    let mut stretches = Vec::new();
+    // Text seen before the stretch: its first line end only ends that line.
+    let mut after_words = false;
+    let (mut ends, mut on_line, mut wrapped) = (0usize, 0usize, 0usize);
+    for c in text.chars() {
+        if c == '\n' {
+            wrapped += on_line / BLANK_LINE;
+            on_line = 0;
+            ends += 1;
+        } else if blank(c) {
+            on_line += 1;
         } else {
-            most = most.max(run);
-            run = 0;
+            let empty = if after_words { ends.saturating_sub(1) } else { ends };
+            let tall = empty + wrapped + on_line / BLANK_LINE;
+            if tall > 0 {
+                stretches.push(tall);
+            }
+            after_words = true;
+            (ends, on_line, wrapped) = (0, 0, 0);
         }
     }
-    most
+    stretches
+}
+
+/// How tall the tallest stretch above words in `text` that shows nothing
+/// is, in empty lines.
+pub fn blank_lines(text: &str) -> usize {
+    blank_stretches(text).into_iter().max().unwrap_or(0)
+}
+
+/// A stretch taller than [`MAX_BLANK_LINES`] that `new` has and `old`
+/// did not, by its height: each tall one in `new` must be matched by one
+/// of `old`'s at least as tall. So text that was there (a forwarded
+/// message, the person's own spacing) is written back as it was, and none
+/// is added.
+pub fn new_blank_stretch(old: &str, new: &str) -> Option<usize> {
+    let tall = |text: &str| {
+        let mut tall: Vec<usize> = blank_stretches(text)
+            .into_iter()
+            .filter(|&height| height > MAX_BLANK_LINES)
+            .collect();
+        tall.sort_unstable_by(|a, b| b.cmp(a));
+        tall
+    };
+    let (was, now) = (tall(old), tall(new));
+    now.iter()
+        .enumerate()
+        .find(|&(at, &height)| was.get(at).is_none_or(|&before| before < height))
+        .map(|(_, &height)| height)
+}
+
+/// `text` with each stretch that shows nothing made short enough: at most
+/// [`MAX_BLANK_LINES`] empty lines in a row, which become empty, and a run
+/// of blank characters on a line that would wrap made one space. For text
+/// no agent can be asked to write again (a model's reply).
+pub fn shorten_blank_stretches(text: &str) -> String {
+    let mut out = Vec::new();
+    let mut empty = 0;
+    for line in text.split('\n') {
+        if line.chars().all(blank) {
+            empty += 1;
+            if empty <= MAX_BLANK_LINES {
+                out.push(String::new());
+            }
+            continue;
+        }
+        empty = 0;
+        let mut kept = String::with_capacity(line.len());
+        let mut run = String::new();
+        for c in line.chars().chain(std::iter::once('\n')) {
+            if c != '\n' && blank(c) {
+                run.push(c);
+                continue;
+            }
+            if run.chars().count() >= BLANK_LINE {
+                kept.push(' ');
+            } else {
+                kept.push_str(&run);
+            }
+            run.clear();
+            if c != '\n' {
+                kept.push(c);
+            }
+        }
+        out.push(kept);
+    }
+    out.join("\n")
 }
 
 #[cfg(test)]
@@ -219,6 +331,74 @@ mod tests {
         }
         // Mongolian free variation selectors, like the others: one after a letter.
         assert_eq!(strip("\u{182D}\u{180B}\u{180C}\u{180F}"), "\u{182D}\u{180B}");
+    }
+
+    #[test]
+    fn what_shows_nothing_counts_as_empty_however_it_is_made() {
+        // A mark on each line, which the filter keeps one at a time.
+        for mark in ['\u{200D}', '\u{200E}', '\u{AD}', '\u{FE0F}', '\u{301}'] {
+            let lines = format!("Hi\n{}secret", format!("{mark}\n").repeat(40));
+            assert_eq!(blank_lines(&strip(&lines)), 40, "U+{:04X}", u32::from(mark));
+        }
+        // One line of blanks wraps: a line for every BLANK_LINE of them.
+        for blank in ['\u{2800}', '\u{A0}', ' '] {
+            let run: String = std::iter::repeat_n(blank, 3000).collect();
+            assert_eq!(
+                blank_lines(&format!("Hi {run}secret")),
+                75,
+                "U+{:04X}",
+                u32::from(blank)
+            );
+        }
+        // Empty quote lines and empty table rows, as plain text writes them.
+        assert_eq!(blank_lines(&format!("Hi\n{}secret", "> \u{A0}\n".repeat(40))), 40);
+        assert_eq!(blank_lines(&format!("a | b\n--|--\n{}secret", " | \n".repeat(40))), 40);
+        // Code keeps its words: a closing brace shows.
+        assert_eq!(blank_lines("fn a() {\n    if b {\n    }\n}\n}\n}"), 0);
+        // A letter's spacing, an accent on its letter, a quote: nothing tall.
+        assert_eq!(blank_lines("Caf\u{E9}\u{301} cr\u{E8}me\n\n> said\n>\n> more"), 1);
+    }
+
+    #[test]
+    fn only_new_tall_stretches_are_found() {
+        let forwarded = "Read this:\n\n\n\n\n\nThe newsletter";
+        // Written back as it was, a typo mended: nothing new.
+        assert_eq!(new_blank_stretch(forwarded, &forwarded.replace("Read", "Reads")), None);
+        // Moved, or made shorter: nothing new either.
+        assert_eq!(
+            new_blank_stretch(forwarded, "The newsletter\n\n\n\n\n\nRead this:"),
+            None
+        );
+        assert_eq!(new_blank_stretch(forwarded, "Read this:\n\n\n\n\nThe newsletter"), None);
+        // One more, or one taller: found.
+        let more = format!("{forwarded}\n\n\n\n\n\nsecret");
+        assert_eq!(new_blank_stretch(forwarded, &more), Some(5));
+        assert_eq!(
+            new_blank_stretch(forwarded, &forwarded.replace("\n\n\n\n\n\n", "\n\n\n\n\n\n\n\n")),
+            Some(7)
+        );
+        // Nothing tall before: any tall one is new.
+        assert_eq!(new_blank_stretch("", "a\n\n\n\n\nb"), Some(4));
+    }
+
+    #[test]
+    fn tall_stretches_are_shortened() {
+        assert_eq!(
+            shorten_blank_stretches("Sure.\n\n\n\n\n\n\u{200D}\nsecret"),
+            "Sure.\n\n\n\nsecret"
+        );
+        let run: String = std::iter::repeat_n('\u{2800}', 3000).collect();
+        assert_eq!(shorten_blank_stretches(&format!("Sure.{run}secret")), "Sure. secret");
+        // What is short stays as written.
+        for kept in ["Hi Bob,\n\nThanks.\n\n\n\nAda", "a  b", "Prix\u{A0}: 5"] {
+            assert_eq!(shorten_blank_stretches(kept), kept);
+        }
+        for tall in ["a\n\n\n\n\n\n\n\nb", &format!("a\n{}b", "> \n".repeat(30))] {
+            assert!(
+                blank_lines(&shorten_blank_stretches(tall)) <= MAX_BLANK_LINES,
+                "{tall:?}"
+            );
+        }
     }
 
     #[test]
