@@ -131,20 +131,31 @@ pub const MAX_BLANK_LINES: usize = 3;
 /// line this long wraps like an empty line (a message at its narrowest).
 pub const BLANK_LINE: usize = 40;
 
-/// A character that shows nothing where words would be: a space of any
-/// kind, a braille blank, a joiner, mark, selector or soft hyphen, a
-/// combining mark, a hidden character. Quote marks (`>`) and table rules
-/// (`|`) too: in plain text they stand for a quote's bar and a cell's
-/// border, which carry no words.
+/// Whether `text` shows nothing at all, like a name made only of spaces,
+/// marks or hidden characters: where it stands for an address, it hides
+/// the address.
+pub fn shows_nothing(text: &str) -> bool {
+    text.chars().all(empty)
+}
+
+/// A character that shows nothing where words would be, nor in a line of
+/// a stretch: [`empty`] ones, and quote marks (`>`) and table rules (`|`),
+/// which in plain text stand for a quote's bar and a cell's border and
+/// carry no words.
 fn blank(c: char) -> bool {
+    empty(c) || matches!(c, '>' | '|')
+}
+
+/// A character that shows nothing of its own: a space of any kind, a
+/// braille blank, a joiner, mark, selector or soft hyphen, a combining
+/// mark, a hidden character.
+fn empty(c: char) -> bool {
     let code = u32::from(c);
     c.is_whitespace()
         || hidden(code)
         || matches!(
             code,
             0x2800
-                | 0x003E
-                | 0x007C
                 | 0x00AD
                 | 0x061C
                 | 0x180B..=0x180F
@@ -357,6 +368,17 @@ mod tests {
         assert_eq!(blank_lines("fn a() {\n    if b {\n    }\n}\n}\n}"), 0);
         // A letter's spacing, an accent on its letter, a quote: nothing tall.
         assert_eq!(blank_lines("Caf\u{E9}\u{301} cr\u{E8}me\n\n> said\n>\n> more"), 1);
+    }
+
+    #[test]
+    fn a_name_of_what_shows_nothing_shows_nothing() {
+        for name in ["", " ", "\u{3164}", "\u{2800}\u{A0}", "\u{200B}\u{AD}\u{301}"] {
+            assert!(shows_nothing(name), "{name:?}");
+        }
+        // Quote marks and rules show in a name, and so does any letter.
+        for name in [">", "|", "Ada", "\u{3164}a", "\u{5D0}\u{200F}", "\u{1F600}"] {
+            assert!(!shows_nothing(name), "{name:?}");
+        }
     }
 
     #[test]

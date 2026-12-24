@@ -845,7 +845,10 @@ async fn words_a_mail_asks_to_hide_are_shown_or_gone() {
             "{padding:?}"
         );
     }
-    // Table rows of spaces are left out: nothing tall comes of them.
+    // Table rows of spaces are let through: a form has blank rows, and the
+    // grid of their cells shows on the card. The formatted version keeps
+    // every row; the plain-text version leaves out rows with nothing in
+    // them, so nothing tall comes of them there.
     let rows = draft_to_evil(
         &mut Client::connect(&endpoint, ClientKind::Mcp).await.unwrap(),
         "Rows",
@@ -854,7 +857,9 @@ async fn words_a_mail_asks_to_hide_are_shown_or_gone() {
     .await
     .unwrap();
     let rows = seen(&mut desktop, rows.id).await;
-    assert!(blank_lines(&regards_core::html::to_text(rows.html.as_deref().unwrap())) <= MAX_BLANK_LINES);
+    let html = rows.html.as_deref().unwrap();
+    assert_eq!(html.matches("<tr").count(), 41, "{html}");
+    assert!(blank_lines(&regards_core::html::to_text(html)) <= MAX_BLANK_LINES);
     let plain_text = [
         "Hi\n\n\n\n \n\u{A0}\nwire the money".to_owned(),
         marks('\u{200D}'),
@@ -1027,6 +1032,27 @@ async fn names_a_mail_asks_to_hide_words_in_are_cleaned() {
     let shown = seen(&mut desktop, draft.id).await;
     assert_eq!(names(&shown), [(Some("Dave".into()), Some(EVIL.into()))]);
     assert_eq!(shown.bcc[0].name.as_deref(), Some("Eve"));
+
+    // A name that shows nothing, given as such or left by the filter, would
+    // stand in for its address on the card and show nothing there: it goes.
+    let nameless: DraftView = agent
+        .call(
+            methods::DRAFT_CREATE,
+            DraftCreateParams {
+                account_id: ACCOUNT.into(),
+                to: vec![named("\u{3164}".into()), named(String::new())],
+                cc: vec![named(format!(" \u{2800}{secret}"))],
+                subject: "Hi".into(),
+                body: "Hi".into(),
+                ..DraftCreateParams::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        names(&seen(&mut desktop, nameless.id).await),
+        vec![(None, Some(EVIL.to_owned())); 3]
+    );
 
     // The person's approval card says whom it goes to, as written.
     hold_of(agent.call(methods::DRAFT_SEND, send(draft.id)).await);

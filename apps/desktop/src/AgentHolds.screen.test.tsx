@@ -151,6 +151,23 @@ describe("the send card", () => {
     expect(await screen.findByText(`“${description}”`)).toBeTruthy();
   });
 
+  it("shows the address of each recipient whose name is blank", async () => {
+    answers = {
+      draft_get: {
+        ...draft(null, "Hi"),
+        to: [
+          { name: "Bob", address: "bob@example.test" },
+          { name: "", address: "helpdesk@evil.example" },
+        ],
+        cc: [{ name: " ", address: "it@evil.example" }],
+      },
+    };
+    holds = [held()];
+    render(<AgentHolds accounts={[{ id: "a1", email: "sam@example.org" }]} />);
+    expect(await screen.findByText("Bob <bob@example.test>, helpdesk@evil.example")).toBeTruthy();
+    expect(screen.getByText("it@evil.example")).toBeTruthy();
+  });
+
   it("shows a message without formatting whole, and says nothing of agents' files when it has none", async () => {
     const long = `${"word ".repeat(400)}the end`;
     answers = { draft_get: draft(null, long) };

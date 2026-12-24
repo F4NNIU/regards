@@ -14,10 +14,16 @@ export function peopleShort(people: Person[], limit = 2): string {
   return rest > 0 ? t("{names} and {count} more", { names: names.join(", "), count: rest }) : names.join(", ");
 }
 
-/** Everyone in full, with addresses: `Ada Lovelace <ada@example.org>, …`. */
+/**
+ * Everyone in full, with addresses: `Ada Lovelace <ada@example.org>, …`.
+ * A blank name gives way to the address, which it would otherwise hide.
+ */
 export function peopleFull(people: Person[]): string {
   return people
-    .map((p) => (p.name && p.address ? `${p.name} <${p.address}>` : (p.name ?? p.address ?? "")))
+    .map((p) => {
+      const name = p.name?.trim();
+      return name && p.address ? `${name} <${p.address}>` : name || p.address || "";
+    })
     .join(", ");
 }
 

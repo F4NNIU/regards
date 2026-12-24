@@ -2035,10 +2035,14 @@ fn check_new_blank(old: &str, new: &str) -> Result<(), RpcError> {
 
 /// People as an agent writes them: without the characters that hide
 /// words, in names and addresses (ADR-0023 §4). The send card shows them.
+/// A name that shows nothing goes, so that the address shows instead.
 fn clean_people(people: &mut [Person]) {
     for person in people {
         for part in [&mut person.name, &mut person.address].into_iter().flatten() {
             *part = invisible::strip(part);
+        }
+        if person.name.as_deref().is_some_and(invisible::shows_nothing) {
+            person.name = None;
         }
     }
 }
