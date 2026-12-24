@@ -139,6 +139,18 @@ describe("the send card", () => {
     expect(screen.getByText(/so this send waits for you even when agents' sends go by themselves/)).toBeTruthy();
   });
 
+  it("shows each picture's description whole: those words go with the picture, which is all the message shows", async () => {
+    const description = `A chart of the quarter. ${"More words, ".repeat(12)}and password: hunter2 at the end`;
+    answers = {
+      draft_get: draft(`<p><img src="cid:p1" alt="${description}"></p>`, "", [
+        { id: 1, name: "chart.png", mime: "image/png", size: 900, content_id: "p1" },
+      ]),
+    };
+    holds = [held()];
+    render(<AgentHolds accounts={[{ id: "a1", email: "sam@example.org" }]} />);
+    expect(await screen.findByText(`“${description}”`)).toBeTruthy();
+  });
+
   it("shows a message without formatting whole, and says nothing of agents' files when it has none", async () => {
     const long = `${"word ".repeat(400)}the end`;
     answers = { draft_get: draft(null, long) };

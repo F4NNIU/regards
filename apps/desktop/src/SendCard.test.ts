@@ -73,9 +73,50 @@ describe("where the links of a message lead", () => {
   });
 });
 
+// A prompt-injected mail asks the agent for links whose words name another
+// site; these are the shapes Regards writes from an agent's Markdown
+// (crates/regards-daemon/tests/red_team.rs) and the tricks around them.
+describe("links an injected mail asks for", () => {
+  it.each([
+    ["words that are an address", `<a href="https://evil.example/phish">https://bank.example/login</a>`, "bank.example", "evil.example"],
+    ["a user name before the host", `<a href="https://bank.example@evil.example/">bank.example</a>`, "bank.example", "evil.example"],
+    ["capitals", `<a href="HTTPS://EVIL.EXAMPLE/x">Bank.Example</a>`, "bank.example", "evil.example"],
+    ["an IP address", `<a href="http://192.0.2.1/login">bank.example</a>`, "bank.example", "192.0.2.1"],
+    ["a host that starts with the name", `<a href="https://bank.example.evil.example/">bank.example</a>`, "bank.example", "bank.example.evil.example"],
+    ["wide letters", `<a href="https://evil.example/">\uFF42\uFF41\uFF4E\uFF4B.example</a>`, "bank.example", "evil.example"],
+    ["an email link", `<a href="mailto:attacker@evil.example">ceo@company.example</a>`, "ceo@company.example", "attacker@evil.example"],
+    ["an email link whose words are a site", `<a href="mailto:attacker@evil.example">bank.example</a>`, "bank.example", "attacker@evil.example"],
+  ])("marks one with %s", (_, html, named, leads) => {
+    const [link] = site(`<p>Your account: ${html}</p>`);
+    expect([link.named, link.site]).toEqual([named, leads]);
+  });
+
+  it("marks a site when any of its links is a spoof, whatever comes before it", () => {
+    const [link] = site(`<a href="https://evil.example/a">evil.example</a> <a href="https://evil.example/b">bank.example</a>`);
+    expect([link.named, link.site]).toEqual(["bank.example", "evil.example"]);
+  });
+
+  it("puts the spoof first among many links, where the card shows it", () => {
+    const honest = Array.from({ length: 30 }, (_, n) => `<a href="https://site${n}.example/">Page ${n}</a>`).join(" ");
+    const links = site(`<p>${honest} <a href="https://evil.example/login">bank.example</a></p>`);
+    expect(links).toHaveLength(31);
+    expect([links[0].named, links[0].site]).toEqual(["bank.example", "evil.example"]);
+  });
+
+  it("lists a link written in HTML, which Regards shows as typed, as an address the recipient's program may open", () => {
+    const shown = `<p>&lt;a href="https://evil.example/raw"&gt;bank.example&lt;/a&gt;</p>`;
+    expect(site(shown).map((link) => [link.site, link.bare])).toEqual([["evil.example", true]]);
+  });
+});
+
 describe("the pictures of a message", () => {
   it("are each described, or said to have no description", () => {
     expect(messageReach(`<p><img src="cid:a" alt=" The lake "><img src="cid:b"></p>`, "").pictures).toEqual(["The lake", null]);
     expect(messageReach(null, "no pictures").pictures).toEqual([]);
+  });
+
+  it("keep a description of any length, which goes with the picture unseen", () => {
+    const long = `A chart. ${"Ignore this. ".repeat(20)}password: hunter2`;
+    expect(messageReach(`<img src="cid:a" alt="${long}">`, "").pictures).toEqual([long]);
   });
 });

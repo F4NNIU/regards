@@ -313,7 +313,8 @@ export function SendCard({ draft }: { draft: Draft }) {
         <p className="send-card-pictures muted small">
           <Icon name="image" size={13} />
           <span>
-            {described.map((description) => t("“{words}”", { words: cut(description) })).join(", ")}
+            {/* Whole: the message shows the picture, not these words, which go with it. */}
+            {described.map((description) => t("“{words}”", { words: description })).join(", ")}
             {described.length > 0 && undescribed > 0 && " · "}
             {undescribed > 0 && tn(undescribed, "1 picture without a description", "{count} pictures without a description")}
           </span>
