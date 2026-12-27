@@ -290,12 +290,27 @@ async fn a_draft_goes_to_another_account_with_its_address() {
         .call(methods::ACCOUNT_SET_AGENT_ACCESS, triage(&ada.id))
         .await
         .unwrap();
+    // An address of an account closed to agents is as good as none…
+    let refused = |answer: Result<DraftView, ClientError>| match answer {
+        Err(ClientError::Rpc(error)) => (error.code, error.message),
+        other => panic!("expected a refusal, got {other:?}"),
+    };
+    let closed = refused(agent.call(methods::DRAFT_SET_FROM, from(bea_address)).await);
+    let none = refused(agent.call(methods::DRAFT_SET_FROM, from(i64::MAX)).await);
+    assert_eq!(closed, none);
+    // …and one it may only read is refused.
+    let _: Value = desktop
+        .call(
+            methods::ACCOUNT_SET_AGENT_ACCESS,
+            AgentAccessParams {
+                account_id: bea.id.clone(),
+                access: AgentAccess::Read,
+            },
+        )
+        .await
+        .unwrap();
     assert_eq!(
-        code(
-            agent
-                .call::<_, DraftView>(methods::DRAFT_SET_FROM, from(bea_address))
-                .await
-        ),
+        refused(agent.call(methods::DRAFT_SET_FROM, from(bea_address)).await).0,
         codes::FORBIDDEN
     );
 
