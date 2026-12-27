@@ -1182,11 +1182,11 @@ fn blocked_key(address: &str) -> Result<String, RpcError> {
         .ok_or_else(|| RpcError::new(codes::INVALID_PARAMS, "give an address, or a domain as @example.org"))
 }
 
-/// How many messages in the inbox blocking a sender would move to Junk.
-pub(crate) async fn would_junk(state: &State, params: &SenderBlockParams) -> Result<usize, RpcError> {
+/// The messages in the inbox that blocking a sender would move to Junk.
+pub(crate) async fn would_junk(state: &State, params: &SenderBlockParams) -> Result<Vec<i64>, RpcError> {
     let key = blocked_key(&params.address)?;
     if !params.blocked {
-        return Ok(0);
+        return Ok(Vec::new());
     }
     let account_id = params.account_id.clone();
     state
@@ -1195,11 +1195,11 @@ pub(crate) async fn would_junk(state: &State, params: &SenderBlockParams) -> Res
             let folders = mailboxes::list(conn, &account_id)?;
             // Without a Junk folder nothing moves: the block itself says so.
             if !folders.iter().any(|m| m.role == Some(Role::Junk)) {
-                return Ok(0);
+                return Ok(Vec::new());
             }
             match folders.iter().find(|m| m.role == Some(Role::Inbox)) {
-                Some(inbox) => Ok(regards_store::smart::from_sender(conn, &account_id, &key, Some(inbox.id))?.len()),
-                None => Ok(0),
+                Some(inbox) => regards_store::smart::from_sender(conn, &account_id, &key, Some(inbox.id)),
+                None => Ok(Vec::new()),
             }
         })
         .await

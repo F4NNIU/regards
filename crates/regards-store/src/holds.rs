@@ -82,6 +82,8 @@ pub struct NewHold {
     pub reason: Reason,
     /// For a send: the draft, and its version when the agent asked.
     pub draft: Option<(i64, i64)>,
+    /// For a change to messages: which, as the daemon keeps them (JSON).
+    pub about: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -96,12 +98,12 @@ pub struct Hold {
 }
 
 const COLUMNS: &str = "id, created_at, expires_at, session, client, account_id, method, params, description, \
-    reason, draft_id, draft_version, status, decided_at, result, error";
+    reason, draft_id, draft_version, status, decided_at, result, error, about";
 
 pub fn add(tx: &Transaction<'_>, hold: &NewHold) -> Result<i64, StoreError> {
     tx.prepare_cached(
         "INSERT INTO holds (created_at, expires_at, session, client, account_id, method, params, description, \
-         reason, draft_id, draft_version) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+         reason, draft_id, draft_version, about) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
     )?
     .execute(params![
         hold.created_at,
@@ -115,6 +117,7 @@ pub fn add(tx: &Transaction<'_>, hold: &NewHold) -> Result<i64, StoreError> {
         hold.reason.as_str(),
         hold.draft.map(|(id, _)| id),
         hold.draft.map(|(_, version)| version),
+        hold.about,
     ])?;
     Ok(tx.last_insert_rowid())
 }
@@ -199,6 +202,7 @@ fn from_row(row: &Row<'_>, now: i64) -> rusqlite::Result<Hold> {
             description: row.get(8)?,
             reason: Reason::parse(&reason),
             draft: draft_id.zip(draft_version),
+            about: row.get(16)?,
         },
         status,
         decided_at: row.get(13)?,
@@ -226,6 +230,7 @@ mod tests {
             description: description.into(),
             reason: Reason::Sending,
             draft: Some((4, 17)),
+            about: None,
         }
     }
 
