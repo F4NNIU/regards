@@ -24,7 +24,7 @@ import type { ListItem } from "./mail";
 import { type Anchor, type MenuEntry, anchorOf } from "./Menu";
 import { MARK_READ_AFTER, STEP_DWELL, getPrefs, usePrefs } from "./prefs";
 import { senderImages, setSenderImages } from "./smart";
-import { asMarkdown, printMessage, printMessages, textParts } from "./messageText";
+import { asMarkdown, goesTo, printMessage, printMessages, textParts } from "./messageText";
 import { rememberOpened } from "./recent-opened";
 import { openUrl } from "./background";
 import { useDark } from "./theme";
@@ -484,7 +484,7 @@ export function ThreadMessage({
       }
       if (data && "regardsMailLink" in data) {
         const goes = data.regardsMailLink;
-        setLinkGoes(typeof goes === "string" ? goes.slice(0, 2048) : null);
+        setLinkGoes(typeof goes === "string" ? goesTo(goes).slice(0, 2048) : null);
       }
     };
     window.addEventListener("message", heard);
@@ -782,7 +782,7 @@ function TextBody({
           <a
             key={at}
             href={part.url}
-            title={part.url}
+            title={goesTo(part.url)}
             rel="noreferrer"
             onClick={(event) => {
               // Never in the app's own window: in the browser.
