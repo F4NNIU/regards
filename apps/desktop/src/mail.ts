@@ -345,7 +345,22 @@ interface Feed {
 }
 
 const PAGE = 50;
+/** The most the daemon gives at once. */
 const MAX_PAGE = 500;
+
+/** A source's newest `count` messages: in several pages when they are more than one can hold. */
+async function newest(source: Source, count: number): Promise<Feed> {
+  const messages: MessageSummary[] = [];
+  let next: MessageCursor | null = null;
+  for (;;) {
+    const asked = Math.min(MAX_PAGE, count - messages.length);
+    const page: MessageListResult = await source.fetch(next, asked);
+    messages.push(...page.messages);
+    next = page.next;
+    // A page shorter than asked is all there is to read again for now.
+    if (!next || page.messages.length < asked || messages.length >= count) return { source, messages, next };
+  }
+}
 
 /** Newest first, by place in the list; the same order as the daemon's pages. */
 export function newer(a: { listed_at: number; id: number }, b: { listed_at: number; id: number }): number {
@@ -403,9 +418,7 @@ export function useFeed(sources: Source[]): MessageFeed {
     Promise.all(
       wanted.current.map((source, index) => {
         const shown = current?.[index]?.messages.length ?? 0;
-        return source.fetch(null, Math.min(MAX_PAGE, Math.max(PAGE, shown))).then(
-          (page): Feed => ({ source, messages: page.messages, next: page.next }),
-        );
+        return newest(source, Math.max(PAGE, shown));
       }),
     )
       .then((feeds) => {
