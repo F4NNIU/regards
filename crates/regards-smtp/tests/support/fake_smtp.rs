@@ -4,7 +4,9 @@
 #![allow(dead_code)]
 
 use rcgen::{BasicConstraints, CertificateParams, DnType, IsCa, Issuer, KeyPair, KeyUsagePurpose};
-use std::sync::Arc;
+use std::collections::hash_map::RandomState;
+use std::hash::BuildHasher;
+use std::sync::{Arc, OnceLock};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
@@ -13,7 +15,15 @@ use tokio_rustls::rustls::ServerConfig;
 use tokio_rustls::rustls::crypto::ring;
 use tokio_rustls::rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
 
-pub const PASSWORD: &str = "correct horse";
+/// The password the fake server accepts unless a test says otherwise: made up
+/// anew on each run, with a space in it so that it has to be quoted.
+pub fn right_password() -> &'static str {
+    static MADE_UP: OnceLock<String> = OnceLock::new();
+    MADE_UP.get_or_init(|| {
+        let part = || RandomState::new().hash_one(());
+        format!("{:016x} {:016x}", part(), part())
+    })
+}
 
 pub struct Pki {
     pub ca_pem: String,
@@ -89,10 +99,10 @@ pub struct Script {
 }
 
 impl Script {
-    pub const fn new(mode: Mode) -> Self {
+    pub fn new(mode: Mode) -> Self {
         Self {
             mode,
-            password: PASSWORD,
+            password: right_password(),
             auth: "PLAIN LOGIN",
             size: None,
             reject: &[],

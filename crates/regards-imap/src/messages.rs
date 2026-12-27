@@ -683,7 +683,7 @@ pub(crate) fn ok(reply: &Reply, command: &str) -> Result<(), ImapError> {
     if reply.done.kind == StatusKind::Ok {
         Ok(())
     } else {
-        Err(ImapError::Protocol(format!(
+        Err(ImapError::Refused(format!(
             "{command} failed: {}",
             clean(reply.done.text.as_ref())
         )))
@@ -698,7 +698,7 @@ fn ok_with_code(reply: &Reply, command: &str) -> Result<(), ImapError> {
         return Ok(());
     }
     let code = reply.done.code.as_ref().and_then(code_name);
-    Err(ImapError::Protocol(format!(
+    Err(ImapError::Refused(format!(
         "{command} failed: {}{}",
         code.map(|name| format!("[{name}] ")).unwrap_or_default(),
         clean(reply.done.text.as_ref())

@@ -296,8 +296,9 @@ pub fn forget_texts(tx: &Transaction<'_>, before: i64) -> Result<usize, StoreErr
 /// "Did you mean": `input` with each word the index does not know replaced
 /// by the known word nearest it (a letter wrong, missing, extra or two
 /// swapped; two such edits from five letters on), the most common first.
-/// Only if that search finds something, in `accounts` as the search would:
-/// a suggestion never tells of mail out of reach.
+/// Both the words and what that search finds are those of `accounts`, as in
+/// the search: a suggestion, or the lack of one, never tells of mail out of
+/// reach.
 ///
 /// Phrases, words of fewer than three letters, those with digits and Chinese
 /// words are left as typed: for Chinese, word breaks rather than spelling are
@@ -315,11 +316,11 @@ pub fn suggest(conn: &Connection, input: &str, accounts: Option<&[String]>) -> R
         if word.chars().count() < 3
             || !word.chars().all(char::is_alphabetic)
             || word.chars().any(language::is_han)
-            || known(conn, word, term.prefix)?
+            || having(conn, word, term.prefix, accounts, 1)? > 0
         {
             continue;
         }
-        if let Some(better) = nearest(conn, &language::fold(word))?
+        if let Some(better) = nearest(conn, &language::fold(word), accounts)?
             && let Some(replaced) = replace_word(&suggested, word, &better)
         {
             suggested = replaced;
@@ -333,18 +334,32 @@ pub fn suggest(conn: &Connection, input: &str, accounts: Option<&[String]>) -> R
     Ok((!found.page.is_empty()).then_some(suggested))
 }
 
-/// Whether any message has the word (or a word it starts, for `prefix`).
-fn known(conn: &Connection, word: &str, prefix: bool) -> Result<bool, StoreError> {
+/// Beyond this many messages, a word is as common as any other.
+const MOST_COUNTED: i64 = 1_000;
+
+/// How many messages of `accounts` have the word (or a word it starts, for
+/// `prefix`), counted up to `most`.
+fn having(
+    conn: &Connection,
+    word: &str,
+    prefix: bool,
+    accounts: Option<&[String]>,
+    most: i64,
+) -> Result<i64, StoreError> {
     let expression = format!("\"{}\"{}", word.replace('"', ""), if prefix { "*" } else { "" });
+    let accounts = accounts.map(|ids| serde_json::to_string(ids).expect("text always serializes"));
     Ok(conn
-        .prepare_cached("SELECT 1 FROM search.mail WHERE mail MATCH ?1 LIMIT 1")?
-        .query_row([expression], |_| Ok(()))
-        .optional()?
-        .is_some())
+        .prepare_cached(
+            "SELECT count(*) FROM (SELECT 1 FROM search.mail f WHERE f.mail MATCH ?1 \
+             AND (?2 IS NULL OR EXISTS (SELECT 1 FROM main.messages m \
+                 JOIN main.mailboxes b ON b.id = COALESCE(m.moving_to, m.mailbox_id) \
+                 WHERE m.id = f.rowid AND b.account_id IN (SELECT value FROM json_each(?2)))) LIMIT ?3)",
+        )?
+        .query_row(params![expression, accounts, most], |row| row.get(0))?)
 }
 
-/// The indexed word nearest `folded`, starting with the same letter.
-fn nearest(conn: &Connection, folded: &str) -> Result<Option<String>, StoreError> {
+/// The word of `accounts` nearest `folded`, starting with the same letter.
+fn nearest(conn: &Connection, folded: &str, accounts: Option<&[String]>) -> Result<Option<String>, StoreError> {
     let Some(first) = folded.chars().next() else {
         return Ok(None);
     };
@@ -364,7 +379,18 @@ fn nearest(conn: &Connection, folded: &str) -> Result<Option<String>, StoreError
         let Some(edits) = language::edits_within(folded, &term, most) else {
             continue;
         };
-        let messages: i64 = row.get(1)?;
+        if best.as_ref().is_some_and(|(fewest, ..)| edits > *fewest) {
+            continue;
+        }
+        // The list counts every account's messages: with some left out, those
+        // of the others are counted apart.
+        let messages = match accounts {
+            None => row.get(1)?,
+            Some(_) => having(conn, &term, false, accounts, MOST_COUNTED)?,
+        };
+        if messages == 0 {
+            continue;
+        }
         if best
             .as_ref()
             .is_none_or(|(fewest, most_messages, _)| (edits, -messages) < (*fewest, -*most_messages))
@@ -644,6 +670,11 @@ mod tests {
 
     /// Account `a1` with its Inbox, Archive (in a folder) and Trash.
     fn seed(tx: &Transaction<'_>) -> Result<[i64; 3], StoreError> {
+        account(tx, "a1", "me@example.org")
+    }
+
+    /// An account; its inbox, its archive and its trash.
+    fn account(tx: &Transaction<'_>, id: &str, email: &str) -> Result<[i64; 3], StoreError> {
         let server = Server {
             host: "h".into(),
             port: 993,
@@ -652,9 +683,9 @@ mod tests {
         accounts::insert(
             tx,
             NewAccount {
-                id: "a1".into(),
+                id: id.into(),
                 display_name: "Me".into(),
-                email: "me@example.org".into(),
+                email: email.into(),
                 auth_kind: AuthKind::Password,
                 username: "me".into(),
                 secret_key: "k".into(),
@@ -673,14 +704,14 @@ mod tests {
         };
         mailboxes::reconcile(
             tx,
-            "a1",
+            id,
             &[
                 remote("INBOX", Some(Role::Inbox)),
                 remote("Projects/Archive", Some(Role::Archive)),
                 remote("Trash", Some(Role::Trash)),
             ],
         )?;
-        let all = mailboxes::list(tx, "a1")?;
+        let all = mailboxes::list(tx, id)?;
         let with = |role| all.iter().find(|m| m.role == Some(role)).map(|m| m.id).unwrap();
         Ok([with(Role::Inbox), with(Role::Archive), with(Role::Trash)])
     }
@@ -778,6 +809,36 @@ mod tests {
             None,
             "only what the search could find"
         );
+    }
+
+    #[tokio::test]
+    async fn a_suggestion_tells_nothing_of_the_accounts_left_out() {
+        let (_temp, store, [inbox, ..]) = store().await;
+        store
+            .write(move |tx| {
+                let [other, ..] = account(tx, "a2", "eve@example.test")?;
+                let from = || person("Ada", "ada@example.org");
+                messages::upsert(tx, inbox, &[mail(1, "The harbour", from(), 1_000)])?;
+                // Both the word as typed and a nearer, commoner one are there.
+                messages::upsert(
+                    tx,
+                    other,
+                    &[
+                        mail(1, "The harbuor", from(), 1_000),
+                        mail(2, "The harbur", from(), 2_000),
+                        mail(3, "The harbur", from(), 3_000),
+                    ],
+                )
+            })
+            .await
+            .unwrap();
+        settle(&store).await;
+        let suggest = |input: &'static str, account: &str| {
+            let accounts = vec![account.to_owned()];
+            store.read(move |conn| suggest(conn, input, Some(&accounts)))
+        };
+        assert_eq!(suggest("harbuor", "a1").await.unwrap().as_deref(), Some("harbour"));
+        assert_eq!(suggest("harbuor", "a2").await.unwrap(), None, "known there");
     }
 
     #[tokio::test]

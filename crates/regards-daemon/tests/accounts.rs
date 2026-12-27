@@ -4,8 +4,10 @@
 mod fake_imap;
 #[path = "../../regards-smtp/tests/support/fake_smtp.rs"]
 mod fake_smtp;
+#[path = "support/proxy.rs"]
+mod proxy;
 
-use fake_imap::{PASSWORD, fake_server, pki};
+use fake_imap::{fake_server, pki, right_password};
 use regards_core::mailbox::Role;
 use regards_core::paths::DataDirs;
 use regards_core::secret::Secret;
@@ -99,7 +101,7 @@ async fn agents_cannot_add_or_remove_accounts() {
     // They list only the accounts open to them (ADR-0012; tests/agents.rs).
     let listed: Vec<AccountSummary> = agent.call(methods::ACCOUNT_LIST, Value::Null).await.unwrap();
     assert!(listed.is_empty());
-    let add = serde_json::to_value(params("ada@example.test", 1, PASSWORD)).unwrap();
+    let add = serde_json::to_value(params("ada@example.test", 1, right_password())).unwrap();
     for (method, body) in [
         (methods::ACCOUNT_ADD, add),
         (methods::ACCOUNT_REMOVE, json!({ "id": "x" })),
@@ -118,7 +120,7 @@ async fn agents_cannot_add_or_remove_accounts() {
 #[tokio::test]
 async fn adding_verifies_the_sign_in_then_stores_the_account_and_password() {
     let pki = pki(&["localhost"]);
-    let (port, mut logins) = fake_server(&pki, "* OK ready\r\n", PASSWORD).await;
+    let (port, mut logins) = fake_server(&pki, "* OK ready\r\n", right_password()).await;
     let running = start(
         TlsOptions::platform()
             .with_extra_roots_pem(pki.ca_pem.as_bytes())
@@ -128,10 +130,13 @@ async fn adding_verifies_the_sign_in_then_stores_the_account_and_password() {
     let mut desktop = running.desktop().await;
 
     let added: AccountSummary = desktop
-        .call(methods::ACCOUNT_ADD, params("  Ada@Example.test ", port, PASSWORD))
+        .call(
+            methods::ACCOUNT_ADD,
+            params("  Ada@Example.test ", port, right_password()),
+        )
         .await
         .unwrap();
-    assert_eq!(logins.next().await.as_deref(), Some(PASSWORD));
+    assert_eq!(logins.next().await.as_deref(), Some(right_password()));
     assert_eq!(added.email, "Ada@Example.test");
     assert_eq!(
         added.username, "Ada@Example.test",
@@ -146,12 +151,15 @@ async fn adding_verifies_the_sign_in_then_stores_the_account_and_password() {
     assert_eq!(listed, vec![added.clone()]);
 
     let key = SecretKey::new(&added.id, SecretKind::MailPassword);
-    assert_eq!(running.vault.get(&key).await.unwrap().unwrap().expose(), PASSWORD);
+    assert_eq!(
+        running.vault.get(&key).await.unwrap().unwrap().expose(),
+        right_password()
+    );
 
     // Same address in another case: refused before contacting any server.
     let (code, _) = rpc_error(
         desktop
-            .call::<_, Value>(methods::ACCOUNT_ADD, params("ada@example.TEST", 1, PASSWORD))
+            .call::<_, Value>(methods::ACCOUNT_ADD, params("ada@example.TEST", 1, right_password()))
             .await,
     );
     assert_eq!(code, codes::CONFLICT);
@@ -179,7 +187,7 @@ async fn adding_verifies_the_sign_in_then_stores_the_account_and_password() {
 #[tokio::test]
 async fn a_failed_sign_in_stores_nothing_and_says_why() {
     let pki = pki(&["localhost"]);
-    let (port, _) = fake_server(&pki, "* OK ready\r\n", PASSWORD).await;
+    let (port, _) = fake_server(&pki, "* OK ready\r\n", right_password()).await;
     let running = start(
         TlsOptions::platform()
             .with_extra_roots_pem(pki.ca_pem.as_bytes())
@@ -201,12 +209,12 @@ async fn a_failed_sign_in_stores_nothing_and_says_why() {
     );
 
     // An untrusted certificate is a different, named failure.
-    let (port, _) = fake_server(&pki, "* OK ready\r\n", PASSWORD).await;
+    let (port, _) = fake_server(&pki, "* OK ready\r\n", right_password()).await;
     let running_untrusting = start(TlsOptions::platform()).await;
     let mut other = running_untrusting.desktop().await;
     let (code, data) = rpc_error(
         other
-            .call::<_, Value>(methods::ACCOUNT_ADD, params("ada@example.test", port, PASSWORD))
+            .call::<_, Value>(methods::ACCOUNT_ADD, params("ada@example.test", port, right_password()))
             .await,
     );
     assert_eq!(code, codes::ACCOUNT_CHECK_FAILED);
@@ -226,7 +234,7 @@ async fn a_host_that_wants_the_name_before_the_at_gets_it() {
         &pki,
         fake_imap::Script {
             username: Some("ada"),
-            ..fake_imap::Script::new(PASSWORD)
+            ..fake_imap::Script::new(right_password())
         },
     )
     .await;
@@ -239,7 +247,7 @@ async fn a_host_that_wants_the_name_before_the_at_gets_it() {
     let mut desktop = running.desktop().await;
 
     let added: AccountSummary = desktop
-        .call(methods::ACCOUNT_ADD, params("ada@example.test", port, PASSWORD))
+        .call(methods::ACCOUNT_ADD, params("ada@example.test", port, right_password()))
         .await
         .unwrap();
     assert_eq!(added.username, "ada", "kept: the account syncs with it");
@@ -247,7 +255,7 @@ async fn a_host_that_wants_the_name_before_the_at_gets_it() {
     // A user name the person typed is the only one tried.
     let typed = AccountAddParams {
         username: Some("ada@example.test".into()),
-        ..params("other@example.test", port, PASSWORD)
+        ..params("other@example.test", port, right_password())
     };
     let (code, data) = rpc_error(desktop.call::<_, Value>(methods::ACCOUNT_ADD, typed).await);
     assert_eq!(code, codes::ACCOUNT_CHECK_FAILED);
@@ -260,7 +268,7 @@ async fn a_host_that_wants_the_name_before_the_at_gets_it() {
 #[tokio::test]
 async fn sending_is_checked_too() {
     let imap_pki = pki(&["localhost"]);
-    let (imap_port, _) = fake_server(&imap_pki, "* OK ready\r\n", PASSWORD).await;
+    let (imap_port, _) = fake_server(&imap_pki, "* OK ready\r\n", right_password()).await;
     let smtp_pki = fake_smtp::pki();
     let smtp_script = |password| fake_smtp::Script {
         password,
@@ -269,7 +277,7 @@ async fn sending_is_checked_too() {
             inject: false,
         })
     };
-    let (smtp_port, mut sessions) = fake_smtp::serve(&smtp_pki, smtp_script(PASSWORD)).await;
+    let (smtp_port, mut sessions) = fake_smtp::serve(&smtp_pki, smtp_script(right_password())).await;
     let (refusing_port, _) = fake_smtp::serve(&smtp_pki, smtp_script("another password")).await;
     let running = start(
         TlsOptions::platform()
@@ -287,7 +295,7 @@ async fn sending_is_checked_too() {
             security: ConnectionSecurity::Starttls,
         },
         skip_send_check: false,
-        ..params(email, imap_port, PASSWORD)
+        ..params(email, imap_port, right_password())
     };
 
     // Receiving works, sending refuses the password: nothing is kept.
@@ -348,7 +356,7 @@ fn login(id: &str, port: u16, password: Option<&str>) -> AccountLoginParams {
 #[tokio::test]
 async fn a_changed_password_or_server_is_checked_then_kept() {
     let pki = pki(&["localhost"]);
-    let (old_port, _) = fake_server(&pki, "* OK ready\r\n", PASSWORD).await;
+    let (old_port, _) = fake_server(&pki, "* OK ready\r\n", right_password()).await;
     let (new_port, mut new_logins) = fake_server(&pki, "* OK ready\r\n", "rotated").await;
     let running = start(
         TlsOptions::platform()
@@ -358,7 +366,10 @@ async fn a_changed_password_or_server_is_checked_then_kept() {
     .await;
     let mut desktop = running.desktop().await;
     let added: AccountSummary = desktop
-        .call(methods::ACCOUNT_ADD, params("ada@example.test", old_port, PASSWORD))
+        .call(
+            methods::ACCOUNT_ADD,
+            params("ada@example.test", old_port, right_password()),
+        )
         .await
         .unwrap();
     let key = SecretKey::new(&added.id, SecretKind::MailPassword);
@@ -374,7 +385,10 @@ async fn a_changed_password_or_server_is_checked_then_kept() {
         data,
         Some(json!({ "reason": "auth_failed", "server": "imap", "tried": ["ada@example.test"] }))
     );
-    assert_eq!(running.vault.get(&key).await.unwrap().unwrap().expose(), PASSWORD);
+    assert_eq!(
+        running.vault.get(&key).await.unwrap().unwrap().expose(),
+        right_password()
+    );
 
     // The new password on the new server: both kept, the account stays.
     let changed: AccountSummary = desktop
@@ -412,12 +426,12 @@ async fn a_changed_password_or_server_is_checked_then_kept() {
 async fn invalid_input_is_rejected_before_any_network_access() {
     let running = start(TlsOptions::platform()).await;
     let mut desktop = running.desktop().await;
-    let mut starttls_imap = params("ada@example.test", 143, PASSWORD);
+    let mut starttls_imap = params("ada@example.test", 143, right_password());
     starttls_imap.imap.security = ConnectionSecurity::Starttls;
-    let mut no_host = params("ada@example.test", 993, PASSWORD);
+    let mut no_host = params("ada@example.test", 993, right_password());
     no_host.imap.host = " ".into();
     for bad in [
-        params("not-an-address", 993, PASSWORD),
+        params("not-an-address", 993, right_password()),
         params("ada@example.test", 993, ""),
         starttls_imap,
         no_host,
@@ -455,7 +469,7 @@ async fn synced_mailboxes(desktop: &mut Client, account_id: &str) -> MailboxList
 #[tokio::test]
 async fn mailboxes_are_synced_after_adding_with_roles_and_on_request() {
     let pki = pki(&["localhost"]);
-    let (port, _) = fake_server(&pki, "* OK ready\r\n", PASSWORD).await;
+    let (port, _) = fake_server(&pki, "* OK ready\r\n", right_password()).await;
     let running = start(
         TlsOptions::platform()
             .with_extra_roots_pem(pki.ca_pem.as_bytes())
@@ -464,7 +478,7 @@ async fn mailboxes_are_synced_after_adding_with_roles_and_on_request() {
     .await;
     let mut desktop = running.desktop().await;
     let added: AccountSummary = desktop
-        .call(methods::ACCOUNT_ADD, params("ada@example.test", port, PASSWORD))
+        .call(methods::ACCOUNT_ADD, params("ada@example.test", port, right_password()))
         .await
         .unwrap();
 
@@ -541,7 +555,7 @@ async fn mailboxes_are_synced_after_adding_with_roles_and_on_request() {
 #[tokio::test]
 async fn a_restarted_daemon_syncs_existing_accounts() {
     let pki = pki(&["localhost"]);
-    let (port, _) = fake_server(&pki, "* OK ready\r\n", PASSWORD).await;
+    let (port, _) = fake_server(&pki, "* OK ready\r\n", right_password()).await;
     let tls = TlsOptions::platform()
         .with_extra_roots_pem(pki.ca_pem.as_bytes())
         .unwrap();
@@ -567,7 +581,7 @@ async fn a_restarted_daemon_syncs_existing_accounts() {
         .await
         .unwrap();
     let added: AccountSummary = desktop
-        .call(methods::ACCOUNT_ADD, params("ada@example.test", port, PASSWORD))
+        .call(methods::ACCOUNT_ADD, params("ada@example.test", port, right_password()))
         .await
         .unwrap();
     synced_mailboxes(&mut desktop, &added.id).await;
@@ -588,6 +602,74 @@ async fn a_restarted_daemon_syncs_existing_accounts() {
     second.abort();
 }
 
+/// Regards starts with the computer, often before the network is up: once it
+/// is, the account syncs and its push connection opens by themselves.
+#[tokio::test]
+async fn an_account_whose_first_sync_failed_catches_up_by_itself() {
+    let pki = pki(&["localhost"]);
+    let (port, _) = fake_server(&pki, "* OK ready\r\n", right_password()).await;
+    let proxy = proxy::Proxy::start(format!("127.0.0.1:{port}")).await;
+    let tls = TlsOptions::platform()
+        .with_extra_roots_pem(pki.ca_pem.as_bytes())
+        .unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let vault = Vault::in_memory();
+    let token = UiToken::generate().unwrap();
+    let start = || {
+        let (temp, vault, token, tls) = (temp.path().to_owned(), vault.clone(), token.clone(), tls.clone());
+        async move {
+            let daemon = Daemon::bind(DataDirs::at(temp))
+                .await
+                .unwrap()
+                .with_ui_token(token)
+                .with_vault(vault)
+                .with_tls(tls);
+            let endpoint = daemon.endpoint().clone();
+            (endpoint, tokio::spawn(daemon.serve(std::future::pending())))
+        }
+    };
+
+    let (endpoint, first) = start().await;
+    let mut desktop = Client::connect_with(&endpoint, ClientKind::Desktop, Some(&token))
+        .await
+        .unwrap();
+    let added: AccountSummary = desktop
+        .call(
+            methods::ACCOUNT_ADD,
+            params("ada@example.test", proxy.port, right_password()),
+        )
+        .await
+        .unwrap();
+    synced_mailboxes(&mut desktop, &added.id).await;
+    drop(desktop);
+    desktop_shutdown(&endpoint, &token).await;
+    first.await.unwrap();
+
+    // Started again without a network: the sync fails.
+    proxy.go_offline();
+    let (endpoint, second) = start().await;
+    let mut desktop = Client::connect_with(&endpoint, ClientKind::Desktop, Some(&token))
+        .await
+        .unwrap();
+    let offline = synced_mailboxes(&mut desktop, &added.id).await;
+    assert!(offline.sync.last_error.is_some(), "it could not sync: {offline:?}");
+    assert!(offline.sync.last_success_at.is_none());
+
+    // The network is back, and nobody asks for anything.
+    proxy.go_online();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+        let now = synced_mailboxes(&mut desktop, &added.id).await;
+        if now.sync.last_success_at.is_some() {
+            assert_eq!(now.sync.last_error, None);
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "it never caught up: {now:?}");
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    second.abort();
+}
+
 async fn desktop_shutdown(endpoint: &Endpoint, token: &UiToken) {
     let mut client = Client::connect_with(endpoint, ClientKind::Desktop, Some(token))
         .await
@@ -598,7 +680,7 @@ async fn desktop_shutdown(endpoint: &Endpoint, token: &UiToken) {
 #[tokio::test]
 async fn subscribers_are_told_about_changes_and_agents_cannot_subscribe() {
     let pki = pki(&["localhost"]);
-    let (port, _) = fake_server(&pki, "* OK ready\r\n", PASSWORD).await;
+    let (port, _) = fake_server(&pki, "* OK ready\r\n", right_password()).await;
     let running = start(
         TlsOptions::platform()
             .with_extra_roots_pem(pki.ca_pem.as_bytes())
@@ -617,7 +699,7 @@ async fn subscribers_are_told_about_changes_and_agents_cannot_subscribe() {
     let start = feed.current();
     let mut desktop = running.desktop().await;
     let _: AccountSummary = desktop
-        .call(methods::ACCOUNT_ADD, params("ada@example.test", port, PASSWORD))
+        .call(methods::ACCOUNT_ADD, params("ada@example.test", port, right_password()))
         .await
         .unwrap();
 
@@ -717,7 +799,7 @@ async fn real_domains_by_their_mx_and_their_usual_names() {
 #[tokio::test]
 async fn one_server_is_checked_before_any_password() {
     let imap_pki = pki(&["localhost"]);
-    let (imap_port, mut logins) = fake_server(&imap_pki, "* OK ready\r\n", PASSWORD).await;
+    let (imap_port, mut logins) = fake_server(&imap_pki, "* OK ready\r\n", right_password()).await;
     let smtp_pki = fake_smtp::pki();
     let (smtp_port, _) = fake_smtp::serve(
         &smtp_pki,

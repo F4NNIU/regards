@@ -8046,6 +8046,40 @@ body.dragging-account :is(button, .account-card) {
   color: var(--warm-icon);
 }
 
+/* The messages a request would change. */
+.hold-messages {
+  margin: 10px 0 0 26px;
+  font-size: var(--text-md);
+}
+
+.hold-messages > p {
+  margin: 0 0 6px;
+}
+
+.hold-messages > ul {
+  max-height: 260px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.hold-messages li {
+  display: grid;
+  gap: 1px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.hold-messages li:first-child {
+  border-top: 0;
+}
+
+.hold-messages > .btn {
+  margin-top: 6px;
+}
+
 /* What an agent wrote for a voice or a note, in full, as it would be kept. */
 .hold-said {
   margin: 10px 0 0 26px;

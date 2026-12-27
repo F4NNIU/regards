@@ -1,6 +1,6 @@
 //! Writing and sending mail (Phase 2): drafts, replies and forwards, and the
 //! outbox's user-facing side. Sending itself is the outbox runner's job
-//! ([`crate::outbox`]). Only the `ui` principal reaches these for now; agents
+//! ([`crate::sender`]). Only the `ui` principal reaches these for now; agents
 //! get them through access levels and holds (ADR-0012).
 
 use crate::State;
@@ -29,7 +29,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// ADR-0010 §4: undo send for 10 s by default, at most 30.
+/// ADR-0010 §4: undo send for 10 s by default; a minute at most.
 const DEFAULT_UNDO_SECONDS: u32 = 10;
 const MAX_UNDO_SECONDS: u32 = 60;
 /// More recipients than this is a mailing, not a message.
@@ -2398,8 +2398,7 @@ pub(crate) async fn set_from(state: &State, params: DraftSetFromParams, by_perso
             let draft = drafts::get(tx, id)?.ok_or_else(|| StoreError::Conflict("no such draft".into()))?;
             let account =
                 accounts::get(tx, &draft.account_id)?.ok_or_else(|| StoreError::Conflict("no such account".into()))?;
-            let new = identities::get(tx, identity_id)?
-                .ok_or_else(|| StoreError::Conflict("there is no such address".into()))?;
+            let new = identities::get(tx, identity_id)?.ok_or_else(|| StoreError::Conflict(NO_SUCH_ADDRESS.into()))?;
             let old = identity_of(tx, &account, draft.identity_id)?;
             let body = if draft.html.is_some() {
                 draft.body.clone()
@@ -2458,6 +2457,13 @@ fn without_address(to: &[Person], cc: &[Person], address: &str) -> (Vec<Person>,
         to.iter().filter(|p| !is_it(p)).cloned().collect(),
         cc.iter().filter(|p| !is_it(p)).cloned().collect(),
     )
+}
+
+const NO_SUCH_ADDRESS: &str = "there is no such address";
+
+/// What [`set_from`] answers for an identity that does not exist.
+pub(crate) fn no_such_address() -> RpcError {
+    conflict(StoreError::Conflict(NO_SUCH_ADDRESS.into()))
 }
 
 /// The account an identity is of, if there is such an identity.

@@ -533,6 +533,7 @@ impl Session {
                         account,
                         Reason::Delete,
                         holds::describe(&request.method, params.ids.len()),
+                        &params.ids,
                     )
                     .await)
             }
@@ -867,7 +868,14 @@ impl Session {
                 let params: DraftSetFromParams = params(request)?;
                 self.allow_draft(Access::Triage, params.id).await?;
                 // Another account's address moves the draft there: that account too.
-                if let Some(account) = compose::identity_account(&self.state, params.identity_id).await? {
+                // One of an account closed to agents is as good as none.
+                if !self.is_ui()
+                    && let Some(account) = compose::identity_account(&self.state, params.identity_id).await?
+                {
+                    if access::current(&self.state, &account).await?.1 == Access::Off {
+                        self.note_checked(account, Access::Off);
+                        return Err(compose::no_such_address());
+                    }
                     self.allow_account(Access::Triage, &account).await?;
                 }
                 compose::set_from(&self.state, params, self.is_ui()).await
@@ -1213,7 +1221,7 @@ impl Session {
             return Ok(());
         }
         let (email, current) = access::current(&self.state, account_id).await?;
-        *self.checked.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((account_id.to_owned(), current));
+        self.note_checked(account_id.to_owned(), current);
         access::permit(needed, account_id, &email, current)
     }
 
@@ -1223,8 +1231,7 @@ impl Session {
     async fn allow_within(&self, needed: Access, account_id: &str, what: &str) -> Result<(), RpcError> {
         let (_, current) = access::current(&self.state, account_id).await?;
         if current == Access::Off {
-            *self.checked.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) =
-                Some((account_id.to_owned(), current));
+            self.note_checked(account_id.to_owned(), current);
             return Err(RpcError::new(codes::NOT_FOUND, format!("no such {what}")));
         }
         self.allow_account(needed, account_id).await
@@ -1276,7 +1283,7 @@ impl Session {
         }
         let account = self.allow_targets(needed, ids).await?;
         let description = holds::describe(&request.method, ids.len());
-        self.allow_many(account, ids.len(), description, request).await
+        self.allow_many(account, ids, description, request).await
     }
 
     /// An agent may block a sender if the account allows triage, and it moves
@@ -1286,23 +1293,23 @@ impl Session {
             return Ok(());
         }
         self.allow_sender(&params.account_id, &params.address).await?;
-        let count = actions::would_junk(&self.state, params).await?;
-        let description = holds::describe_block(&params.address, count);
-        self.allow_many(params.account_id.clone(), count, description, request)
+        let ids = actions::would_junk(&self.state, params).await?;
+        let description = holds::describe_block(&params.address, ids.len());
+        self.allow_many(params.account_id.clone(), &ids, description, request)
             .await
     }
 
-    /// An agent changes `count` messages: too many at once, or added to what
+    /// An agent changes these messages: too many at once, or added to what
     /// agents changed within the hour, is a bulk change.
     async fn allow_many(
         &self,
         account: String,
-        count: usize,
+        ids: &[i64],
         description: String,
         request: &Request,
     ) -> Result<(), RpcError> {
-        if count > MAX_AGENT_CHANGES || !self.agent_limits().change(count) {
-            return Err(self.hold_change(request, account, Reason::Bulk, description).await);
+        if ids.len() > MAX_AGENT_CHANGES || !self.agent_limits().change(ids.len()) {
+            return Err(self.hold_change(request, account, Reason::Bulk, description, ids).await);
         }
         Ok(())
     }
@@ -1319,7 +1326,15 @@ impl Session {
         if ids.is_empty() {
             return Err(RpcError::new(codes::INVALID_PARAMS, "give at least one message id"));
         }
-        let (accounts, before) = access::messages_before(&self.state, ids).await?;
+        let (accounts, before) = match access::messages_before(&self.state, ids).await {
+            Ok(found) => found,
+            Err((error, closed)) => {
+                if let Some(account) = closed {
+                    self.note_checked(account, Access::Off);
+                }
+                return Err(error);
+            }
+        };
         self.note_before(before);
         for account in &accounts {
             self.allow_within(needed, account, "message").await?;
@@ -1334,12 +1349,23 @@ impl Session {
         account_id: String,
         reason: Reason,
         description: String,
+        ids: &[i64],
     ) -> RpcError {
+        let shown = &ids[..ids.len().min(holds::MAX_SHOWN)];
+        let to = match request.method.as_str() {
+            methods::MESSAGE_MOVE => request.params["mailbox_id"].as_i64(),
+            _ => None,
+        };
+        let change = match holds::change(&self.state, shown, to).await {
+            Ok(change) => change,
+            Err(error) => return error,
+        };
         let about = holds::About {
             account_id,
             reason,
             description: description.clone(),
             draft: None,
+            change: Some(change),
             send: None,
             people: Vec::new(),
             subject: description,
@@ -1376,6 +1402,11 @@ impl Session {
         let before = access::sender_before(&self.state, account_id, address).await?;
         self.note_before(before);
         Ok(())
+    }
+
+    /// The account a request was about, and its level then (for the activity).
+    fn note_checked(&self, account_id: String, current: Access) {
+        *self.checked.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((account_id, current));
     }
 
     fn note_before(&self, before: Value) {

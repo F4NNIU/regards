@@ -5,7 +5,9 @@
 use rcgen::{
     BasicConstraints, CertificateParams, DnType, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, KeyUsagePurpose,
 };
-use std::sync::{Arc, Mutex};
+use std::collections::hash_map::RandomState;
+use std::hash::BuildHasher;
+use std::sync::{Arc, Mutex, OnceLock};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
@@ -14,8 +16,15 @@ use tokio_rustls::rustls::ServerConfig;
 use tokio_rustls::rustls::crypto::ring;
 use tokio_rustls::rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
 
-/// The password the fake server accepts unless a test says otherwise.
-pub const PASSWORD: &str = "correct horse";
+/// The password the fake server accepts unless a test says otherwise: made up
+/// anew on each run, with a space in it so that it has to be quoted.
+pub fn right_password() -> &'static str {
+    static MADE_UP: OnceLock<String> = OnceLock::new();
+    MADE_UP.get_or_init(|| {
+        let part = || RandomState::new().hash_one(());
+        format!("{:016x} {:016x}", part(), part())
+    })
+}
 
 /// A CA and a server certificate it issued.
 pub struct Pki {
@@ -238,6 +247,13 @@ where
                 let folder = args.get(2).cloned().unwrap_or_default();
                 script.folders.unwrap().answer(&tag, verb, &folder)
             }
+            Some("SELECT")
+                if script
+                    .folders
+                    .is_some_and(|folders| args.get(2).is_some_and(|name| folders.is_closed(name))) =>
+            {
+                format!("{tag} NO [NOPERM] Permission denied\r\n")
+            }
             // Every mailbox is empty: enough for a sync to run its course.
             Some("SELECT" | "EXAMINE") => format!(
                 "* 0 EXISTS\r\n* OK [UIDVALIDITY 1] UIDs valid\r\n* OK [UIDNEXT 1] Predicted next UID\r\n\
@@ -377,6 +393,7 @@ pub struct Folders {
     listed: Mutex<Vec<String>>,
     refused: Mutex<Vec<String>>,
     refused_appends: Mutex<Option<&'static str>>,
+    closed: Mutex<Vec<String>>,
     noted: Mutex<Vec<String>>,
 }
 
@@ -387,6 +404,7 @@ impl Folders {
             listed: Mutex::new(listed.iter().map(|line| (*line).to_owned()).collect()),
             refused: Mutex::new(Vec::new()),
             refused_appends: Mutex::new(None),
+            closed: Mutex::new(Vec::new()),
             noted: Mutex::new(Vec::new()),
         }))
     }
@@ -400,6 +418,15 @@ impl Folders {
     /// taken again (`None`).
     pub fn refuse_appends(&self, answer: Option<&'static str>) {
         *self.refused_appends.lock().unwrap() = answer;
+    }
+
+    /// SELECT of these names answers NO from now on.
+    pub fn close(&self, names: &[&str]) {
+        *self.closed.lock().unwrap() = names.iter().map(|name| (*name).to_owned()).collect();
+    }
+
+    fn is_closed(&self, name: &str) -> bool {
+        self.closed.lock().unwrap().iter().any(|closed| closed == name)
     }
 
     /// Every CREATE, SUBSCRIBE and APPEND so far, as `"CREATE Sent"`.

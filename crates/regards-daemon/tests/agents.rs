@@ -13,8 +13,9 @@ use regards_daemon::DEFAULT_LATE_SEND_GRACE;
 use regards_ipc::protocol::{
     AccountRef, AccountSummary, AgentAccess, AgentAccessParams, AgentActivityParams, AgentActivityResult,
     AgentDecision, ClientKind, DraftCreateParams, DraftListParams, DraftListResult, DraftRef, DraftSendParams,
-    DraftUpdateParams, DraftView, MailboxListResult, MessageIds, MessageRef, Policy, RpcError, SearchParams,
-    SearchResult, SenderSetParams, SenderSetResult, UndoParams, View, ViewParams, codes, methods,
+    DraftSetFromParams, DraftUpdateParams, DraftView, IdentityListResult, MailboxListResult, MessageIds, MessageRef,
+    Policy, RpcError, SearchParams, SearchResult, SenderSetParams, SenderSetResult, UndoParams, View, ViewParams,
+    codes, methods,
 };
 use regards_ipc::{Client, ClientError};
 use serde_json::Value;
@@ -530,6 +531,32 @@ async fn at_triage_agents_write_drafts_and_sort_senders() {
         (codes::NOT_FOUND, "no such draft")
     );
     set(&mut desktop, &account.id, AgentAccess::Triage).await;
+
+    // Nor is an address of another account that is closed to them.
+    let other = world.add_account_as(&mut desktop, "Eve", "eve@example.test").await;
+    let listed: IdentityListResult = desktop
+        .call(
+            methods::IDENTITY_LIST,
+            AccountRef {
+                account_id: other.id.clone(),
+            },
+        )
+        .await
+        .unwrap();
+    let mut from = async |identity_id: i64| {
+        let refused = agent
+            .call::<_, Value>(
+                methods::DRAFT_SET_FROM,
+                DraftSetFromParams {
+                    id: draft.id,
+                    identity_id,
+                },
+            )
+            .await;
+        let error = refusal(refused);
+        (error.code, error.message, error.data)
+    };
+    assert_eq!(from(listed.identities[0].id).await, from(9_999).await);
 
     let _: Value = agent
         .call(methods::DRAFT_DELETE, DraftRef { id: draft.id })

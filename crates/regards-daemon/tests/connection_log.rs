@@ -46,7 +46,7 @@ async fn connections_are_logged_once_turned_on_and_never_a_password() {
 
     let log = std::fs::read_to_string(world.temp.path().join("logs").join("connections.log")).unwrap();
     assert!(log.contains("[imap#") && log.contains(" LOGIN [redacted]"), "{log}");
-    assert!(!log.contains(fake_imap::PASSWORD), "{log}");
+    assert!(!log.contains(fake_imap::right_password()), "{log}");
     assert!(!log.contains("ada@example.test"), "{log}");
     handle.abort();
 }

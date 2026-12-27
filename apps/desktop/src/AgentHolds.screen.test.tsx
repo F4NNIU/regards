@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Settings › Agents, a send that waits: the warning when the same message was already asked.
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Hold } from "./agents";
 import type { Draft } from "./compose";
@@ -47,6 +47,58 @@ beforeEach(() => {
   answers = {};
 });
 afterEach(cleanup);
+
+describe("what a request is about", () => {
+  const change = (count: number): Hold => ({
+    ...send(),
+    method: "message.delete",
+    params: { ids: Array.from({ length: count }, (_, n) => n + 1) },
+    description: `Delete ${count} messages for good`,
+    reason: "delete",
+    about: {
+      messages: Array.from({ length: count }, (_, n) => ({
+        id: n + 1,
+        account_id: "a1",
+        folder: "Trash",
+        subject: n === 1 ? "" : `Contract ${n + 1}`,
+        from: { name: n === 0 ? "Carol" : null, address: "carol@example.org" },
+        received_at: NOW,
+        message_id: `${n}@example.org`,
+      })),
+    },
+  });
+  const accounts = [{ id: "a1", email: "sam@example.org" }];
+
+  it("shows who the messages are from and their subjects, a few at first", async () => {
+    holds = [change(7)];
+    render(<AgentHolds accounts={accounts} />);
+    expect(await screen.findByText("Carol")).toBeTruthy();
+    expect(screen.getByText("Contract 1")).toBeTruthy();
+    expect(screen.getByText("(no subject)")).toBeTruthy();
+    expect(screen.queryByText("Contract 7")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show all 7" }));
+    expect(screen.getByText("Contract 7")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Show all 7" })).toBeNull();
+  });
+
+  it("says where they would go", async () => {
+    const move = change(1);
+    holds = [{ ...move, method: "message.move", reason: "bulk", about: { ...move.about!, to_folder: "Old projects" } }];
+    render(<AgentHolds accounts={accounts} />);
+    expect(await screen.findByText("To the folder Old projects")).toBeTruthy();
+  });
+
+  it("says when a send goes, and when it can't be called back", async () => {
+    // Years ahead, which an agent can ask: the year is said.
+    holds = [{ ...send(), params: { id: 3, send_at: Date.UTC(2031, 5, 15, 12) } }];
+    const { unmount } = render(<AgentHolds accounts={accounts} />);
+    expect(await screen.findByText(/^Once approved, it goes .*2031/)).toBeTruthy();
+    unmount();
+    holds = [{ ...send(), params: { id: 3, undo_seconds: 0 } }];
+    render(<AgentHolds accounts={accounts} />);
+    expect(await screen.findByText("Once approved, it goes at once and can't be called back.")).toBeTruthy();
+  });
+});
 
 describe("the same message asked before", () => {
   it("is worded by what became of the earlier request", () => {
