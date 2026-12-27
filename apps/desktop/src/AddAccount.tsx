@@ -803,7 +803,7 @@ function ServersForm({
   useEffect(() => {
     checks.check("imap", settings.imap);
     checks.check("smtp", settings.smtp);
-    // Only on opening; after that, as each server's fields are left.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- only on opening; after that, as each server's fields are left
   }, []);
   const leaving = (server: Server) => (event: FocusEvent<HTMLFieldSetElement>) => {
     if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;

@@ -67,7 +67,7 @@ export const saveTemplate = (template: {
 export const removeTemplate = (id: number) => invoke("template_remove", { id });
 
 /** Put a template's files (and the images in its text) on a draft, but those it has; the draft then. */
-export const useTemplateOnDraft = (draftId: number, templateId: number) =>
+export const putTemplateOnDraft = (draftId: number, templateId: number) =>
   invoke<Draft>("draft_use_template", { draftId, templateId });
 
 /** What a message has, to keep as a template: its subject, text (stored form), recipients, and the draft whose files go with it. */

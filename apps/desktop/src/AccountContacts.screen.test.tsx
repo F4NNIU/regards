@@ -26,7 +26,7 @@ const invoke = vi.fn((command: string, args?: Record<string, unknown>): Promise<
         url: "https://dav.example.test/",
         username: "sam@example.test",
         own_password: false,
-        books: BOOKS.map((book) => ({ url: book.url, name: book.name, used: (args?.books as string[]).includes(book.url), count: 0 })),
+        books: BOOKS.map((book) => ({ url: book.url, name: book.name, used: ((args?.books ?? []) as string[]).includes(book.url), count: 0 })),
         needs_password: false,
         syncing: false,
       };
@@ -34,7 +34,7 @@ const invoke = vi.fn((command: string, args?: Record<string, unknown>): Promise<
     case "contacts_sync":
       return Promise.resolve(null);
     case "contacts_refresh_books":
-      source = { ...source, books: [...(source?.books as unknown[]), { url: "https://dav.example.test/ab/me/shared/", name: "Shared", used: false, count: 0 }] };
+      source = { ...source, books: [...((source?.books ?? []) as unknown[]), { url: "https://dav.example.test/ab/me/shared/", name: "Shared", used: false, count: 0 }] };
       return Promise.resolve(source);
     case "contacts_photos":
       return Promise.resolve({ photos: [] });

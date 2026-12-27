@@ -1183,7 +1183,7 @@ export function App() {
       void Promise.allSettled(accounts.map((entry) => syncAccount(entry.account.id)));
     }
     wasOnline.current = online;
-  }, [online]);
+  }, [online, accounts]);
 
   const toggleSidebar = () => {
     if (layout.locked) setLayout({ locked: false });

@@ -220,7 +220,7 @@ export function ReadingPane({
   });
 
   const entries: ThreadEntry[] =
-    thread.length > 0 && thread.some((entry) => entry.message.id === item.id)
+    thread.some((entry) => entry.message.id === item.id)
       ? thread
       : [{ message, mailbox_id: mailboxId, mailbox_name: folder?.name ?? "", mailbox_role: folder?.role ?? null }];
 
@@ -263,7 +263,8 @@ export function ReadingPane({
       return next;
     });
   };
-  useLayoutEffect(steady.settle, [expanded, drafts.length, entries.length, steady.settle]);
+  const { settle } = steady;
+  useLayoutEffect(() => settle(), [expanded, drafts.length, entries.length, settle]);
 
   const tool = (action: Action) => (
     <button

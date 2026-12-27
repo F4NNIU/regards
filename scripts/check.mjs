@@ -79,6 +79,7 @@ if (touches(areas.rust)) {
 }
 if (touches(areas.desktop)) {
   check("Desktop", "Type-check and build", "npm run build", { cwd: desktop, needs: "packages" });
+  check("Desktop", "Lint", "npm run lint", { cwd: desktop, needs: "packages" });
   check("Desktop", "Unit tests", "npm test", { cwd: desktop, needs: "packages" });
 }
 if (touches(areas.licences)) check("Licences", "Licences, sources, bans", "cargo deny --all-features --log-level error check bans licenses sources", { needs: "cargo-deny" });
