@@ -589,6 +589,7 @@ export const FR: Record<string, Entry> = {
   "Count {account}": "Compter {account}",
   "Offer {action}": "Proposer « {action} »",
   "Try again": "Réessayer",
+  "Your mail server could not confirm who sent it.": "Votre serveur de messagerie n’a pas pu confirmer qui l’a envoyé.",
   "This message can't be shown.": "Ce message ne peut pas être affiché.",
   "This window ran into a problem.": "Cette fenêtre a rencontré un problème.",
   "Your mail and your drafts are safe. If it happens again, please report it, with this text:": "Vos messages et vos brouillons sont intacts. Si cela se reproduit, signalez-le avec ce texte :",

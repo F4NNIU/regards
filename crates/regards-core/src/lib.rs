@@ -7,6 +7,7 @@
 pub mod agents;
 pub mod assistant;
 pub mod attachment;
+pub mod authentication;
 pub mod autoconfig;
 pub mod blocks;
 pub mod body;

@@ -6,7 +6,7 @@ use crate::sync;
 use regards_core::mailbox::Role;
 use regards_core::search::{Field, Query};
 use regards_core::smart::{Screening, Section};
-use regards_core::{body, html};
+use regards_core::{authentication, body, html};
 use regards_imap::SearchTerm;
 use regards_ipc::protocol::{
     AccountRef, ConnectionLogSettings, ConversationIdsResult, MessageCursor, MessageDetail, MessageHtml,
@@ -546,7 +546,8 @@ fn server_terms(query: &Query) -> Vec<SearchTerm> {
 pub(crate) async fn get(state: &State, params: MessageRef) -> Result<Value, RpcError> {
     let (message, source) = load(state, params.id).await?;
     let info = message_info(state, &message).await?;
-    let images_from_sender = sender_images(state, &message).await?;
+    let sender_unconfirmed = unconfirmed(&message, &source);
+    let images_from_sender = !sender_unconfirmed && sender_images(state, &message).await?;
     let (body, remote_images) = tokio::task::spawn_blocking(move || {
         let body = body::parse(&source);
         let remote = if body.has_html { html::remote_images(&source) } else { 0 };
@@ -563,6 +564,7 @@ pub(crate) async fn get(state: &State, params: MessageRef) -> Result<Value, RpcE
         has_html: body.has_html,
         remote_images,
         images_from_sender,
+        sender_unconfirmed,
         attachments: body.attachments,
         message: summary(message, &info),
     }))
@@ -657,6 +659,14 @@ pub(crate) async fn set_reading_settings(state: &State, params: ReadingSettings)
     Ok(json!(params))
 }
 
+/// Whether the mail server looked at who the message is from and could not
+/// confirm it. What the person allows a sender is then not for this message:
+/// anyone can write that sender's address in it.
+fn unconfirmed(message: &Message, source: &[u8]) -> bool {
+    let address = message.from.as_ref().and_then(|from| from.address.as_deref());
+    address.is_some_and(|address| authentication::sender(source, address) == authentication::Sender::Unconfirmed)
+}
+
 /// Whether the person lets the message's sender's remote images load.
 async fn sender_images(state: &State, message: &Message) -> Result<bool, RpcError> {
     let Some(address) = message.from.as_ref().and_then(|from| from.address.clone()) else {
@@ -749,7 +759,7 @@ pub(crate) async fn html(state: &State, params: MessageHtmlParams) -> Result<Val
         link_prefix,
         ..
     } = params;
-    let allow_remote = allow_remote || sender_images(state, &message).await?;
+    let allow_remote = allow_remote || (!unconfirmed(&message, &source) && sender_images(state, &message).await?);
     let clean_links = reading(state).await?.clean_links;
     let rendered = tokio::task::spawn_blocking(move || {
         html::render_with(&source, allow_remote, link_prefix.as_deref(), clean_links)

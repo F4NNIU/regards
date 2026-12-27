@@ -564,6 +564,8 @@ export interface MessageDetail {
    * HTML shows them without asking (`setSenderImages` in smart.ts).
    */
   images_from_sender?: boolean;
+  /** The mail server checked who it is from and could not confirm it: what the person allows that sender is not for this message. */
+  sender_unconfirmed?: boolean;
   attachments: Attachment[];
   /** A link that opens it in Regards: by its Message-ID, so it still works once the message has moved. */
   link?: string;

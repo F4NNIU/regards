@@ -1646,9 +1646,14 @@ pub struct MessageDetail {
     /// Remote images in the HTML version, which are not loaded unless asked for.
     pub remote_images: usize,
     /// The person lets this sender's (or its domain's) remote images load:
-    /// `message.html` shows them without `allow_remote`.
+    /// `message.html` shows them without `allow_remote`. Not for a message
+    /// whose sender the mail server could not confirm.
     #[serde(default)]
     pub images_from_sender: bool,
+    /// The mail server checked who the message is from (its
+    /// `Authentication-Results`) and could not confirm it.
+    #[serde(default)]
+    pub sender_unconfirmed: bool,
     pub attachments: Vec<Attachment>,
     /// A link that opens it in Regards: by its Message-ID
     /// (`regards://message-id/…`), so it still works once the message has

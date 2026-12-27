@@ -572,6 +572,7 @@ export const ZH: Record<string, Entry> = {
   "Count {account}": "计入 {account}",
   "Offer {action}": "提供“{action}”",
   "Try again": "重试",
+  "Your mail server could not confirm who sent it.": "你的邮件服务器无法确认发件人的身份。",
   "This message can't be shown.": "无法显示此邮件。",
   "This window ran into a problem.": "此窗口遇到了问题。",
   "Your mail and your drafts are safe. If it happens again, please report it, with this text:": "你的邮件和草稿都完好无损。如果再次发生，请报告问题并附上以下文字：",
