@@ -6,7 +6,7 @@
 use crate::State;
 use crate::sync::{self, SyncError};
 use regards_core::mailbox::Role;
-use regards_imap::IdleEnd;
+use regards_imap::{IdleEnd, ImapError};
 use regards_store::mailboxes;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -21,6 +21,9 @@ const IDLE_REFRESH: Duration = Duration::from_secs(25 * 60);
 const POLL_INTERVAL: Duration = Duration::from_secs(5 * 60);
 /// Reconnect delays: 1 s, doubling, at most this.
 const MAX_BACKOFF: Duration = Duration::from_secs(5 * 60);
+/// The same while the server refuses the password: it will hardly take it
+/// next time, and too many refusals can lock the account.
+const MAX_REFUSED_BACKOFF: Duration = Duration::from_secs(60 * 60);
 /// Failed connections in a row before the person is told (about 7 s of trying).
 const FAILURES_SHOWN: u32 = 3;
 
@@ -122,7 +125,10 @@ async fn run(state: &Arc<State>, account_id: &str, mut stopped: watch::Receiver<
                     () = state.watchers.reconnect.notified() => {}
                     () = until_stopped(&mut stopped) => return,
                 }
-                backoff = (backoff * 2).min(MAX_BACKOFF);
+                backoff = (backoff * 2).min(match error {
+                    SyncError::Imap(ImapError::AuthFailed(_)) => MAX_REFUSED_BACKOFF,
+                    _ => MAX_BACKOFF,
+                });
             }
         }
     }
@@ -142,14 +148,31 @@ async fn watch_once(
     // messages that wait for a retry.
     crate::queue::Queue::retry_now(state, account_id).await;
     crate::sender::Outbox::retry_now(state, account_id).await;
+    // The last whole sync failed (no network when Regards started): done now,
+    // every folder and then the older mail, not the inbox alone. Failed again,
+    // because of one folder say, the inbox is watched all the same.
+    let mut failed = None;
+    if state.sync.get(account_id).last_error.is_some() {
+        match sync::sync_account(state, account_id).await {
+            Some(Ok(_)) => state.backfills.start(state, account_id),
+            Some(Err(error)) => failed = Some(error),
+            // Someone else's (Check for mail): it does the same.
+            None => {}
+        }
+    }
     let id = account_id.to_owned();
     let inbox = state
         .store
         .read(move |conn| mailboxes::list(conn, &id))
         .await?
         .into_iter()
-        .find(|m| m.role == Some(Role::Inbox))
-        .ok_or(SyncError::NoAccount)?;
+        .find(|m| m.role == Some(Role::Inbox));
+    let inbox = match (inbox, failed) {
+        (Some(inbox), _) => inbox,
+        // Its folders were never listed: tried again, not given up.
+        (None, Some(error)) => return Err(error),
+        (None, None) => return Err(SyncError::NoAccount),
+    };
 
     if !session.has_capability("IDLE") {
         session.logout().await;
