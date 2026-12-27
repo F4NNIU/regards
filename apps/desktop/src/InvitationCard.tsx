@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { peopleFull } from "./format";
 import { Icon } from "./icons";
 import { type Invitation, type InvitationAnswer, answerInvitation, getInvitation, whenText } from "./invitations";
-import { t } from "./i18n";
+import { t, tn } from "./i18n";
 
 const ANSWERS: { answer: InvitationAnswer; label: string; done: string }[] = [
   { answer: "accepted", label: t("Accept"), done: t("You accepted") },
@@ -74,8 +74,7 @@ export function InvitationCard({
         <span className="muted small">
           {[
             organizer && t("From {organizer}", { organizer }),
-            others === 1 && t("1 other invited"),
-            others > 1 && t("{count} others invited", { count: others }),
+            others > 0 && tn(others, "1 other invited", "{count} others invited"),
           ]
             .filter(Boolean)
             .join(" · ")}

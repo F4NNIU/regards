@@ -622,8 +622,7 @@ export const FR: Record<string, Entry> = {
   "Your answer": "Votre réponse",
   "Your answer goes to {address}, not to the sender.": "Votre réponse part à {address}, pas à l’expéditeur.",
   "From {organizer}": "De {organizer}",
-  "1 other invited": "1 autre personne invitée",
-  "{count} others invited": "{count} autres personnes invitées",
+  "{count} others invited": { one: "{count} autre personne invitée", other: "{count} autres personnes invitées" },
   "Your mail is coming in": "Vos messages arrivent",
 
   // Merged with the sidebar order, keys, groups, domains and windows.
