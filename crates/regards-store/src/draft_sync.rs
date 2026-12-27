@@ -25,17 +25,19 @@ pub struct Due {
 }
 
 /// Drafts whose copy is missing or older than they are, changed at least
-/// `quiet_ms` ago, of accounts that have a Drafts folder; oldest first.
-/// Not one carrying a file an agent added: none leaves before the person
+/// `quiet_ms` ago, of accounts that have a Drafts folder; at most `limit`
+/// for each account, so one whose server is away holds up no other; oldest
+/// first. Not one carrying a file an agent added: none leaves before the person
 /// approves it (ADR-0023 §9).
 pub fn due(conn: &Connection, now: i64, quiet_ms: i64, limit: u32) -> Result<Vec<Due>, StoreError> {
     let mut statement = conn.prepare_cached(
-        "SELECT d.id, d.account_id, d.updated_at FROM drafts d \
+        "SELECT id, account_id, updated_at FROM (SELECT d.id, d.account_id, d.updated_at, \
+         row_number() OVER (PARTITION BY d.account_id ORDER BY d.updated_at, d.id) AS place FROM drafts d \
          WHERE (d.uploaded_at IS NULL OR d.uploaded_at != d.updated_at) AND d.updated_at <= ?1 - ?2 \
          AND NOT EXISTS (SELECT 1 FROM outbox o WHERE o.draft_id = d.id) \
          AND NOT EXISTS (SELECT 1 FROM draft_attachments a WHERE a.draft_id = d.id AND a.agent_origin IS NOT NULL) \
-         AND EXISTS (SELECT 1 FROM mailboxes b WHERE b.account_id = d.account_id AND b.role = 'drafts') \
-         ORDER BY d.updated_at LIMIT ?3",
+         AND EXISTS (SELECT 1 FROM mailboxes b WHERE b.account_id = d.account_id AND b.role = 'drafts')) \
+         WHERE place <= ?3 ORDER BY updated_at, id",
     )?;
     let rows = statement.query_map(params![now, quiet_ms, limit], |row| {
         Ok(Due {
@@ -356,6 +358,30 @@ mod tests {
             store.read(move |c| drafts::agent_uploaded(c, draft)).await.unwrap(),
             Some(7)
         );
+    }
+
+    #[tokio::test]
+    async fn one_accounts_drafts_leave_room_for_anothers() {
+        let (_temp, store, ada, _) = fixture().await;
+        let bob = store
+            .write(|tx| account_with_drafts(tx, "bob@example.test"))
+            .await
+            .unwrap()
+            .value
+            .0;
+        let (a, b) = (ada.clone(), bob.clone());
+        store
+            .write(move |tx| {
+                for at in 1..=5 {
+                    drafts::create(tx, &a, &content("Ada's"), at)?;
+                }
+                drafts::create(tx, &b, &content("Bob's"), 6)
+            })
+            .await
+            .unwrap();
+        let due = store.read(|c| due(c, 99_000, 5_000, 2)).await.unwrap();
+        let accounts: Vec<_> = due.iter().map(|draft| draft.account_id.clone()).collect();
+        assert_eq!(accounts, [ada.clone(), ada, bob]);
     }
 
     #[tokio::test]
