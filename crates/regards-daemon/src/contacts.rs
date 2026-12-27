@@ -907,6 +907,16 @@ async fn stored_password(state: &State, account: &Account, own: bool) -> Result<
         .ok_or(Failure::NoPassword)
 }
 
+/// Whether the address typed is on the server at `known`. None typed is a
+/// search, which may end anywhere.
+fn same_server(typed: Option<&str>, known: &str) -> bool {
+    let typed = typed.and_then(normalized);
+    let typed = typed.as_deref().and_then(webdav::origin);
+    typed
+        .zip(webdav::origin(known))
+        .is_some_and(|(typed, known)| typed.eq_ignore_ascii_case(known))
+}
+
 /// The login to use: the user name given (or the account's), and the
 /// password given, the account's mail password, or the one kept.
 async fn login_of(
@@ -929,13 +939,20 @@ async fn login_of(
         return Ok((username, password.clone(), true));
     }
     let id = account.id.clone();
-    let kept_own = state
+    let source = state
         .store
         .read(move |conn| store::source(conn, &id))
         .await
         .map_err(store_error)?
-        .is_some_and(|source| source.own_password);
-    let own = kept_own && !params.mail_password;
+        .filter(|source| source.own_password);
+    let own = source.is_some() && !params.mail_password;
+    // The password kept goes only to the server it was given for.
+    if own && !source.is_some_and(|source| same_server(params.url.as_deref(), &source.url)) {
+        return Err(RpcError::new(
+            codes::INVALID_PARAMS,
+            "enter the password of the contacts server",
+        ));
+    }
     match stored_password(state, account, own).await {
         Ok(password) => Ok((username, password, own)),
         Err(Failure::NoPassword) if !own => Err(RpcError::new(
@@ -1447,6 +1464,28 @@ mod tests {
         );
         assert_eq!(normalized("a b"), None);
         assert_eq!(normalized(""), None);
+    }
+
+    #[test]
+    fn a_kept_password_is_for_the_server_it_was_given_for() {
+        let known = "https://dav.example.org/ab/";
+        for same in [
+            "dav.example.org",
+            "https://DAV.example.org/other/",
+            "https://dav.example.org/ab/",
+        ] {
+            assert!(same_server(Some(same), known), "{same}");
+        }
+        for other in [
+            "https://dav.example.org:8443/ab/",
+            "https://example.org/",
+            "https://dav.example.org.elsewhere.example/",
+            "https://dav.example.org@elsewhere.example/",
+            "",
+        ] {
+            assert!(!same_server(Some(other), known), "{other}");
+        }
+        assert!(!same_server(None, known), "a search may end anywhere");
     }
 
     #[test]

@@ -216,6 +216,15 @@ pub(crate) async fn reorder(state: &State, params: AccountOrderParams) -> Result
     list(state, false).await
 }
 
+/// Whether both servers are hosts the account's saved password already goes to.
+fn known_servers(account: &Account, imap: &Server, smtp: &Server) -> bool {
+    [&imap.host, &smtp.host].into_iter().all(|host| {
+        [&account.imap.host, &account.smtp.host]
+            .iter()
+            .any(|known| known.eq_ignore_ascii_case(host))
+    })
+}
+
 /// `account.set_login`: a password account's new user name, password or
 /// servers, after the IMAP server accepts them. The account keeps its mail,
 /// drafts and outbox; it syncs again at once, and what waited to be sent goes.
@@ -245,6 +254,10 @@ pub(crate) async fn set_login(state: &Arc<State>, params: AccountLoginParams) ->
     let password = match params.password {
         Some(password) if password.expose().is_empty() => return Err(invalid("enter the password")),
         Some(password) => password,
+        // The saved password goes only to the servers it was given for.
+        None if !known_servers(&account, &imap, &smtp) => {
+            return Err(invalid("enter the password: these servers never had it"));
+        }
         None => vault
             .get(&key)
             .await

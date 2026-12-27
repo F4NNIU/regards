@@ -56,7 +56,7 @@ People keep their contacts on a server and sync them to their phone with CardDAV
   No lookup service is asked: the rule of the sign-up redesign holds here too.
 - **The login:**
   - The user name starts as the mail account's.
-  - The password is the account's mail password, or its own password, kept in the vault under `<account>/contacts-password`.
+  - The password is the account's mail password, or its own password, kept in the vault under `<account>/contacts-password`. That one goes only to the server it was given for: another server, or a new search, asks for it again.
   - An OAuth account always needs a password of its own.
 - **Finding the address books:** `current-user-principal` (RFC 5397), then `addressbook-home-set`, then the books in it. A server without a principal (Synology) gets the typed address used as the home, and an address book typed directly is used as it is.
 - **Books ticked at first:** all of them, except Nextcloud's generated system books (`z-server-generated--…`, `z-app-generated--…`), which can hold every user of the server.

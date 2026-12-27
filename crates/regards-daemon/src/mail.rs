@@ -13,7 +13,7 @@ use regards_ipc::protocol::{
     MessageHtmlParams, MessageIds, MessageListParams, MessageListResult, MessageLocateParams, MessageLocateResult,
     MessageRef, MessageSource, MessageSummary, ReadingSettings, RpcError, SearchParams, SearchResult,
     SenderBlockedResult, SenderImagesParams, SenderImagesResult, ServerSearchResult, ThreadDraft, ThreadEntry,
-    ThreadView, View, ViewParams, codes,
+    ThreadUnsent, ThreadView, View, ViewParams, codes,
 };
 use regards_store::mailboxes::Mailbox;
 use regards_store::marks::{self, Mark, Marks};
@@ -1013,7 +1013,7 @@ fn standing_in(rows: &mut [Message], message: &Message) {
 }
 
 /// A conversation, oldest first; `with_drafts`, the replies being written in
-/// it too (for the Regards app, not agents).
+/// it and those in the Outbox too (for the Regards app, not agents).
 pub(crate) async fn thread(state: &State, params: MessageRef, with_drafts: bool) -> Result<Value, RpcError> {
     let id = params.id;
     let found = state
@@ -1066,12 +1066,35 @@ pub(crate) async fn thread(state: &State, params: MessageRef, with_drafts: bool)
             } else {
                 Vec::new()
             };
-            Ok(Some((entries, drafts)))
+            let mut unsent = Vec::new();
+            if with_drafts {
+                for entry in regards_store::outbox::answering(conn, &message_ids, &ids)? {
+                    let draft = match entry.draft_id {
+                        Some(draft) => regards_store::drafts::get(conn, draft)?,
+                        None => None,
+                    };
+                    let preview =
+                        draft.map_or_else(String::new, |draft| draft_preview(&draft.body, draft.html.as_deref()));
+                    unsent.push((entry, preview));
+                }
+            }
+            Ok(Some((entries, drafts, unsent)))
         })
         .await
         .map_err(store_error)?;
-    let (messages, drafts) = found.ok_or_else(|| RpcError::new(codes::NOT_FOUND, "no such message"))?;
-    Ok(json!(ThreadView { messages, drafts }))
+    let (messages, drafts, unsent) = found.ok_or_else(|| RpcError::new(codes::NOT_FOUND, "no such message"))?;
+    let unsent = unsent
+        .into_iter()
+        .map(|(entry, preview)| ThreadUnsent {
+            entry: crate::compose::listed(state, entry),
+            preview,
+        })
+        .collect();
+    Ok(json!(ThreadView {
+        messages,
+        drafts,
+        unsent
+    }))
 }
 
 /// A draft's first words: its text (from its HTML when it has no text yet)
