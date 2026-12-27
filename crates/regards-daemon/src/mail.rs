@@ -549,11 +549,7 @@ pub(crate) async fn get(state: &State, params: MessageRef) -> Result<Value, RpcE
     let images_from_sender = sender_images(state, &message).await?;
     let (body, remote_images) = tokio::task::spawn_blocking(move || {
         let body = body::parse(&source);
-        let remote = if body.has_html {
-            html::render(&source, false, None).map_or(0, |rendered| rendered.blocked_remote)
-        } else {
-            0
-        };
+        let remote = if body.has_html { html::remote_images(&source) } else { 0 };
         (body, remote)
     })
     .await
