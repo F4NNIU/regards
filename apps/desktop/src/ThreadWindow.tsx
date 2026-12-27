@@ -33,7 +33,7 @@ export function ThreadWindow({ messageId }: { messageId: number }) {
   const [problem, setProblem] = useState<string | null>(null);
   const [menu, setMenu] = useState<MenuRequest | null>(null);
   const [asking, setAsking] = useState<{ request: ConfirmRequest; resolve: (ok: boolean) => void } | null>(null);
-  const { pickSnooze, pickReminder, timePicker } = useTimePickers(setMenu);
+  const { pickSnooze, pickReminder, pickSendTime, timePicker } = useTimePickers(setMenu);
 
   const close = useCallback(() => {
     try {
@@ -158,6 +158,12 @@ export function ThreadWindow({ messageId }: { messageId: number }) {
             onPalette={palette}
             onClose={close}
             onDraft={(id) => void openComposerWindow(id, "")}
+            outbox={{
+              onEdit: (id) => void openComposerWindow(id, ""),
+              onFailed: (error) => setProblem(String(error)),
+              onPickTime: pickSendTime,
+              onUndo: tellUndo,
+            }}
           />
         ) : (
           !problem && <div className="empty" aria-busy="true" />

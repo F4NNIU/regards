@@ -184,6 +184,10 @@ export const FR: Record<string, Entry> = {
   "Delete folder": "Supprimer le dossier",
   "Delete folder…": "Supprimer le dossier…",
   "Delete forever": "Supprimer définitivement",
+  "Delete the conversation": "Supprimer la conversation",
+  "Delete the conversation forever": "Supprimer définitivement la conversation",
+  "Delete this message": "Supprimer ce message",
+  "Delete this message forever": "Supprimer définitivement ce message",
   "Deleted {count} messages for good": {
     one: "{count} message supprimé définitivement",
     other: "{count} messages supprimés définitivement",
@@ -434,6 +438,7 @@ export const FR: Record<string, Entry> = {
   "Rename “{name}”": "Renommer « {name} »",
   "Rename…": "Renommer…",
   "Replies being written": "Réponses en cours d’écriture",
+  "Replies not sent yet": "Réponses pas encore envoyées",
   "Reply": "Répondre",
   "Reply all": "Répondre à tous",
   "Resize the message list": "Redimensionner la liste des messages",

@@ -3486,6 +3486,16 @@ button.list-title:hover {
   min-width: 0;
 }
 
+/* A reply in the Outbox: written, so a plain outline; its buttons act, not the card. */
+.unsent-card {
+  border: 1px solid var(--border);
+}
+
+.unsent-card:hover {
+  border-color: var(--border);
+  background: transparent;
+}
+
 .draft-chip {
   color: var(--accent);
 }
@@ -3587,6 +3597,15 @@ button.list-title:hover {
 
 .mail-head .when {
   margin-left: auto;
+}
+
+.mail-head .mail-folder {
+  flex: none;
+  margin-left: auto;
+}
+
+.mail-head .mail-folder + .when {
+  margin-left: 0;
 }
 
 /* From, To, Cc and Date under the head: the chevron after the recipients, turned when shown (#346). */

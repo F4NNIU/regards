@@ -3,6 +3,7 @@ import type { Target } from "./actions";
 
 const invoke = vi.fn(async (command: string, args?: { ids?: number[] }) => {
   if (command === "message_conversation_ids") return [...(args?.ids ?? []), 7, 8];
+  if (command === "message_trash") return { moved: args?.ids?.length ?? 0, undo: null };
   if (command === "message_archive") return { moved: args?.ids?.length ?? 0, undo: null };
   if (command === "message_set_flags") return { changed: args?.ids?.length ?? 0 };
   if (command === "message_mute") return { changed: args?.ids?.length ?? 0, undo: null };
@@ -68,6 +69,31 @@ describe("an action on a conversation's row", () => {
     await run(target(false), "archive");
     expect(sent("message_conversation_ids")).toBeUndefined();
     expect(sent("message_archive")).toEqual({ ids: [1] });
+  });
+});
+
+describe("Delete in a conversation of several messages (#546)", () => {
+  const named = (on: Target) => messageActions(on, host() as never).find((action) => action.id === "delete");
+
+  it("deletes one message from a card's ⋯, and says so, without the key that deletes them all", async () => {
+    const card: Target = { ...target(false), scope: "message" };
+    expect(named(card)?.label).toBe("Delete this message");
+    expect(named(card)?.keys).toEqual([]);
+    expect(named({ ...card, disposable: true })?.label).toBe("Delete this message forever");
+    await run(card, "delete");
+    expect(sent("message_trash")).toEqual({ ids: [1] });
+  });
+
+  it("deletes the conversation from the toolbar, and says so", async () => {
+    const toolbar: Target = { ...target(true), scope: "conversation" };
+    expect(named(toolbar)?.label).toBe("Delete the conversation");
+    expect(named(toolbar)?.keys).not.toEqual([]);
+    await run(toolbar, "delete");
+    expect(sent("message_trash")).toEqual({ ids: [1, 7, 8] });
+  });
+
+  it("is plain Delete on a message alone", () => {
+    expect(named(target(true))?.label).toBe("Delete");
   });
 });
 

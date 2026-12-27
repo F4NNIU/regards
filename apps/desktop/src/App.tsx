@@ -2108,6 +2108,13 @@ export function App() {
         labels={labelsOf(openItem)}
         onLabel={(mailboxId) => changeView({ kind: "mailbox", mailboxId, accountId: openItem.accountId })}
         onDraft={editDraft}
+        outbox={{
+          onEdit: editDraft,
+          onFailed: failed,
+          onSignIn: () => setSettings("accounts"),
+          onPickTime: pickSendTime,
+          onUndo: setUndo,
+        }}
         onOwnWindow={() => void openThreadWindow(openItem.id, openItem.subject).catch(failed)}
         stepped={openedByStep}
         folders={folders}

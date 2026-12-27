@@ -1392,6 +1392,48 @@ mod tests {
         assert_eq!(left, [m1, m3]);
     }
 
+    /// #546: one message of eight goes to the Trash; the others stay listed
+    /// in the inbox. Alone there, it takes the row with it, and the
+    /// conversation still shows all eight, wherever they are.
+    #[tokio::test]
+    async fn trashing_one_message_leaves_the_rest_of_its_conversation() {
+        let (_temp, store, inbox) = store_with_inbox().await;
+        store
+            .write(move |tx| {
+                let folder = |name: &str, role: &str| {
+                    tx.execute(
+                        "INSERT INTO mailboxes (account_id, remote_name, name, delimiter, role, selectable, attributes) \
+                         SELECT account_id, CAST(?2 AS BLOB), ?2, '/', ?3, 1, '[]' FROM mailboxes WHERE id = ?1",
+                        params![inbox, name, role],
+                    )?;
+                    Ok::<_, StoreError>(tx.last_insert_rowid())
+                };
+                let (trash, sent) = (folder("Trash", "trash")?, folder("Sent", "sent")?);
+                let batch: Vec<NewMessage> = (1..=8)
+                    .map(|uid| {
+                        let mut new = message(uid, i64::from(uid) * 1000, &format!("m{uid}"));
+                        new.headers.message_id = Some(format!("m{uid}@x"));
+                        new.headers.references = (1..uid).map(|n| format!("m{n}@x")).collect();
+                        new
+                    })
+                    .collect();
+                upsert(tx, inbox, &batch)?;
+                let row = |tx: &Transaction<'_>, folder: i64| Ok::<_, StoreError>(list(tx, folder, 10, None)?.pop());
+
+                set_moving_to(tx, inbox, &[8], Some(trash))?;
+                assert_eq!(row(tx, inbox)?.unwrap().subject, "m7", "seven are left");
+                let trashed = row(tx, trash)?.unwrap();
+                assert_eq!(conversation_ids(tx, &[trashed.id])?, [trashed.id], "only it is in the Trash");
+
+                set_moving_to(tx, inbox, &[1, 2, 3, 4, 5, 6, 7], Some(sent))?;
+                assert!(row(tx, inbox)?.is_none());
+                assert_eq!(in_thread(tx, trashed.thread_id.unwrap())?.len(), 8);
+                Ok(())
+            })
+            .await
+            .unwrap();
+    }
+
     #[tokio::test]
     async fn done_mail_in_all_mail_leaves_out_what_is_in_the_inbox_too() {
         let (_temp, store, inbox) = store_with_inbox().await;
