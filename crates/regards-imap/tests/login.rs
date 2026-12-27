@@ -3,7 +3,7 @@
 #[path = "support/fake_imap.rs"]
 mod fake_imap;
 
-use fake_imap::{PASSWORD, Pki, fake_server, pki};
+use fake_imap::{Pki, fake_server, pki, right_password};
 use regards_core::secret::Secret;
 use regards_imap::{Auth, ImapError, ImapServer, MessageSet, Session, Since, SystemFlag, TlsOptions, verify_login};
 use tokio::net::TcpListener;
@@ -24,22 +24,22 @@ fn localhost(port: u16) -> ImapServer {
 #[tokio::test]
 async fn signs_in_and_reports_the_post_login_capabilities() {
     let pki = pki(&["localhost"]);
-    let (port, mut password) = fake_server(&pki, "* OK ready\r\n", PASSWORD).await;
-    let check = verify_login(&localhost(port), "ada", &Secret::new(PASSWORD), &trusting(&pki))
+    let (port, mut password) = fake_server(&pki, "* OK ready\r\n", right_password()).await;
+    let check = verify_login(&localhost(port), "ada", &Secret::new(right_password()), &trusting(&pki))
         .await
         .unwrap();
     assert_eq!(
         check.capabilities,
         ["IMAP4REV1", "IDLE", "MOVE", "UIDPLUS", "SPECIAL-USE"]
     );
-    assert_eq!(password.next().await.as_deref(), Some(PASSWORD));
+    assert_eq!(password.next().await.as_deref(), Some(right_password()));
 }
 
 #[tokio::test]
 async fn an_oauth_token_signs_in_with_xoauth2_and_a_refused_one_ends_cleanly() {
     let pki = pki(&["localhost"]);
-    let (port, mut tokens) = fake_server(&pki, "* OK ready\r\n", PASSWORD).await;
-    let token = Secret::new(PASSWORD);
+    let (port, mut tokens) = fake_server(&pki, "* OK ready\r\n", right_password()).await;
+    let token = Secret::new(right_password());
     let session = Session::sign_in(
         &localhost(port),
         "ada@outlook.com",
@@ -52,7 +52,7 @@ async fn an_oauth_token_signs_in_with_xoauth2_and_a_refused_one_ends_cleanly() {
     session.logout().await;
     assert_eq!(
         tokens.next().await.as_deref(),
-        Some(PASSWORD),
+        Some(right_password()),
         "the token went as the bearer"
     );
 
@@ -76,7 +76,12 @@ async fn an_oauth_token_signs_in_with_xoauth2_and_a_refused_one_ends_cleanly() {
 #[tokio::test]
 async fn a_wrong_password_is_reported_with_the_server_text() {
     let pki = pki(&["localhost"]);
-    let (port, _) = fake_server(&pki, "* OK [CAPABILITY IMAP4rev1 AUTH=PLAIN] ready\r\n", PASSWORD).await;
+    let (port, _) = fake_server(
+        &pki,
+        "* OK [CAPABILITY IMAP4rev1 AUTH=PLAIN] ready\r\n",
+        right_password(),
+    )
+    .await;
     let error = verify_login(&localhost(port), "ada", &Secret::new("wrong"), &trusting(&pki))
         .await
         .unwrap_err();
@@ -97,10 +102,15 @@ async fn passwords_with_quotes_backslashes_and_accents_arrive_intact() {
 #[tokio::test]
 async fn a_certificate_from_an_unknown_authority_is_refused() {
     let pki = pki(&["localhost"]);
-    let (port, mut password) = fake_server(&pki, "* OK ready\r\n", PASSWORD).await;
-    let error = verify_login(&localhost(port), "ada", &Secret::new(PASSWORD), &TlsOptions::platform())
-        .await
-        .unwrap_err();
+    let (port, mut password) = fake_server(&pki, "* OK ready\r\n", right_password()).await;
+    let error = verify_login(
+        &localhost(port),
+        "ada",
+        &Secret::new(right_password()),
+        &TlsOptions::platform(),
+    )
+    .await
+    .unwrap_err();
     assert!(matches!(error, ImapError::Tls(_)), "got {error:?}");
     assert_eq!(password.next().await, None, "no password may be sent");
 }
@@ -108,8 +118,8 @@ async fn a_certificate_from_an_unknown_authority_is_refused() {
 #[tokio::test]
 async fn a_certificate_for_another_host_is_refused() {
     let pki = pki(&["mail.other.test"]);
-    let (port, mut password) = fake_server(&pki, "* OK ready\r\n", PASSWORD).await;
-    let error = verify_login(&localhost(port), "ada", &Secret::new(PASSWORD), &trusting(&pki))
+    let (port, mut password) = fake_server(&pki, "* OK ready\r\n", right_password()).await;
+    let error = verify_login(&localhost(port), "ada", &Secret::new(right_password()), &trusting(&pki))
         .await
         .unwrap_err();
     assert!(matches!(error, ImapError::Tls(_)), "got {error:?}");
@@ -119,8 +129,13 @@ async fn a_certificate_for_another_host_is_refused() {
 #[tokio::test]
 async fn login_disabled_is_reported_without_sending_the_password() {
     let pki = pki(&["localhost"]);
-    let (port, password) = fake_server(&pki, "* OK [CAPABILITY IMAP4rev1 LOGINDISABLED] ready\r\n", PASSWORD).await;
-    let error = verify_login(&localhost(port), "ada", &Secret::new(PASSWORD), &trusting(&pki))
+    let (port, password) = fake_server(
+        &pki,
+        "* OK [CAPABILITY IMAP4rev1 LOGINDISABLED] ready\r\n",
+        right_password(),
+    )
+    .await;
+    let error = verify_login(&localhost(port), "ada", &Secret::new(right_password()), &trusting(&pki))
         .await
         .unwrap_err();
     assert_eq!(error, ImapError::LoginDisabled);
@@ -131,8 +146,8 @@ async fn login_disabled_is_reported_without_sending_the_password() {
 async fn a_server_that_is_not_imap_or_says_bye_is_reported() {
     let pki = pki(&["localhost"]);
     for greeting in ["HTTP/1.1 400 Bad Request\r\n\r\n", "* BYE Too many connections\r\n"] {
-        let (port, _) = fake_server(&pki, greeting, PASSWORD).await;
-        let error = verify_login(&localhost(port), "ada", &Secret::new(PASSWORD), &trusting(&pki))
+        let (port, _) = fake_server(&pki, greeting, right_password()).await;
+        let error = verify_login(&localhost(port), "ada", &Secret::new(right_password()), &trusting(&pki))
             .await
             .unwrap_err();
         assert!(matches!(error, ImapError::NotImap(_)), "{greeting:?} gave {error:?}");
@@ -147,9 +162,14 @@ async fn nothing_listening_is_a_connection_error() {
         .local_addr()
         .unwrap()
         .port();
-    let error = verify_login(&localhost(port), "ada", &Secret::new(PASSWORD), &TlsOptions::platform())
-        .await
-        .unwrap_err();
+    let error = verify_login(
+        &localhost(port),
+        "ada",
+        &Secret::new(right_password()),
+        &TlsOptions::platform(),
+    )
+    .await
+    .unwrap_err();
     assert!(matches!(error, ImapError::Connect(_)), "got {error:?}");
 }
 
@@ -179,8 +199,8 @@ async fn live_server_sign_in() {
 #[tokio::test]
 async fn lists_mailboxes_with_decoded_names_and_attributes() {
     let pki = pki(&["localhost"]);
-    let (port, _) = fake_server(&pki, "* OK ready\r\n", PASSWORD).await;
-    let mut session = Session::login(&localhost(port), "ada", &Secret::new(PASSWORD), &trusting(&pki))
+    let (port, _) = fake_server(&pki, "* OK ready\r\n", right_password()).await;
+    let mut session = Session::login(&localhost(port), "ada", &Secret::new(right_password()), &trusting(&pki))
         .await
         .unwrap();
     assert!(session.has_capability("special-use"));
@@ -586,7 +606,7 @@ async fn live_server_searches_text_people_flags_and_days() {
 #[tokio::test]
 async fn a_probe_greets_reads_the_capabilities_and_leaves() {
     let pki = pki(&["localhost"]);
-    let (port, _) = fake_server(&pki, "* OK ready\r\n", PASSWORD).await;
+    let (port, _) = fake_server(&pki, "* OK ready\r\n", right_password()).await;
     let capabilities = regards_imap::probe(&localhost(port), &trusting(&pki)).await.unwrap();
     assert!(capabilities.iter().any(|c| c == "AUTH=XOAUTH2"), "{capabilities:?}");
     // A certificate not valid for it: not offered.

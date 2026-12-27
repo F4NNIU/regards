@@ -35,7 +35,7 @@ const EMAIL: &str = "ada@example.test";
 
 async fn world() -> (World, TokenServer) {
     let mut world = World::new(DEFAULT_LATE_SEND_GRACE).await;
-    let tokens = fake_oauth::serve(fake_imap::PASSWORD, EMAIL).await;
+    let tokens = fake_oauth::serve(fake_imap::right_password(), EMAIL).await;
     world.tls = world
         .tls
         .clone()
@@ -278,7 +278,7 @@ async fn signing_in_adds_an_account_that_syncs_and_sends_with_its_tokens() {
     // So does SMTP.
     send(&mut desktop, &account, "Signed in").await;
     let session = sent(&mut world).await;
-    assert_eq!(session.login, Some((EMAIL.into(), fake_imap::PASSWORD.into())));
+    assert_eq!(session.login, Some((EMAIL.into(), fake_imap::right_password().into())));
     assert!(session.commands.iter().any(|c| c == "AUTH XOAUTH2 <secret>"));
 
     // After a restart the token is gone from memory: the refresh token gets

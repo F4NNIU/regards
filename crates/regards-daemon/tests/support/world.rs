@@ -55,7 +55,7 @@ impl World {
             &imap_pki,
             crate::fake_imap::Script {
                 folders,
-                ..crate::fake_imap::Script::new(crate::fake_imap::PASSWORD)
+                ..crate::fake_imap::Script::new(crate::fake_imap::right_password())
             },
         )
         .await;
@@ -63,7 +63,7 @@ impl World {
         let (smtp_port, sent) = crate::fake_smtp::serve(
             &smtp_pki,
             crate::fake_smtp::Script {
-                password: crate::fake_imap::PASSWORD,
+                password: crate::fake_imap::right_password(),
                 auth: "PLAIN LOGIN XOAUTH2",
                 // For a send that fails for good.
                 reject: &["refused@example.test"],
@@ -136,7 +136,7 @@ impl World {
                     display_name: name.into(),
                     email: email.into(),
                     username: None,
-                    password: Secret::new(crate::fake_imap::PASSWORD),
+                    password: Secret::new(crate::fake_imap::right_password()),
                     imap: ServerSettings {
                         host: "localhost".into(),
                         port: self.imap_port,

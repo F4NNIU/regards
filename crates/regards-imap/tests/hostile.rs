@@ -6,7 +6,7 @@
 #[path = "support/fake_imap.rs"]
 mod fake_imap;
 
-use fake_imap::{PASSWORD, Pki, Script, pki, serve};
+use fake_imap::{Pki, Script, pki, right_password, serve};
 use regards_core::secret::Secret;
 use regards_imap::{ImapError, ImapServer, MessageSet, Session, SystemFlag, TlsOptions};
 use std::time::Duration;
@@ -121,7 +121,7 @@ async fn bad_replies_to_any_command_end_in_a_result_or_an_error() {
         for command in Command::ALL {
             let script = Script {
                 hostile: Some((command.verb(), reply)),
-                ..Script::new(PASSWORD)
+                ..Script::new(right_password())
             };
             let (port, _) = serve(&pki, script).await;
             let server = ImapServer {
@@ -129,7 +129,7 @@ async fn bad_replies_to_any_command_end_in_a_result_or_an_error() {
                 port,
             };
             let outcome = tokio::time::timeout(Duration::from_secs(10), async {
-                let mut session = Session::login(&server, "ada", &Secret::new(PASSWORD), &tls).await?;
+                let mut session = Session::login(&server, "ada", &Secret::new(right_password()), &tls).await?;
                 command.run(&mut session).await
             })
             .await
@@ -162,14 +162,14 @@ async fn malformed_fetch_lines_are_skipped_and_counted() {
             "UID",
             b"* 1 FETCH (UID 1 FLAGS (\\Seen (()) )\r\n* 2 FETCH (UID 2 FLAGS (\\Flagged))\r\n{tag} OK done\r\n",
         )),
-        ..Script::new(PASSWORD)
+        ..Script::new(right_password())
     };
     let (port, _) = serve(&pki, script).await;
     let server = ImapServer {
         host: "127.0.0.1".into(),
         port,
     };
-    let mut session = Session::login(&server, "ada", &Secret::new(PASSWORD), &trusting(&pki))
+    let mut session = Session::login(&server, "ada", &Secret::new(right_password()), &trusting(&pki))
         .await
         .unwrap();
     session.select(b"INBOX").await.unwrap();

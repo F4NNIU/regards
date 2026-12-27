@@ -5,7 +5,7 @@
 #[path = "support/fake_imap.rs"]
 mod fake_imap;
 
-use fake_imap::{PASSWORD, pki};
+use fake_imap::{pki, right_password};
 use regards_core::secret::Secret;
 use regards_imap::{Auth, ImapServer, Session, TlsOptions, verify_login};
 use regards_net::connlog;
@@ -13,7 +13,7 @@ use regards_net::connlog;
 #[tokio::test]
 async fn the_log_holds_the_conversation_but_no_secret() {
     let pki = pki(&["localhost"]);
-    let (port, _) = fake_imap::fake_server(&pki, "* OK ready\r\n", PASSWORD).await;
+    let (port, _) = fake_imap::fake_server(&pki, "* OK ready\r\n", right_password()).await;
     let server = ImapServer {
         host: "localhost".into(),
         port,
@@ -25,7 +25,7 @@ async fn the_log_holds_the_conversation_but_no_secret() {
     let path = temp.path().join("logs").join("connections.log");
     connlog::set(Some(path.clone())).unwrap();
 
-    verify_login(&server, "ada@example.test", &Secret::new(PASSWORD), &tls)
+    verify_login(&server, "ada@example.test", &Secret::new(right_password()), &tls)
         .await
         .unwrap();
     let token = Secret::new("a-bearer-token");
@@ -41,7 +41,7 @@ async fn the_log_holds_the_conversation_but_no_secret() {
     assert!(log.contains(" LOGIN [redacted]"), "{log}");
     assert!(log.contains(" AUTHENTICATE XOAUTH2 [redacted]"), "{log}");
     assert!(log.contains("] S: ") && log.contains(" OK"), "{log}");
-    for secret in [PASSWORD, "a-bearer-token", "ada@example.test"] {
+    for secret in [right_password(), "a-bearer-token", "ada@example.test"] {
         assert!(!log.contains(secret), "{secret:?} is in the log:\n{log}");
     }
 }
