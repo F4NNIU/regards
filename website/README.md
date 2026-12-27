@@ -48,6 +48,23 @@ What the build fills in:
   left out of the page (`hidden`) while its file is not published.
 - `{{releases}}`: the latest GitHub release, the fallback above.
 
+## The pictures of the app
+
+`assets/app-{light,dark}{,-fr}.png` show the app's preview with its sample
+mail, 1280 × 860. Take all four again when the list, the sidebar or the
+reading pane changes. Run `npm run dev` in `apps/desktop`, then for each
+theme and language (`en`, `fr`), with Edge or Chrome:
+
+```sh
+msedge --headless=new --window-size=1280,860 --hide-scrollbars \
+  --lang=fr --accept-lang=fr --virtual-time-budget=9000 \
+  --user-data-dir=<an empty folder> --screenshot=<full path>/app-light-fr.png \
+  "http://localhost:1420/preview.html?accounts=2&theme=light&fresh=1&tour=off&updates=off&mailapp=1&do=wait:1000|click:.row-main|wait:1500|see:.reader-subject=Garden"
+```
+
+`tour=off`, `updates=off` and `mailapp=1` leave out the preview's own button
+and the one-time questions.
+
 ## Keep it true
 
 The page says only what Regards does today, in step with `README.md` and
