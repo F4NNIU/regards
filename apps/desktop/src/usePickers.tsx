@@ -12,6 +12,9 @@ type Choice = { label: string; until: number | "someday" };
 
 const onlyTime = (time: number | "someday" | null) => (typeof time === "number" ? time : null);
 
+/** Whether there is any text in it: read as a page would be, but never shown, so nothing in it runs. */
+const hasWords = (html: string) => Boolean(new DOMParser().parseFromString(html, "text/html").body.textContent?.trim());
+
 /**
  * The palette pages that ask for a time, the same in every window. Each
  * resolves to what was picked, or null when dismissed. `timePicker` is the
@@ -101,7 +104,7 @@ export function useTemplatePicker(
     async (_anchor, written) => {
       const templates = await listTemplates();
       return new Promise<Template | null>((resolve) => {
-        const hasText = written.html.replace(/<[^>]*>/g, "").trim() !== "";
+        const hasText = hasWords(written.html);
         const name = written.subject.trim() || t("Untitled");
         const others: MenuEntry[] = [];
         if (hasText) {
