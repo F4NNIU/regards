@@ -26,6 +26,8 @@ use tokio::net::TcpStream;
 
 /// How long the server may take to answer a command.
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(60);
+/// How much of a message is written at a time ([`upload`]).
+const UPLOAD_PIECE: usize = 16 * 1024;
 /// How long the server may take to accept the message after its last line (RFC 5321 §4.5.3.2.6 suggests 10 min).
 const DATA_END_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 /// Longer reply lines, or more of them, are not a real server's.
@@ -398,11 +400,7 @@ impl Session {
         }
         self.log.client(&format!("[the message, {} bytes]", data.len()));
         // Until the final line is written, the server cannot have accepted anything.
-        timed(COMMAND_TIMEOUT, "sending the message", async {
-            self.stream.write_all(&data).await.map_err(lost)?;
-            Ok(())
-        })
-        .await?;
+        upload(&mut self.stream, &data, COMMAND_TIMEOUT).await?;
         // From here on, a lost connection leaves the outcome unknown.
         let end = async {
             self.stream.write_all(b".\r\n").await?;
@@ -528,6 +526,20 @@ fn heard(log: &Conversation, reply: &Reply, signing_in: bool) {
     }
 }
 
+/// Write a message a piece at a time, each within `limit`: a large one on a
+/// slow line takes as long as it needs, and one that no longer moves is given
+/// up. With one limit for the whole of it, it would never go out at all.
+async fn upload<S: AsyncWrite + Unpin>(stream: &mut S, data: &[u8], limit: Duration) -> Result<(), SubmitError> {
+    for piece in data.chunks(UPLOAD_PIECE) {
+        timed(limit, "sending the message", async {
+            stream.write_all(piece).await.map_err(lost)?;
+            stream.flush().await.map_err(lost)
+        })
+        .await?;
+    }
+    Ok(())
+}
+
 async fn timed<T>(
     limit: Duration,
     what: &'static str,
@@ -625,6 +637,33 @@ fn dot_stuff(message: &[u8]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_slow_upload_goes_on_and_a_stuck_one_is_given_up() {
+        const LIMIT: Duration = Duration::from_millis(400);
+        // Read a piece at a time, in all far longer than one limit.
+        let data = vec![b'x'; 12 * UPLOAD_PIECE];
+        let (mut ours, mut theirs) = tokio::io::duplex(UPLOAD_PIECE);
+        let reader = tokio::spawn(async move {
+            let (mut read, mut piece) = (0, vec![0; UPLOAD_PIECE]);
+            while read < 12 * UPLOAD_PIECE {
+                tokio::time::sleep(Duration::from_millis(60)).await;
+                theirs.read_exact(&mut piece).await.unwrap();
+                read += piece.len();
+            }
+            theirs
+        });
+        let started = std::time::Instant::now();
+        upload(&mut ours, &data, LIMIT).await.unwrap();
+        assert!(started.elapsed() > LIMIT);
+        // Nobody reads any more.
+        let _open = reader.await.unwrap();
+        let stuck = upload(&mut ours, &data, LIMIT).await;
+        assert!(
+            matches!(stuck, Err(SubmitError::NotSent { retry: true, .. })),
+            "{stuck:?}"
+        );
+    }
 
     #[test]
     fn dot_stuffing_and_line_ends() {
