@@ -6,5 +6,7 @@ export default defineConfig({
     env: { TZ: "Europe/Zurich" },
     // In English, whatever this computer is set to (src/test-setup.ts).
     setupFiles: ["src/test-setup.ts"],
+    // Longer than a wait in a test (src/test-setup.ts), so that one says what it waited for.
+    testTimeout: 20_000,
   },
 });
