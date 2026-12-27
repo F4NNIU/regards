@@ -396,7 +396,8 @@ async fn a_changed_password_or_server_is_checked_then_kept() {
 
     // Another server, for receiving or sending, never gets the stored one:
     // it is asked for again, and nothing connects.
-    let (other_port, mut other_logins) = fake_server(&pki, "* OK ready\r\n", "rotated").await;
+    let elsewhere = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let other_port = elsewhere.local_addr().unwrap().port();
     let mut other_imap = login(&added.id, other_port, None);
     other_imap.imap.host = "127.0.0.1".into();
     let mut other_smtp = login(&added.id, new_port, None);
@@ -405,8 +406,8 @@ async fn a_changed_password_or_server_is_checked_then_kept() {
         let (code, _) = rpc_error(desktop.call::<_, Value>(methods::ACCOUNT_SET_LOGIN, other).await);
         assert_eq!(code, codes::INVALID_PARAMS);
     }
-    let asked = tokio::time::timeout(std::time::Duration::from_millis(200), other_logins.next()).await;
-    assert!(asked.is_err(), "the other server was not asked");
+    let asked = tokio::time::timeout(std::time::Duration::from_millis(200), elsewhere.accept()).await;
+    assert!(asked.is_err(), "the other server was connected to");
     let accounts: Value = desktop.call(methods::ACCOUNT_LIST, Value::Null).await.unwrap();
     assert!(!accounts.to_string().contains("elsewhere.test"));
 
