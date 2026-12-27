@@ -37,6 +37,7 @@ mod people;
 mod prefetch;
 mod push;
 mod queue;
+mod reader;
 mod routes;
 mod rules;
 mod saved;
@@ -128,6 +129,8 @@ pub(crate) struct State {
     pub(crate) contacts: contacts::Contacts,
     /// Which certificates IMAP and SMTP connections trust.
     pub(crate) tls: TlsOptions,
+    /// The connections opened messages are read over.
+    pub(crate) readers: reader::Readers,
     /// Sync progress per account.
     pub(crate) sync: sync::Tracker,
     /// The IDLE connections, one per account.
@@ -343,6 +346,7 @@ impl Daemon {
             prefetch: prefetch::Prefetch::default(),
             contacts: contacts::Contacts::default(),
             tls,
+            readers: reader::Readers::default(),
             sync: sync::Tracker::new(Arc::clone(&feed)),
             watchers: push::Watchers::default(),
             feed,

@@ -2,7 +2,7 @@
 //! agent access levels exist (ADR-0012).
 
 use crate::State;
-use crate::sync;
+use crate::{reader, sync};
 use regards_core::mailbox::Role;
 use regards_core::search::{Field, Query};
 use regards_core::smart::{Screening, Section};
@@ -854,9 +854,23 @@ async fn download(state: &State, message: &Message, mailbox: &Mailbox) -> Result
     let failed = |error: &dyn std::fmt::Display| {
         RpcError::new(codes::SYNC_FAILED, format!("could not download the message: {error}"))
     };
-    let mut session = sync::login(state, &mailbox.account_id).await.map_err(|e| failed(&e))?;
-    let outcome = source_from(&mut session, message, mailbox).await;
-    session.logout().await;
+    let id = mailbox.account_id.clone();
+    let account = state
+        .store
+        .read(move |conn| regards_store::accounts::get(conn, &id))
+        .await
+        .map_err(store_error)?
+        .ok_or_else(|| RpcError::new(codes::NOT_FOUND, "no such message"))?;
+    let login = reader::Login {
+        account_id: account.id,
+        server: regards_imap::ImapServer {
+            host: account.imap.host,
+            port: account.imap.port,
+        },
+        username: account.username,
+    };
+    let sign_in = sync::login(state, &mailbox.account_id);
+    let outcome = state.readers.source(&login, sign_in, &place(message, mailbox)).await;
     let Some(source) = outcome.map_err(|e| failed(&e))? else {
         return Err(RpcError::new(
             codes::NOT_FOUND,
@@ -866,18 +880,12 @@ async fn download(state: &State, message: &Message, mailbox: &Mailbox) -> Result
     keep_source(state, message, mailbox, source).await
 }
 
-/// A message's source from the server, if it still has it under the same UIDVALIDITY.
-async fn source_from(
-    session: &mut regards_imap::Session,
-    message: &Message,
-    mailbox: &Mailbox,
-) -> Result<Option<Vec<u8>>, regards_imap::ImapError> {
-    let selected = session.select(&mailbox.remote_name).await?;
-    // A different UIDVALIDITY means the UID may now name another message.
-    if mailbox.uid_validity != Some(i64::from(selected.uid_validity)) {
-        return Ok(None);
+fn place<'a>(message: &Message, mailbox: &'a Mailbox) -> reader::Place<'a> {
+    reader::Place {
+        folder: &mailbox.remote_name,
+        uid_validity: mailbox.uid_validity,
+        uid: message.uid,
     }
-    session.fetch_source(message.uid).await
 }
 
 /// Download message `id` with an open session, unless it is downloaded already
@@ -889,7 +897,7 @@ pub(crate) async fn fetch_with(state: &State, session: &mut regards_imap::Sessio
     if message.blob_hash.is_some() || message.size.is_some_and(|size| size > MAX_DOWNLOAD) {
         return Ok(false);
     }
-    let source = source_from(session, &message, &mailbox)
+    let source = reader::source_from(session, &place(&message, &mailbox))
         .await
         .map_err(|error| RpcError::new(codes::SYNC_FAILED, error.to_string()))?;
     let Some(source) = source else { return Ok(false) };
