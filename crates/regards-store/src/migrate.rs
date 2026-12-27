@@ -70,6 +70,7 @@ const MIGRATIONS: &[M<'static>] = &[
     M::up(include_str!("../migrations/0059_preview_markdown.sql")),
     M::up(include_str!("../migrations/0060_draft_parts.sql")),
     M::up(include_str!("../migrations/0061_agent_files.sql")),
+    M::up(include_str!("../migrations/0062_held_messages.sql")),
 ];
 
 /// Backups kept before older ones are deleted.

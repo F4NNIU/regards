@@ -315,6 +315,23 @@ pub fn list(conn: &Connection) -> Result<Vec<Entry>, StoreError> {
     )
 }
 
+/// What of the Outbox answers one of these messages, as
+/// [`crate::drafts::answering`] finds the replies still being written: by the
+/// Message-ID its draft answers, or by the stored message. Every account's,
+/// oldest first.
+pub fn answering(conn: &Connection, message_ids: &[String], rows: &[i64]) -> Result<Vec<Entry>, StoreError> {
+    query(
+        conn,
+        &format!(
+            "SELECT {COLUMNS} FROM outbox WHERE state != 'sent' \
+             AND (answering IN (SELECT value FROM json_each(?2)) \
+             OR draft_id IN (SELECT id FROM drafts WHERE in_reply_to IN (SELECT value FROM json_each(?1)) \
+             OR replying_to IN (SELECT value FROM json_each(?2)))) ORDER BY created_at, id"
+        ),
+        params![json(message_ids), json(rows)],
+    )
+}
+
 /// Entries for this device to send now, and sent ones whose Sent copy is still to do.
 pub fn due(conn: &Connection, now: i64) -> Result<Vec<Entry>, StoreError> {
     query(
@@ -495,6 +512,46 @@ mod tests {
             executor: Executor::Device,
             by_agent: false,
         }
+    }
+
+    #[tokio::test]
+    async fn what_waits_to_go_is_found_by_the_conversation_it_answers() {
+        let (_temp, store, account, other) = store_with_draft().await;
+        store
+            .write(move |tx| {
+                let reply = Content {
+                    in_reply_to: Some("plan@x".into()),
+                    ..Content::default()
+                };
+                let draft = drafts::create(tx, &account, &reply, 0)?;
+                let scheduled = NewEntry {
+                    send_at: Some(9_000),
+                    ..entry(&account, draft, 100)
+                };
+                let id = queue(tx, &scheduled, 0)?;
+                queue(tx, &entry(&account, other, 100), 0)?;
+                let plan = ["plan@x".to_owned()];
+                let found = |tx: &Transaction<'_>| {
+                    let entries = answering(tx, &plan, &[])?;
+                    Ok::<_, StoreError>(entries.into_iter().map(|entry| entry.id).collect::<Vec<_>>())
+                };
+                assert_eq!(found(tx)?, [id], "not the one answering nothing");
+                assert!(answering(tx, &["else@x".to_owned()], &[])?.is_empty());
+                failed(tx, id, "no")?;
+                assert_eq!(found(tx)?, [id], "a failed one stays until it is dealt with");
+                // Taken back, it is a reply being written again.
+                assert_eq!(take_back(tx, id)?, Some(Some(draft)));
+                assert!(found(tx)?.is_empty());
+                assert_eq!(drafts::answering(tx, &plan, &[])?.len(), 1);
+                // Gone, it is the conversation's own copy in Sent that shows.
+                let id = queue(tx, &scheduled, 0)?;
+                assert!(claim(tx, id, 9_000)?);
+                sent(tx, id, "250 ok", 9_001)?;
+                assert!(found(tx)?.is_empty());
+                Ok(())
+            })
+            .await
+            .unwrap();
     }
 
     #[tokio::test]

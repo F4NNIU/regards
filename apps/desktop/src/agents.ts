@@ -264,6 +264,19 @@ export interface Hold {
    * when it went by itself after the account's undo window.
    */
   repeats?: { asked_at: number; hold_id: number | null; status: HoldStatus | null } | null;
+  /** For a change to messages: which, as they were when the agent asked, and the folder they would go to. */
+  about?: { messages: HeldMessage[]; to_folder?: string | null } | null;
+}
+
+export interface HeldMessage {
+  id: number;
+  account_id: string;
+  folder: string;
+  subject: string;
+  from: { name: string | null; address: string | null } | null;
+  /** Unix ms. */
+  received_at: number;
+  message_id: string | null;
 }
 
 /** Holds, newest first; only those still waiting with `pending`. */

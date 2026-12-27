@@ -98,21 +98,30 @@ pub(crate) async fn open_to_agents(state: &State, needed: Access) -> Result<Vec<
 }
 
 /// The accounts of messages an agent is about to change, and how those
-/// messages stand now (kept with its activity).
-pub(crate) async fn messages_before(state: &State, ids: &[i64]) -> Result<(Vec<String>, Value), RpcError> {
+/// messages stand now (kept with its activity). One in an account closed to
+/// agents is refused as one that does not exist, in the same words; the
+/// account comes with it, for the activity only.
+pub(crate) async fn messages_before(
+    state: &State,
+    ids: &[i64],
+) -> Result<(Vec<String>, Value), (RpcError, Option<String>)> {
     let ids = ids.to_vec();
     state
         .store
         .read(move |conn| {
-            let mut accounts: BTreeSet<String> = BTreeSet::new();
+            let mut touched: BTreeSet<String> = BTreeSet::new();
             let mut before = Vec::new();
             for id in ids {
                 let Some(message) = messages::get(conn, id)? else {
-                    return Ok(Err(id));
+                    return Ok(Err((id, None)));
                 };
                 let Some(mailbox) = mailboxes::get(conn, message.mailbox_id)? else {
-                    return Ok(Err(id));
+                    return Ok(Err((id, None)));
                 };
+                let level = accounts::agent_access_of(conn, &mailbox.account_id)?;
+                if level.is_none_or(|(_, access)| access == Access::Off) {
+                    return Ok(Err((id, Some(mailbox.account_id))));
+                }
                 let marks = match &message.message_id {
                     Some(found) => marks::of(conn, &mailbox.account_id, &[found.as_str()])?
                         .remove(found)
@@ -135,13 +144,18 @@ pub(crate) async fn messages_before(state: &State, ids: &[i64]) -> Result<(Vec<S
                     "remind_at": marks.remind_at,
                     "labels": labels,
                 }));
-                accounts.insert(mailbox.account_id);
+                touched.insert(mailbox.account_id);
             }
-            Ok(Ok((accounts.into_iter().collect(), Value::Array(before))))
+            Ok(Ok((touched.into_iter().collect(), Value::Array(before))))
         })
         .await
-        .map_err(crate::session::internal)?
-        .map_err(|id| RpcError::new(codes::NOT_FOUND, format!("no such message: {id}")))
+        .map_err(|error| (crate::session::internal(error), None))?
+        .map_err(|(id, closed)| {
+            (
+                RpcError::new(codes::NOT_FOUND, format!("no such message: {id}")),
+                closed,
+            )
+        })
 }
 
 /// The account of a draft an agent is about to touch, and the draft as it is.

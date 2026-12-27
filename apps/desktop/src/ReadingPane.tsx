@@ -5,6 +5,7 @@ import {
   type Person,
   type Role,
   type ThreadDraft,
+  type ThreadUnsent,
   type ThreadEntry,
   conversationIds,
   getMessage,
@@ -25,6 +26,7 @@ import { type Anchor, type MenuEntry, anchorOf } from "./Menu";
 import { MARK_READ_AFTER, STEP_DWELL, getPrefs, usePrefs } from "./prefs";
 import { senderImages, setSenderImages } from "./smart";
 import { asMarkdown, goesTo, printMessage, printMessages, textParts } from "./messageText";
+import { type OutboxHost, OutboxStatus, useCountdown } from "./OutboxList";
 import { rememberOpened } from "./recent-opened";
 import { openUrl } from "./background";
 import { useDark } from "./theme";
@@ -95,6 +97,7 @@ export function ReadingPane({
   labels = [],
   onLabel,
   onDraft,
+  outbox,
   onOwnWindow,
   stepped = false,
 }: {
@@ -118,6 +121,8 @@ export function ReadingPane({
   onLabel?: (id: number) => void;
   /** Go on writing a reply being written in the conversation (its draft). */
   onDraft?: (id: number) => void;
+  /** Act on a reply that has not gone out yet, as in the Outbox. */
+  outbox?: OutboxHost;
   /** Open the conversation in a window of its own; absent in that window. */
   onOwnWindow?: () => void;
   /** Opened by stepping through the list with the keyboard: read only if one stays. */
@@ -126,6 +131,7 @@ export function ReadingPane({
   const load = useDetail(item.id, true);
   const [thread, setThread] = useState<ThreadEntry[]>([]);
   const [drafts, setDrafts] = useState<ThreadDraft[]>([]);
+  const [unsent, setUnsent] = useState<ThreadUnsent[]>([]);
   const [expanded, setExpanded] = useState<Set<number>>(() => new Set([item.id]));
   const prefs = usePrefs();
   const currentCard = useRef<HTMLLIElement>(null);
@@ -161,6 +167,7 @@ export function ReadingPane({
       .then((result) => {
         setThread(result.messages);
         setDrafts(result.drafts ?? []);
+        setUnsent(result.unsent ?? []);
       })
       .catch(() => setThread([]));
   }, [item.id]);
@@ -188,6 +195,7 @@ export function ReadingPane({
   // The toolbar acts on the conversation, as its row does; a card's ⋯ on that one message.
   const target: Target = {
     conversation: true,
+    scope: thread.filter((entry) => entry.mailbox_id === mailboxId).length > 1 ? "conversation" : undefined,
     ids: [item.id],
     single: item.id,
     accountId: item.accountId,
@@ -264,7 +272,7 @@ export function ReadingPane({
     });
   };
   const { settle } = steady;
-  useLayoutEffect(() => settle(), [expanded, drafts.length, entries.length, settle]);
+  useLayoutEffect(() => settle(), [expanded, drafts.length, unsent.length, entries.length, settle]);
 
   const tool = (action: Action) => (
     <button
@@ -378,6 +386,7 @@ export function ReadingPane({
             })}
           </ol>
         )}
+        {unsent.length > 0 && outbox && <UnsentReplies unsent={unsent} host={outbox} />}
         {drafts.length > 0 && onDraft && (
           // Replies being written here, not sent yet: where they will go, under the conversation.
           <ul className="thread-drafts" aria-label={t("Replies being written")}>
@@ -404,6 +413,28 @@ export function ReadingPane({
         <div ref={threadRoom} className="reader-room" aria-hidden="true" />
       </div>
     </section>
+  );
+}
+
+/** Replies in the Outbox, under the conversation they answer: when each goes, or why it did not (#545). Exported for its tests. */
+export function UnsentReplies({ unsent, host }: { unsent: ThreadUnsent[]; host: OutboxHost }) {
+  const now = useCountdown(unsent.map(({ entry }) => entry));
+  return (
+    <ul className="thread-drafts" aria-label={t("Replies not sent yet")}>
+      {unsent.map(({ entry, preview }) => (
+        <li key={entry.id} className="draft-card unsent-card">
+          <span className="draft-head">
+            <span className="chip draft-chip">
+              <Icon name="send" size={12} />
+              {t("Outbox")}
+            </span>
+            <span className="draft-to">{t("to {people}", { people: peopleShort(entry.recipients) })}</span>
+          </span>
+          {preview && <span className="draft-preview">{preview}</span>}
+          <OutboxStatus entry={entry} now={now} {...host} />
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -546,6 +577,7 @@ export function ThreadMessage({
   }
 
   const actions = actionsFor({
+    scope: conversation ? "message" : undefined,
     ids: [message.id],
     single: message.id,
     accountId,
@@ -673,6 +705,8 @@ export function ThreadMessage({
             <Icon name="chevronDown" size={12} />
           </button>
         )}
+        {/* Where it is, when not with the open message: in Trash, what is still in the inbox (#546). */}
+        {otherFolder && entry.mailbox_name && <span className="chip mail-folder">{entry.mailbox_name}</span>}
         <time className="when">{when}</time>
         <button type="button" className="icon-btn small" title={withKey(t("More"), "commands")} aria-label={t("More")} aria-haspopup="dialog" onClick={more}>
           <Icon name="more" size={15} />

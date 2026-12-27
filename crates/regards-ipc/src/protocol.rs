@@ -809,7 +809,8 @@ pub struct AccountLoginParams {
     /// `None` or empty: the address.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub username: Option<String>,
-    /// `None`: the password it has.
+    /// `None`: the password it has, for servers it already uses; any other
+    /// needs it given again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub password: Option<Secret>,
     pub imap: ServerSettings,
@@ -1061,6 +1062,32 @@ pub struct HoldView {
     /// asked to be sent in this account within the last day.
     #[serde(default)]
     pub repeats: Option<HoldRepeat>,
+    /// For a change to messages: which, as they were when the agent asked.
+    /// Only the app is told.
+    #[serde(default)]
+    pub about: Option<HeldChange>,
+}
+
+/// The messages a held change is about, in [`HoldView::about`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeldChange {
+    pub messages: Vec<HeldMessage>,
+    /// The folder they would go to, when the request names one.
+    #[serde(default)]
+    pub to_folder: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeldMessage {
+    pub id: i64,
+    pub account_id: String,
+    pub folder: String,
+    pub subject: String,
+    pub from: Option<Person>,
+    /// Unix ms.
+    pub received_at: i64,
+    /// Its Message-ID: approved, the change runs only on that message.
+    pub message_id: Option<String>,
 }
 
 /// The earlier request to send the same message, in [`HoldView::repeats`].
@@ -1729,6 +1756,18 @@ pub struct ThreadView {
     /// first. For the Regards app only: agents are not shown them here.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub drafts: Vec<ThreadDraft>,
+    /// Replies in the Outbox: scheduled, waiting, or not sent. For the
+    /// Regards app only, as the drafts are.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unsent: Vec<ThreadUnsent>,
+}
+
+/// A reply that has not gone out yet, shown in its conversation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThreadUnsent {
+    pub entry: OutboxEntryView,
+    /// Its first words, as [`ThreadDraft::preview`]; empty when its draft is gone.
+    pub preview: String,
 }
 
 /// A reply being written, shown in its conversation.

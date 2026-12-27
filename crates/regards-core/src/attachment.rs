@@ -12,7 +12,8 @@ pub enum Risk {
     /// Opens in its app like any document.
     Open,
     /// Can run scripts or macros, or carry other files (web pages, SVG,
-    /// macro-enabled Office files, archives): the person confirms first.
+    /// macro-enabled Office files, archives), or is of a kind Regards does
+    /// not know: the person confirms first.
     Warn,
     /// A program, script or shortcut, or a name dressed up as something
     /// else: it can be saved, not opened from Regards.
@@ -31,13 +32,15 @@ pub enum Preview {
 const MAX_NAME: usize = 150;
 
 /// What Outlook blocks (support.microsoft.com, "Blocked attachments in
-/// Outlook"), with the package, disk image and launcher types of Windows,
-/// macOS and Linux.
+/// Outlook"), with the package, disk image, launcher and settings types of
+/// Windows, macOS and Linux, and the files that make Excel fetch from
+/// elsewhere.
 const SAVE_ONLY: &[&str] = &[
     "ade",
     "adp",
     "app",
     "appcontent-ms",
+    "appinstaller",
     "application",
     "appref-ms",
     "appimage",
@@ -62,10 +65,16 @@ const SAVE_ONLY: &[&str] = &[
     "csh",
     "deb",
     "der",
+    "deskthemepack",
     "desktop",
     "diagcab",
     "dmg",
+    "dqy",
     "exe",
+    "fileloc",
+    "flatpak",
+    "flatpakref",
+    "flatpakrepo",
     "fxp",
     "gadget",
     "grp",
@@ -74,8 +83,10 @@ const SAVE_ONLY: &[&str] = &[
     "hta",
     "htc",
     "img",
+    "inetloc",
     "inf",
     "ins",
+    "iqy",
     "iso",
     "isp",
     "its",
@@ -105,6 +116,7 @@ const SAVE_ONLY: &[&str] = &[
     "mdw",
     "mdz",
     "mht",
+    "mobileconfig",
     "mhtml",
     "mpkg",
     "msc",
@@ -121,11 +133,14 @@ const SAVE_ONLY: &[&str] = &[
     "mst",
     "msu",
     "ops",
+    "oqy",
     "osd",
     "pcd",
     "pif",
     "pkg",
     "pl",
+    "ppkg",
+    "prefpane",
     "plg",
     "prf",
     "prg",
@@ -138,6 +153,7 @@ const SAVE_ONLY: &[&str] = &[
     "psc2",
     "psd1",
     "psdm1",
+    "psm1",
     "pst",
     "py",
     "pyc",
@@ -145,8 +161,10 @@ const SAVE_ONLY: &[&str] = &[
     "pyw",
     "pyz",
     "pyzw",
+    "rdp",
     "reg",
     "rpm",
+    "rqy",
     "run",
     "scf",
     "scpt",
@@ -158,9 +176,13 @@ const SAVE_ONLY: &[&str] = &[
     "sh",
     "shb",
     "shs",
+    "slk",
+    "snap",
     "terminal",
     "theme",
+    "themepack",
     "tool",
+    "udl",
     "url",
     "vb",
     "vbe",
@@ -168,7 +190,9 @@ const SAVE_ONLY: &[&str] = &[
     "vbs",
     "vhd",
     "vhdx",
+    "vsix",
     "vsmacros",
+    "vsto",
     "vsw",
     "webloc",
     "webpnp",
@@ -180,15 +204,22 @@ const SAVE_ONLY: &[&str] = &[
     "wsf",
     "wsh",
     "xbap",
+    "xla",
     "xll",
     "xnk",
     "zsh",
 ];
 
-/// Opened only after a confirmation, as is a file without an extension.
-const WARN: &[&str] = &[
-    "7z", "ace", "arj", "bz2", "docm", "dotm", "gz", "htm", "html", "lzh", "potm", "ppam", "ppsm", "pptm", "rar",
-    "shtml", "sldm", "svg", "svgz", "tar", "tgz", "xht", "xhtml", "xlam", "xlsm", "xltm", "xz", "zip", "zst",
+/// Documents, pictures, sound and film, opened without a question: formats
+/// that run nothing by themselves. Word, Excel and PowerPoint files only in
+/// the formats that cannot hold macros. Whatever is not here is asked about
+/// first, so a type nobody thought of is not opened by one click.
+const OPEN: &[&str] = &[
+    "aac", "aif", "aiff", "avi", "avif", "bmp", "csv", "docx", "dotx", "eml", "epub", "flac", "gif", "heic", "heif",
+    "ics", "jfif", "jpe", "jpeg", "jpg", "json", "key", "log", "m4a", "m4v", "markdown", "md", "mkv", "mov", "mp3",
+    "mp4", "mpeg", "mpg", "numbers", "odg", "odp", "ods", "odt", "oga", "ogg", "ogv", "opus", "pages", "pdf", "png",
+    "potx", "ppsx", "pptx", "rtf", "text", "tif", "tiff", "tsv", "txt", "vcf", "wav", "webm", "webp", "xlsx", "xltx",
+    "yaml", "yml",
 ];
 
 /// Shown as text, as a text node: never interpreted.
@@ -345,10 +376,9 @@ pub fn risk(name: Option<&str>, mime: &str) -> Risk {
     }
     match extension(&file_name(name, mime)) {
         Some(extension) if SAVE_ONLY.contains(&extension.as_str()) => Risk::SaveOnly,
-        Some(extension) if WARN.contains(&extension.as_str()) => Risk::Warn,
-        Some(_) => Risk::Open,
-        // Nothing says what it is.
-        None => Risk::Warn,
+        Some(extension) if OPEN.contains(&extension.as_str()) => Risk::Open,
+        // Known to carry more than it shows, not known, or not said.
+        _ => Risk::Warn,
     }
 }
 
@@ -518,6 +548,27 @@ mod tests {
         assert_eq!(risk(Some("photos.zip"), "application/zip"), Risk::Warn);
         assert_eq!(risk(None, "application/pdf"), Risk::Open);
         assert_eq!(risk(None, "application/x-msdownload"), Risk::Warn);
+    }
+
+    #[test]
+    fn a_type_nobody_listed_is_asked_about_and_a_launcher_is_never_opened() {
+        for name in ["notes.one", "budget.xlsb", "old.doc", "data.whatever", "a.pdf.unknown"] {
+            assert_eq!(risk(Some(name), "application/pdf"), Risk::Warn, "{name}");
+        }
+        for name in [
+            "office.rdp",
+            "tool.appinstaller",
+            "wifi.mobileconfig",
+            "site.inetloc",
+            "app.flatpakref",
+            "rates.iqy",
+        ] {
+            assert_eq!(risk(Some(name), "text/plain"), Risk::SaveOnly, "{name}");
+        }
+        for name in ["a.docx", "a.xlsx", "a.odt", "a.MP4", "a.heic", "a.ics", "a.eml"] {
+            assert_eq!(risk(Some(name), "application/octet-stream"), Risk::Open, "{name}");
+        }
+        assert!(OPEN.iter().all(|extension| !SAVE_ONLY.contains(extension)));
     }
 
     const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";

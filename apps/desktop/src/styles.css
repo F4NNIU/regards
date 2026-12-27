@@ -3486,6 +3486,16 @@ button.list-title:hover {
   min-width: 0;
 }
 
+/* A reply in the Outbox: written, so a plain outline; its buttons act, not the card. */
+.unsent-card {
+  border: 1px solid var(--border);
+}
+
+.unsent-card:hover {
+  border-color: var(--border);
+  background: transparent;
+}
+
 .draft-chip {
   color: var(--accent);
 }
@@ -3587,6 +3597,15 @@ button.list-title:hover {
 
 .mail-head .when {
   margin-left: auto;
+}
+
+.mail-head .mail-folder {
+  flex: none;
+  margin-left: auto;
+}
+
+.mail-head .mail-folder + .when {
+  margin-left: 0;
 }
 
 /* From, To, Cc and Date under the head: the chevron after the recipients, turned when shown (#346). */
@@ -8044,6 +8063,40 @@ body.dragging-account :is(button, .account-card) {
   flex: none;
   margin-top: 1px;
   color: var(--warm-icon);
+}
+
+/* The messages a request would change. */
+.hold-messages {
+  margin: 10px 0 0 26px;
+  font-size: var(--text-md);
+}
+
+.hold-messages > p {
+  margin: 0 0 6px;
+}
+
+.hold-messages > ul {
+  max-height: 260px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.hold-messages li {
+  display: grid;
+  gap: 1px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.hold-messages li:first-child {
+  border-top: 0;
+}
+
+.hold-messages > .btn {
+  margin-top: 6px;
 }
 
 /* What an agent wrote for a voice or a note, in full, as it would be kept. */
