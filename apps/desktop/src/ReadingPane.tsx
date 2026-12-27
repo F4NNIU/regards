@@ -295,7 +295,7 @@ export function ReadingPane({
           {done && (
             <button
               type="button"
-              title={`Done: ${actionTitle(done)}`}
+              title={t("Done: {action}", { action: actionTitle(done) })}
               aria-label={done.label}
               disabled={load.state !== "ready"}
               onClick={() => done.run(null)}
@@ -342,7 +342,7 @@ export function ReadingPane({
                 key={label.id}
                 type="button"
                 className="label-chip"
-                title={`Open ${label.name}`}
+                title={t("Open {name}", { name: label.name })}
                 onClick={() => onLabel?.(label.id)}
               >
                 {label.name}
@@ -648,7 +648,7 @@ export function ThreadMessage({
             type="button"
             className="mail-avatar"
             title={t("About the sender")}
-            aria-label={`About ${personName(message.from)}`}
+            aria-label={t("About {who}", { who: personName(message.from) })}
             onClick={(event) => message.from && onSender(anchorOf(event.currentTarget), message.id, message.from)}
           >
             <Avatar person={message.from} size="sm" />
