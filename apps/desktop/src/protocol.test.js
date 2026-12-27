@@ -62,9 +62,11 @@ for (const file of readdirSync(here).filter((name) => /\.tsx?$/.test(name) && !/
     }));
     interfaces.push({ name: found[1], file, fields, service });
   }
-  for (const found of text.matchAll(/^(?:export )?type (\w+) =\s*((?:\|?\s*"[^"]+"\s*)+);/gm)) {
+  for (const found of text.matchAll(/^(?:export )?type (\w+) =([^;]*);/gm)) {
     const service = words.get(found[1]);
-    if (service) unions.push({ name: found[1], file, words: [...found[2].matchAll(/"([^"]+)"/g)].map((one) => one[1]), service });
+    const parts = found[2].split("|").map((part) => part.trim()).filter(Boolean);
+    // Words alone: a type made of anything else is not compared.
+    if (service && parts.every((part) => /^"[^"]+"$/.test(part))) unions.push({ name: found[1], file, words: parts.map((part) => part.slice(1, -1)), service });
   }
 }
 
