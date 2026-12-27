@@ -102,19 +102,28 @@ function LoginForm({
       setChecking(false);
     }
   };
-  const ready = servers ? input.imapHost.trim() !== "" && portOk(input.imapPort) && portOk(input.smtpPort) : (input.password ?? "") !== "";
+  // The saved password goes only to the servers it was given for; an empty outgoing server is the incoming one.
+  const known = [account.imap.host, account.smtp.host].map((host) => host.toLowerCase());
+  const elsewhere = [input.imapHost, input.smtpHost].some((host) => host.trim() !== "" && !known.includes(host.trim().toLowerCase()));
+  const typed = (input.password ?? "") !== "";
+  const ready = servers
+    ? input.imapHost.trim() !== "" && portOk(input.imapPort) && portOk(input.smtpPort) && (typed || !elsewhere)
+    : typed;
 
   return (
     <form className="account-form login-form" onSubmit={submit}>
       <label>
-        {servers ? t("Password, if it changed") : t("New password")}
+        {!servers ? t("New password") : elsewhere ? t("Password") : t("Password, if it changed")}
         <SecretInput
           value={input.password ?? ""}
           onChange={(password) => set("password", password === "" ? null : password)}
-          placeholder={servers ? t("Leave empty to keep the saved one") : t("The password for {account}", { account: account.email })}
+          placeholder={servers && !elsewhere ? t("Leave empty to keep the saved one") : t("The password for {account}", { account: account.email })}
           autoComplete="current-password"
           autoFocus={!servers}
         />
+        {servers && elsewhere && (
+          <span className="muted small">{t("Enter it again: the saved one goes only to the servers it was given for.")}</span>
+        )}
         {!servers && (
           <span className="muted small">{t("For an app password, paste the one the provider made for Regards.")}</span>
         )}

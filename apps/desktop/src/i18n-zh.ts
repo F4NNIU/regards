@@ -1381,6 +1381,7 @@ export const ZH: Record<string, Entry> = {
   "Password": "密码",
   "Password changed: it syncs again.": "密码已更改：已恢复同步。",
   "Password, if it changed": "密码（如果已更改）",
+  "Enter it again: the saved one goes only to the servers it was given for.": "请重新输入：已保存的密码只会发送给当初为其输入的服务器。",
   "Passwords and sign-ins, mail, drafts, the Outbox, settings and logs. Your mail on the servers stays.": "密码和登录信息、邮件、草稿、发件箱、设置和日志。服务器上的邮件会保留。",
   "Paste it in Claude Code. Its suggestion shows at the top of this page for you to approve.": "将它粘贴到 Claude Code 中。它的建议会显示在此页面顶部，等待你批准。",
   "Paste the request and send it.": "粘贴请求并发送。",
