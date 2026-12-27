@@ -79,7 +79,7 @@ Undo send and send later (ADR-0011) both need an outbox.
        - **Answered:** the message it answered is marked `\Answered` through the operation queue.
        - **Sent copy:** appended to Sent, marked read, unless the IMAP host is Gmail's or Microsoft's. That folder is then synced, so the reply appears in its conversation at once. A failed copy is retried up to 10 times.
 4. **Undo send.**
-   - Every send gets `undo_until = now + delay`: default 10 s, configurable 0–30 s.
+   - Every send gets `undo_until = now + delay`: default 10 s, configurable 0–60 s.
    - Undo during the window moves the entry back to `draft` and reopens the composer.
    - Agent-initiated sends use the hold policy instead (ADR-0012).
    - **Implementation (Phase 2):** `outbox.undo` takes the entry back and returns its draft. It also works on a `failed` entry, to edit and resend it.
