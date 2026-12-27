@@ -1834,6 +1834,10 @@ export const FR: Record<string, Entry> = {
   "Write": "Écrire",
   "A .vcf file for your contacts app: Regards never writes to the server.": "Un fichier .vcf pour votre app de contacts : Regards n’écrit jamais sur le serveur.",
   "Saved": "Enregistré",
+  "{domain} says its contacts are at {host}.": "{domain} indique que ses contacts sont sur {host}.",
+  "That server is not on {domain}. Your password goes there only if you continue: check that it is your provider's.":
+    "Ce serveur n'est pas sur {domain}. Votre mot de passe n'y est envoyé que si vous continuez : vérifiez qu'il s'agit bien de votre fournisseur.",
+  "Sign in to {host}": "Se connecter à {host}",
   "Not saved, so it stays open: {problem}": "Pas enregistré, le message reste donc ouvert : {problem}",
   "Close without saving": "Fermer sans enregistrer",
   "Save as .vcf…": "Enregistrer en .vcf…",

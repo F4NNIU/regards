@@ -433,6 +433,8 @@ function ConnectFlow({
   const [password, setPassword] = useState("");
   const [signIn, setSignIn] = useState(oauth || source !== null);
   const [notFound, setNotFound] = useState(false);
+  // A server the domain names, elsewhere: the password goes there once the person agrees.
+  const [elsewhere, setElsewhere] = useState<string | null>(null);
   const [found, setFound] = useState<{ url: string; books: FoundBook[] } | null>(null);
   const [chosen, setChosen] = useState<string[]>([]);
   const [busy, setBusy] = useState<"finding" | "connecting" | null>(null);
@@ -451,16 +453,24 @@ function ConnectFlow({
     mailPassword: which === "mail",
   });
 
-  const find = async (event: FormEvent) => {
+  const find = (event: FormEvent) => {
     event.preventDefault();
     if (typed.includes("@") && typed.toLowerCase() !== account.email.toLowerCase()) {
       setError(t("Give the server's address, or {address}.", { address: account.email }));
       return;
     }
+    void lookUp(url);
+  };
+  const lookUp = async (at: string) => {
     setBusy("finding");
     setError(null);
     try {
-      const result = await discoverContacts(login(url));
+      const result = await discoverContacts(login(at));
+      if (result.confirm) {
+        setElsewhere(result.url);
+        return;
+      }
+      setElsewhere(null);
       setFound(result);
       setNotFound(false);
       setChosen(result.books.filter((book) => book.suggested).map((book) => book.url));
@@ -470,7 +480,14 @@ function ConnectFlow({
         setNotFound(true);
         setAddress("");
       } else {
-        if (problem.includes("refused the user name or password")) setSignIn(true);
+        if (problem.includes("refused the user name or password")) {
+          setSignIn(true);
+          // Agreed to already: asked again with another password, it is this one.
+          if (elsewhere) {
+            setAddress(at);
+            setElsewhere(null);
+          }
+        }
         setError(serviceError(problem));
       }
     } finally {
@@ -533,6 +550,34 @@ function ConnectFlow({
           </button>
           <button type="button" className="btn small primary" onClick={() => void connect()} disabled={busy !== null || chosen.length === 0}>
             {t("Connect")}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (elsewhere) {
+    const host = hostOf(elsewhere);
+    return (
+      <div className="account-form login-form contacts-flow">
+        <div className="contacts-warn" role="status">
+          <Icon name="warning" size={18} />
+          <div>
+            <strong>{t("{domain} says its contacts are at {host}.", { domain, host })}</strong>
+            <span>
+              {t("That server is not on {domain}. Your password goes there only if you continue: check that it is your provider's.", { domain })}
+            </span>
+          </div>
+        </div>
+        <p aria-live="polite" className={error ? "form-status error" : "form-status"}>
+          {busy === "finding" ? t("Asking {host} for its address books…", { host }) : error}
+        </p>
+        <div className="dialog-actions">
+          <button type="button" className="btn small" onClick={() => setElsewhere(null)} disabled={busy !== null}>
+            {t("Back")}
+          </button>
+          <button type="button" className="btn small primary" onClick={() => void lookUp(elsewhere)} disabled={busy !== null}>
+            {t("Sign in to {host}", { host })}
           </button>
         </div>
       </div>

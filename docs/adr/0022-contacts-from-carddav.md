@@ -51,6 +51,7 @@ People keep their contacts on a server and sync them to their phone with CardDAV
   2. the providers we know (`sync.infomaniak.com`, iCloud, Fastmail…);
   3. `https://<domain>/.well-known/carddav`;
   4. the `_carddavs._tcp` SRV record and its `path` TXT record (RFC 6764), looked up on the computer as for mail.
+  - What 3 and 4 name gets the login by itself only on the address's own domain, or when it is the account's mail server. Elsewhere, the person is shown its name and agrees first: DNS is not signed, so anyone on the network could name a server of theirs (RFC 6764 §8).
 
   No lookup service is asked: the rule of the sign-up redesign holds here too.
 - **The login:**
