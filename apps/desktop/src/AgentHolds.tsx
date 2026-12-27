@@ -5,7 +5,7 @@ import { applyUndo } from "./accounts";
 import { type Hold, approveHold, listHolds, rejectHold } from "./agents";
 import { useChanges } from "./changes";
 import { type Draft, getDraft, undoSend } from "./compose";
-import { fullDate } from "./format";
+import { fullDate, personName } from "./format";
 import { Icon } from "./icons";
 import { useDialogFocus } from "./dialogFocus";
 import { VOICE_MAX } from "./identities";
@@ -124,6 +124,7 @@ export function AgentHolds({
             focused={hold.id === focus}
             hold={hold}
             accounts={accounts.map((account) => account.id)}
+            emails={new Map(accounts.map((account) => [account.id, account.email]))}
             email={accounts.length > 1 ? emailOf(hold.account_id) : null}
             onDecided={(result) => setDecided((now) => [result, ...now.filter((done) => done.id !== result.id)])}
           />
@@ -150,14 +151,60 @@ function useFocused(focused: boolean) {
   return card;
 }
 
+/** Shown at first; the others on request. */
+const FEW = 5;
+
+/** The messages a request would change: who from, what about, and where they are. */
+function HeldMessages({ about, emails }: { about: NonNullable<Hold["about"]>; emails: Map<string, string> }) {
+  const [all, setAll] = useState(false);
+  const { messages } = about;
+  const shown = all ? messages : messages.slice(0, FEW);
+  // Of several accounts: which, on each.
+  const several = new Set(messages.map((message) => message.account_id)).size > 1;
+  return (
+    <div className="hold-messages">
+      {about.to_folder && <p className="muted">{t("To the folder {folder}", { folder: about.to_folder })}</p>}
+      <ul aria-label={t("Messages")}>
+        {shown.map((message) => (
+          <li key={message.id}>
+            <strong title={message.from?.address ?? undefined}>{personName(message.from)}</strong>
+            <span>{message.subject.trim() || t("(no subject)")}</span>
+            <span className="muted">
+              {message.folder}
+              {several && emails.has(message.account_id) && ` · ${emails.get(message.account_id)}`} · {fullDate(message.received_at)}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {messages.length > shown.length && (
+        <button type="button" className="btn small" onClick={() => setAll(true)}>
+          {t("Show all {count}", { count: messages.length })}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** When a send goes once approved, and whether it can still be called back. */
+function whenItGoes(hold: Hold): string | null {
+  if (hold.reason !== "sending") return null;
+  const asked = (hold.params ?? {}) as { send_at?: unknown; undo_seconds?: unknown };
+  if (typeof asked.send_at === "number") return t("Once approved, it goes {when}.", { when: fullDate(asked.send_at) });
+  if (asked.undo_seconds === 0) return t("Once approved, it goes at once and can't be called back.");
+  return null;
+}
+
 function HoldCard({
   hold,
   accounts,
+  emails,
   email,
   focused,
   onDecided,
 }: {
   hold: Hold;
+  /** Each account's address. */
+  emails: Map<string, string>;
   /** Every account's id. */
   accounts: string[];
   email: string | null;
@@ -169,6 +216,7 @@ function HoldCard({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const suggested = heldText(hold);
+  const goes = whenItGoes(hold);
   // The same message was asked before: said first, above the draft.
   const repeated = repeatWarning(hold.repeats);
   // A suggested voice, as the person edits it before approving.
@@ -235,11 +283,13 @@ function HoldCard({
         </p>
       )}
       {hold.reason === "bulk" && (
-        <p className="hold-why muted">{t("More than 50 messages at once: an agent needs you for that.")}</p>
+        <p className="hold-why muted">{t("It changes many messages: an agent needs you for that.")}</p>
       )}
       {hold.reason === "delete" && (
         <p className="hold-why muted">{t("Deleted for good, these can't be brought back.")}</p>
       )}
+      {hold.about && hold.about.messages.length > 0 && <HeldMessages about={hold.about} emails={emails} />}
+      {goes !== null && <p className="hold-why">{goes}</p>}
       {hold.reason === "voice" &&
         suggested !== null &&
         (voice === null ? (

@@ -634,6 +634,15 @@ async fn an_inbox_is_not_emptied_without_the_person_however_it_is_asked() {
     let hold = hold_of(agent.call(methods::SENDER_BLOCK, block("@many.example")).await);
     let approved: HoldView = desktop.call(methods::HOLD_GET, HoldRef { id: hold }).await.unwrap();
     assert_eq!(approved.description, "Block @many.example and move 60 messages to Junk");
+    // The person is shown which, the agent is not.
+    let shown = approved.about.expect("the messages");
+    assert_eq!(shown.messages.len(), 60);
+    assert_eq!(
+        (shown.messages[0].subject.as_str(), shown.messages[0].folder.as_str()),
+        ("Hello 69", "INBOX")
+    );
+    let followed: HoldView = agent.call(methods::HOLD_GET, HoldRef { id: hold }).await.unwrap();
+    assert_eq!(followed.about, None);
 
     // Few at a time, but again and again: past 200 in the hour the person is
     // asked, and a new connection does not start over.
@@ -644,6 +653,31 @@ async fn an_inbox_is_not_emptied_without_the_person_however_it_is_asked() {
     hold_of(agent.call(methods::MESSAGE_PIN, pin.clone()).await);
     let mut again = Client::connect(&endpoint, ClientKind::Cli).await.unwrap();
     hold_of(again.call(methods::MESSAGE_PIN, pin).await);
+
+    // A number given to another message since: approving does nothing to it.
+    let pinned = hold_of(
+        agent
+            .call(methods::MESSAGE_PIN, json!({ "ids": &ids, "pinned": true }))
+            .await,
+    );
+    let reused = ids[59];
+    Store::open(&DataDirs::at(world.temp.path()))
+        .await
+        .unwrap()
+        .write(move |tx| {
+            tx.execute(
+                "UPDATE messages SET message_id = 'other@example.org', subject = 'Lease' WHERE id = ?1",
+                [reused],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let failed: HoldView = desktop
+        .call(methods::HOLD_APPROVE, HoldRef { id: pinned })
+        .await
+        .unwrap();
+    assert!(failed.error.unwrap().contains("the messages changed"));
 
     // Approved, the block runs.
     let done: HoldView = desktop.call(methods::HOLD_APPROVE, HoldRef { id: hold }).await.unwrap();

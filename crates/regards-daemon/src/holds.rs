@@ -13,13 +13,13 @@
 use crate::{State, actions, compose};
 use regards_core::headers::Person;
 use regards_ipc::protocol::{
-    DraftSendParams, HoldApproveParams, HoldListParams, HoldListResult, HoldReason, HoldRef, HoldRepeat, HoldStatus,
-    HoldView, RpcError, SignatureSuggestParams, codes, methods,
+    DraftSendParams, HeldChange, HeldMessage, HoldApproveParams, HoldListParams, HoldListResult, HoldReason, HoldRef,
+    HoldRepeat, HoldStatus, HoldView, RpcError, SignatureSuggestParams, codes, methods,
 };
 use regards_store::audit::{self, Decision};
 use regards_store::holds::{self, Hold, NewHold, Reason, Status};
 use regards_store::notices::{self, Kind, NewNotice};
-use regards_store::{StoreError, agent_sends, drafts};
+use regards_store::{StoreError, agent_sends, drafts, mailboxes, messages};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -45,6 +45,8 @@ pub(crate) struct About {
     pub description: String,
     /// For a send: the draft and its version.
     pub draft: Option<(i64, i64)>,
+    /// For a change to messages: which.
+    pub change: Option<HeldChange>,
     /// For a send: the message's fingerprint, to notice it asked twice.
     pub send: Option<String>,
     /// The notice's who and what.
@@ -76,6 +78,7 @@ pub(crate) async fn hold(state: &State, asker: Asker<'_>, about: About) -> RpcEr
         description: about.description.clone(),
         reason: about.reason,
         draft: about.draft,
+        about: about.change.map(|change| json!(change).to_string()),
     };
     let (send, send_account) = (about.send.clone(), about.account_id.clone());
     let notice = NewNotice {
@@ -155,6 +158,7 @@ pub(crate) async fn hold_send(state: &State, asker: Asker<'_>, params: &DraftSen
         reason: Reason::Sending,
         description: format!("{verb} “{subject}” to {}{}", names(&people), agent_files(&files)),
         draft: Some((draft.id, draft.updated_at)),
+        change: None,
         send: Some(agent_sends::fingerprint(&draft)),
         people,
         subject,
@@ -205,6 +209,85 @@ pub(crate) fn describe_block(address: &str, count: usize) -> String {
     format!("Block {} and move {messages} to Junk", address.trim())
 }
 
+/// The most messages shown of a block, which can be about a whole inbox.
+/// Other requests name fewer than the most one may.
+pub(crate) const MAX_SHOWN: usize = 500;
+
+/// The messages an agent's request is about, as they are now, for the person
+/// to see; `to`: the folder it would move them to.
+pub(crate) async fn change(state: &State, ids: &[i64], to: Option<i64>) -> Result<HeldChange, RpcError> {
+    let ids = ids.to_vec();
+    state
+        .store
+        .read(move |conn| {
+            let mut found = Vec::new();
+            for id in ids {
+                found.extend(held_message(conn, id)?);
+            }
+            let to_folder = match to {
+                Some(id) => mailboxes::get(conn, id)?.map(|folder| folder.name),
+                None => None,
+            };
+            Ok(HeldChange {
+                messages: found,
+                to_folder,
+            })
+        })
+        .await
+        .map_err(crate::session::internal)
+}
+
+fn held_message(conn: &rusqlite::Connection, id: i64) -> Result<Option<HeldMessage>, StoreError> {
+    let Some(message) = messages::get(conn, id)? else {
+        return Ok(None);
+    };
+    let Some(folder) = mailboxes::get(conn, message.mailbox_id)? else {
+        return Ok(None);
+    };
+    Ok(Some(HeldMessage {
+        id,
+        account_id: folder.account_id,
+        folder: folder.name,
+        subject: message.subject,
+        from: message.from,
+        received_at: message.received_at,
+        message_id: message.message_id,
+    }))
+}
+
+/// Whether the messages a held change names are still those the person saw:
+/// once a message is gone, its number can be given to another. One that is
+/// gone and not replaced is the change's own to refuse.
+async fn still_those(state: &State, hold: &Hold) -> Result<(), RpcError> {
+    let Some(change) = hold.hold.about.as_deref().map(serde_json::from_str::<HeldChange>) else {
+        return Ok(());
+    };
+    let change =
+        change.map_err(|error| crate::session::internal(StoreError::Corrupt(format!("held change: {error}"))))?;
+    let same = state
+        .store
+        .read(move |conn| {
+            for seen in change.messages {
+                if let Some(now) = held_message(conn, seen.id)?
+                    && (&now.account_id, &now.message_id, &now.subject)
+                        != (&seen.account_id, &seen.message_id, &seen.subject)
+                {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        })
+        .await
+        .map_err(crate::session::internal)?;
+    if same {
+        return Ok(());
+    }
+    Err(RpcError::new(
+        codes::CONFLICT,
+        "the messages changed after this was asked, so nothing was done; it needs asking again",
+    ))
+}
+
 /// What a held change to many messages, or deleting them, would do.
 pub(crate) fn describe(method: &str, count: usize) -> String {
     let messages = if count == 1 {
@@ -253,10 +336,20 @@ pub(crate) async fn list(state: &State, params: HoldListParams) -> Result<Value,
 /// One hold: for an agent, if its account is in `scope`.
 pub(crate) async fn get(state: &State, params: HoldRef, scope: Option<Vec<String>>) -> Result<Value, RpcError> {
     let (id, now) = (params.id, compose::now_ms());
+    // An agent knows which messages it named; some of their accounts may be
+    // closed to it since.
+    let for_agent = scope.is_some();
     let found = state
         .store
         .read(move |conn| match holds::get(conn, id, now)? {
-            Some(hold) => Ok(Some((hold.hold.account_id.clone(), viewed(conn, hold, now)?))),
+            Some(hold) => {
+                let account = hold.hold.account_id.clone();
+                let mut view = viewed(conn, hold, now)?;
+                if for_agent {
+                    view.about = None;
+                }
+                Ok(Some((account, view)))
+            }
             None => Ok(None),
         })
         .await
@@ -386,6 +479,10 @@ async fn run(
     fn parse<T: serde::de::DeserializeOwned>(params: Value) -> Result<T, RpcError> {
         serde_json::from_value(params).map_err(|error| RpcError::new(codes::INVALID_PARAMS, error.to_string()))
     }
+    // A block is about whoever it names, not the messages shown.
+    if hold.hold.method != methods::SENDER_BLOCK {
+        still_those(state, hold).await?;
+    }
     match hold.hold.method.as_str() {
         methods::DRAFT_SEND => {
             let version = hold.hold.draft.map(|(_, version)| version);
@@ -480,6 +577,7 @@ fn view(hold: Hold, repeats: Option<HoldRepeat>) -> HoldView {
         result: result.and_then(|text| serde_json::from_str(&text).ok()),
         error,
         repeats,
+        about: hold.about.as_deref().and_then(|text| serde_json::from_str(text).ok()),
     }
 }
 
