@@ -35,14 +35,14 @@ Open `website/dist/index.html` in a browser to see it.
 
 What the build fills in:
 
-- `{{version}}`: the workspace version in `Cargo.toml`, so the page follows
-  each release.
+- `{{version}}`: the latest published release's version, as GitHub says when
+  the site is built (the workspace's in `Cargo.toml` when it cannot be asked).
+  Deploy the site again once a release is published.
 - `{{dl_windows}}`, `{{dl_mac_arm}}`, `{{dl_mac_intel}}`, `{{dl_deb}}`,
   `{{dl_rpm}}`, `{{dl_appimage}}`: the installer files of that version on its
   GitHub release, so a download button fetches the file itself. The build asks
-  GitHub for each one; a file that is not published yet (the release is still
-  a draft) links to the releases page instead, so deploy the site again once
-  the release is published.
+  GitHub for each one; a file that is not there links to the releases page
+  instead.
 - `{{dl_windows_arm}}`, `{{dl_deb_arm}}`, `{{dl_rpm_arm}}`, `{{dl_appimage_arm}}`: the
   ARM64 installers, each with `{{…_off}}` inside its link's tag: the link is
   left out of the page (`hidden`) while its file is not published.

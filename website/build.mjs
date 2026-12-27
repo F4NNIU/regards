@@ -1,11 +1,13 @@
 // Builds the website into website/dist: one page per language, from the same
 // layout, styles and script. No dependencies: `node website/build.mjs`.
 //
-// - The version shown is the workspace's (Cargo.toml), so the page follows
-//   each release without an edit.
+// - The version shown is the latest published release's, as GitHub says, so
+//   the page never offers one that is not out: `main` can carry the next
+//   version for days before its release. When GitHub cannot be asked, it is
+//   the workspace's (Cargo.toml).
 // - Download buttons fetch the installer itself, from the GitHub release of
-//   that version. Until that release is published (it starts as a draft),
-//   they go to the releases page instead: the build asks GitHub for each file.
+//   that version. The build asks GitHub for each file; for one that is not
+//   there, the button goes to the releases page instead.
 // - The languages must stay in step: the build fails when a page's elements
 //   differ from the English page's, so a section added in one language is
 //   not forgotten in the other.
@@ -23,9 +25,23 @@ const DEFAULT_SITE = "https://regards-two.vercel.app";
 const onVercel = process.env.VERCEL_PROJECT_PRODUCTION_URL;
 const site = (process.env.SITE_URL || (onVercel ? `https://${onVercel}` : DEFAULT_SITE)).replace(/\/$/, "");
 const releases = "https://github.com/lucienPochon/regards/releases/latest";
-const version = readFileSync(join(here, "..", "Cargo.toml"), "utf8")
+const workspaceVersion = readFileSync(join(here, "..", "Cargo.toml"), "utf8")
   .match(/\[workspace\.package\][^[]*?^version = "([^"]+)"/ms)?.[1];
-if (!version) throw new Error("no workspace version in Cargo.toml");
+if (!workspaceVersion) throw new Error("no workspace version in Cargo.toml");
+
+/** The latest published release's version, from where GitHub's "latest" page leads (drafts do not count); null when it cannot be asked. */
+async function publishedVersion() {
+  try {
+    const answer = await fetch(releases, { method: "HEAD", redirect: "manual", signal: AbortSignal.timeout(8000) });
+    const found = /\/releases\/tag\/v(\d+\.\d+\.\d+)$/.exec(answer.headers.get("location") ?? "")?.[1];
+    if (found) return found;
+    console.warn(`latest release: no version in GitHub's answer (${answer.status}), using the workspace's`);
+  } catch (error) {
+    console.warn(`latest release: could not ask GitHub (${error.message}), using the workspace's`);
+  }
+  return null;
+}
+const version = (await publishedVersion()) ?? workspaceVersion;
 
 // The installers of this version, as the release workflow names them.
 const files = {
