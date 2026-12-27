@@ -940,6 +940,10 @@ pub struct DiscoverResult {
     /// what to tell the person, instead of asking for servers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub no_imap: Option<String>,
+    /// The servers found that only the domain's DNS records name and that are
+    /// not on the domain: tell the person their names before the password.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub elsewhere: Vec<String>,
 }
 
 /// The result of [`methods::ACCOUNT_OAUTH_PROVIDERS`]: those this build has

@@ -104,6 +104,24 @@ describe("the address", () => {
     expect(calls("account_discover")).toEqual([{ email: "ada@infomaniak.test" }]);
   });
 
+  it("names a server that only DNS gives, away from the domain, before the password", async () => {
+    handlers.account_discover = () => ({
+      source: "dns",
+      imap: { host: "imap.host.test", port: 993, security: "tls" },
+      smtp: { host: "smtp.club.test", port: 465, security: "tls" },
+      oauth_only: false,
+      elsewhere: ["imap.host.test"],
+    });
+    render(<AddAccount onDone={vi.fn()} />);
+    await enterAddress("ada@club.test", "club.test says its mail is at imap.host.test.");
+    fireEvent.click(button("Continue"));
+    expect(await screen.findByText(/That is not on club.test/)).toBeTruthy();
+    expect(button("Sign in to imap.host.test").disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "a password" } });
+    fireEvent.click(button("Sign in to imap.host.test"));
+    await waitFor(() => expect(calls("account_add")).toHaveLength(1));
+  });
+
   it("says when the provider lets no mail app in, and goes no further", async () => {
     render(<AddAccount onDone={vi.fn()} />);
     await enterAddress("ada@proton.test", /Proton Mail Bridge/);

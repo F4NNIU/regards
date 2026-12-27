@@ -4,6 +4,8 @@
 mod fake_imap;
 #[path = "../../regards-smtp/tests/support/fake_smtp.rs"]
 mod fake_smtp;
+#[path = "support/proxy.rs"]
+mod proxy;
 
 use fake_imap::{PASSWORD, fake_server, pki};
 use regards_core::mailbox::Role;
@@ -602,6 +604,71 @@ async fn a_restarted_daemon_syncs_existing_accounts() {
         "the startup sync ran: {listed:?}"
     );
     assert_eq!(listed.mailboxes.len(), 7);
+    second.abort();
+}
+
+/// Regards starts with the computer, often before the network is up: once it
+/// is, the account syncs and its push connection opens by themselves.
+#[tokio::test]
+async fn an_account_whose_first_sync_failed_catches_up_by_itself() {
+    let pki = pki(&["localhost"]);
+    let (port, _) = fake_server(&pki, "* OK ready\r\n", PASSWORD).await;
+    let proxy = proxy::Proxy::start(format!("127.0.0.1:{port}")).await;
+    let tls = TlsOptions::platform()
+        .with_extra_roots_pem(pki.ca_pem.as_bytes())
+        .unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let vault = Vault::in_memory();
+    let token = UiToken::generate().unwrap();
+    let start = || {
+        let (temp, vault, token, tls) = (temp.path().to_owned(), vault.clone(), token.clone(), tls.clone());
+        async move {
+            let daemon = Daemon::bind(DataDirs::at(temp))
+                .await
+                .unwrap()
+                .with_ui_token(token)
+                .with_vault(vault)
+                .with_tls(tls);
+            let endpoint = daemon.endpoint().clone();
+            (endpoint, tokio::spawn(daemon.serve(std::future::pending())))
+        }
+    };
+
+    let (endpoint, first) = start().await;
+    let mut desktop = Client::connect_with(&endpoint, ClientKind::Desktop, Some(&token))
+        .await
+        .unwrap();
+    let added: AccountSummary = desktop
+        .call(methods::ACCOUNT_ADD, params("ada@example.test", proxy.port, PASSWORD))
+        .await
+        .unwrap();
+    synced_mailboxes(&mut desktop, &added.id).await;
+    drop(desktop);
+    desktop_shutdown(&endpoint, &token).await;
+    first.await.unwrap();
+
+    // Started again without a network: the sync fails.
+    proxy.go_offline();
+    let (endpoint, second) = start().await;
+    let mut desktop = Client::connect_with(&endpoint, ClientKind::Desktop, Some(&token))
+        .await
+        .unwrap();
+    let offline = synced_mailboxes(&mut desktop, &added.id).await;
+    assert!(offline.sync.last_error.is_some(), "it could not sync: {offline:?}");
+    assert!(offline.sync.last_success_at.is_none());
+
+    // The network is back, and nobody asks for anything.
+    proxy.go_online();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+        let now = synced_mailboxes(&mut desktop, &added.id).await;
+        if now.sync.last_success_at.is_some() {
+            assert_eq!(now.sync.last_error, None);
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "it never caught up: {now:?}");
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
     second.abort();
 }
 

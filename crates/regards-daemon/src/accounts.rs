@@ -330,6 +330,13 @@ pub(crate) async fn remove(state: &State, params: AccountRemoveParams) -> Result
     let _ = state.watchers.stop(&id);
     state.backfills.stop(&id);
     tracing::info!(account = %id, "account removed");
+    // Its traces go in the background: a large mailbox's take a while.
+    let store = state.store.clone();
+    tokio::spawn(async move {
+        if let Err(error) = store.forget_removed(&id).await {
+            tracing::warn!(account = %id, %error, "a removed account's traces are not all gone");
+        }
+    });
     Ok(json!({ "removed": true }))
 }
 
@@ -579,7 +586,7 @@ pub(crate) fn imap_failure(error: &ImapError) -> AccountCheckFailure {
         ImapError::NotImap(_) => AccountCheckFailure::NotImap,
         ImapError::AuthFailed(_) => AccountCheckFailure::AuthFailed,
         ImapError::LoginDisabled => AccountCheckFailure::LoginDisabled,
-        ImapError::Protocol(_) => AccountCheckFailure::Protocol,
+        ImapError::Protocol(_) | ImapError::Refused(_) => AccountCheckFailure::Protocol,
     }
 }
 

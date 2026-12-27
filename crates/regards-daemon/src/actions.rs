@@ -1177,18 +1177,41 @@ fn conflict(error: StoreError) -> RpcError {
     }
 }
 
+fn blocked_key(address: &str) -> Result<String, RpcError> {
+    regards_core::smart::sender_key(address)
+        .ok_or_else(|| RpcError::new(codes::INVALID_PARAMS, "give an address, or a domain as @example.org"))
+}
+
+/// How many messages in the inbox blocking a sender would move to Junk.
+pub(crate) async fn would_junk(state: &State, params: &SenderBlockParams) -> Result<usize, RpcError> {
+    let key = blocked_key(&params.address)?;
+    if !params.blocked {
+        return Ok(0);
+    }
+    let account_id = params.account_id.clone();
+    state
+        .store
+        .read(move |conn| {
+            let folders = mailboxes::list(conn, &account_id)?;
+            // Without a Junk folder nothing moves: the block itself says so.
+            if !folders.iter().any(|m| m.role == Some(Role::Junk)) {
+                return Ok(0);
+            }
+            match folders.iter().find(|m| m.role == Some(Role::Inbox)) {
+                Some(inbox) => Ok(regards_store::smart::from_sender(conn, &account_id, &key, Some(inbox.id))?.len()),
+                None => Ok(0),
+            }
+        })
+        .await
+        .map_err(crate::session::internal)
+}
+
 /// Block a sender, or every address of an `@domain`: their mail in the inbox
 /// goes to Junk, and so does what arrives from them later (see
 /// [`junk_blocked`]). Undo brings the mail back and unblocks. Unblocking
 /// moves nothing back by itself.
 pub(crate) async fn block(state: &Arc<State>, params: SenderBlockParams) -> Result<Value, RpcError> {
-    let raw = params.address.trim();
-    let key = if raw.starts_with('@') {
-        regards_core::smart::domain_key(raw)
-    } else {
-        raw.contains('@').then(|| raw.to_lowercase())
-    }
-    .ok_or_else(|| RpcError::new(codes::INVALID_PARAMS, "give an address, or a domain as @example.org"))?;
+    let key = blocked_key(&params.address)?;
     let (account_id, blocked, now) = (params.account_id, params.blocked, now_ms());
     let committed = state
         .store

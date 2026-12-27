@@ -34,6 +34,8 @@ use std::path::Path;
 const VERSION: i64 = 2;
 /// The most of a message's text that is indexed, in bytes.
 const MAX_TEXT: usize = 64 * 1024;
+/// Pages of the index written per [`merge`]: a few tens of ms.
+const MERGE_PAGES: i64 = 500;
 /// Best matches put first on a search's first page.
 const TOP: u32 = 3;
 /// Up to this many matches, a search reads them all (and ranks them);
@@ -251,6 +253,28 @@ pub fn texts_missing(conn: &Connection, limit: u32) -> Result<Vec<Unindexed>, St
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Forget the full texts of an account that is removed: no message of it comes back.
+pub(crate) fn forget_account(tx: &Transaction<'_>, account_id: &str) -> Result<(), StoreError> {
+    if available(tx)? {
+        tx.execute("DELETE FROM search.texts WHERE account_id = ?1", [account_id])?;
+    }
+    Ok(())
+}
+
+/// Merge the index a little, which drops the words of messages it no longer
+/// holds; whether there is more to do. FTS5 only marks them gone until then.
+pub fn merge(tx: &Transaction<'_>, first: bool) -> Result<bool, StoreError> {
+    if !available(tx)? {
+        return Ok(false);
+    }
+    // Negative: start merging everything into one; then go on with it.
+    let pages = if first { -MERGE_PAGES } else { MERGE_PAGES };
+    let before = tx.total_changes();
+    tx.execute("INSERT INTO search.mail (mail, rank) VALUES ('merge', ?1)", [pages])?;
+    // Itself one change; less than two says nothing was left (FTS5's documentation).
+    Ok(tx.total_changes() - before >= 2)
 }
 
 /// Forget full texts kept longer than until `before` for messages no longer
@@ -1075,9 +1099,22 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(left, 0);
-        // And its kept text, once a while has passed.
-        let forgotten = store.write(|tx| forget_texts(tx, 10)).await.unwrap().value;
-        assert_eq!(forgotten, 1);
+        // And its kept text, with the words of its messages once merged.
+        let mut more = store.write_quiet(|tx| merge(tx, true)).await.unwrap();
+        while more {
+            more = store.write_quiet(|tx| merge(tx, false)).await.unwrap();
+        }
+        let (texts, words): (i64, i64) = store
+            .read(|conn| {
+                Ok(conn.query_row(
+                    "SELECT (SELECT count(*) FROM search.texts), (SELECT count(*) FROM search.vocab)",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )?)
+            })
+            .await
+            .unwrap();
+        assert_eq!((texts, words), (0, 0));
     }
 
     #[tokio::test]

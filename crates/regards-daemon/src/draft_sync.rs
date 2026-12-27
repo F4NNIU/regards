@@ -19,7 +19,7 @@ use crate::compose::{self, KeptFile};
 use crate::sync::{self, SyncError};
 use regards_core::headers;
 use regards_core::mailbox::Role;
-use regards_imap::{Session, SystemFlag};
+use regards_imap::{ImapError, Session, SystemFlag};
 use regards_ipc::protocol::{DraftListParams, MessageListResult, MessageRef, RpcError, codes};
 use regards_store::draft_sync::{self, CopyToDelete};
 use regards_store::drafts::{self, Content};
@@ -80,7 +80,7 @@ async fn delete_copies(state: &State) -> Result<(), SyncError> {
                     match session.delete_messages(&crate::backfill::uid_set(&uids)).await {
                         Ok(()) => {}
                         // Refused (or no UIDPLUS): asking again would not help.
-                        Err(regards_imap::ImapError::Protocol(reason)) => {
+                        Err(ImapError::Refused(reason) | ImapError::Protocol(reason)) => {
                             tracing::warn!(mailbox = mailbox_id, %reason, "old draft copies left on the server");
                         }
                         Err(error) => return Err(error.into()),

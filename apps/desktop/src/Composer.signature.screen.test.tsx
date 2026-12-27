@@ -122,6 +122,26 @@ describe("a draft holding a formatted signature's text alone", () => {
   });
 });
 
+describe("changing the signature", () => {
+  it("keeps what is typed while its pictures are attached", async () => {
+    refuseNextPicture = true;
+    const closeRef = await open();
+    await screen.findByText(/the image could not be kept/);
+    let attach: (value: unknown) => void = () => {};
+    replies.draft_attach_image = new Promise((resolve) => {
+      attach = resolve;
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Signature" }));
+    fireEvent.click(await screen.findByRole("option", { name: /Card/ }));
+    await waitFor(() => expect(calls("draft_attach_image")).toHaveLength(2));
+    fireEvent.change(screen.getByDisplayValue("Garden plot"), { target: { value: "Garden plot, in May" } });
+    await act(async () => attach({ content_id: "c1@regards", draft }));
+    await waitFor(() => expect(document.querySelector("[contenteditable] img[data-cid]")).not.toBeNull());
+    expect(screen.getByDisplayValue("Garden plot, in May")).toBeTruthy();
+    expect(times((await keptHtml(closeRef)) ?? "", "Sam Rivera")).toBe(1);
+  });
+});
+
 describe("a draft holding a formatted signature whole", () => {
   // As the daemon makes them: the signature formatted, its picture one of the draft's own.
   const whole: Draft = { ...draft, html: `<p>Hello Lena,</p><p>The plot is yours.</p>${card("cid:sig1@regards")}` };

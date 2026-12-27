@@ -49,7 +49,7 @@ pub mod undo;
 use regards_core::paths::DataDirs;
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 use tokio::sync::{Semaphore, oneshot, watch};
@@ -89,6 +89,14 @@ pub struct Committed<T> {
 
 type WriteJob = Box<dyn FnOnce(&mut Connection) + Send>;
 
+/// How far a commit goes: `Quick` leaves the write-ahead log to the
+/// operating system, `Durable` waits until it is on the disk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Commit {
+    Quick,
+    Durable,
+}
+
 /// Handle to an open store. Cheap to clone.
 #[derive(Clone)]
 pub struct Store {
@@ -101,6 +109,8 @@ struct Inner {
     read_permits: Arc<Semaphore>,
     /// The latest committed revision, for change notifications (ADR-0007).
     revisions: watch::Sender<i64>,
+    /// Where the copies made before migrations are.
+    backups: PathBuf,
 }
 
 impl Store {
@@ -123,6 +133,8 @@ impl Store {
         writer.pragma_update(None, "foreign_keys", true)?;
         migrate::to_latest(&mut writer, backups)?;
         let searching = open_search(&writer, search_db);
+        // Both databases: what is deleted is overwritten, not left in free pages.
+        writer.pragma_update(None, "secure_delete", true)?;
 
         let readers = (0..READERS)
             .map(|_| {
@@ -154,6 +166,7 @@ impl Store {
                 readers: Mutex::new(readers),
                 read_permits: Arc::new(Semaphore::new(READERS)),
                 revisions: watch::Sender::new(revision),
+                backups: backups.to_owned(),
             }),
         })
     }
@@ -165,8 +178,16 @@ impl Store {
         T: Send + 'static,
         F: FnOnce(&Transaction<'_>) -> Result<T, StoreError> + Send + 'static,
     {
+        self.write_with(Commit::Quick, f).await
+    }
+
+    async fn write_with<T, F>(&self, commit: Commit, f: F) -> Result<Committed<T>, StoreError>
+    where
+        T: Send + 'static,
+        F: FnOnce(&Transaction<'_>) -> Result<T, StoreError> + Send + 'static,
+    {
         let committed = self
-            .run_write(move |tx| {
+            .run_write(commit, move |tx| {
                 let value = f(tx)?;
                 let revision = tx.query_row("UPDATE revision SET value = value + 1 RETURNING value", [], |row| {
                     row.get(0)
@@ -185,6 +206,18 @@ impl Store {
         Ok(committed)
     }
 
+    /// [`write`](Self::write), on the disk before it returns. Ordinary writes
+    /// may be lost in a power cut, a moment of them, which is harmless: they
+    /// are made again. A send that was claimed or taken back is not: without
+    /// its record, the message would go out again, or after all (ADR-0010 §3).
+    pub async fn write_durable<T, F>(&self, f: F) -> Result<Committed<T>, StoreError>
+    where
+        T: Send + 'static,
+        F: FnOnce(&Transaction<'_>) -> Result<T, StoreError> + Send + 'static,
+    {
+        self.write_with(Commit::Durable, f).await
+    }
+
     /// [`write`](Self::write) for what no client shows (the search index):
     /// committed without a new revision, so nobody is told to refetch.
     pub async fn write_quiet<T, F>(&self, f: F) -> Result<T, StoreError>
@@ -192,11 +225,11 @@ impl Store {
         T: Send + 'static,
         F: FnOnce(&Transaction<'_>) -> Result<T, StoreError> + Send + 'static,
     {
-        self.run_write(f).await
+        self.run_write(Commit::Quick, f).await
     }
 
     /// Run `f` on the writer thread in an immediate transaction, committed if it succeeds.
-    async fn run_write<T, F>(&self, f: F) -> Result<T, StoreError>
+    async fn run_write<T, F>(&self, commit: Commit, f: F) -> Result<T, StoreError>
     where
         T: Send + 'static,
         F: FnOnce(&Transaction<'_>) -> Result<T, StoreError> + Send + 'static,
@@ -204,16 +237,49 @@ impl Store {
         let (done, result) = oneshot::channel();
         let job: WriteJob = Box::new(move |conn| {
             let outcome = catch_unwind(AssertUnwindSafe(|| {
+                if commit == Commit::Durable {
+                    conn.pragma_update(None, "synchronous", "FULL")?;
+                }
                 let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
                 let value = f(&tx)?;
                 tx.commit()?;
                 Ok(value)
             }))
             .unwrap_or(Err(StoreError::Panicked));
+            if commit == Commit::Durable {
+                let _ = conn.pragma_update(None, "synchronous", "NORMAL");
+            }
             let _ = done.send(outcome);
         });
         self.inner.writer.send(job).map_err(|_| StoreError::Closed)?;
         result.await.map_err(|_| StoreError::Closed)?
+    }
+
+    /// After an account was removed: what is left of it in the search index,
+    /// in the write-ahead logs and in the backups goes too.
+    pub async fn forget_removed(&self, account_id: &str) -> Result<(), StoreError> {
+        while self.write_quiet(|tx| search::index(tx, 500)).await? > 0 {}
+        let mut more = self.write_quiet(|tx| search::merge(tx, true)).await?;
+        while more {
+            more = self.write_quiet(|tx| search::merge(tx, false)).await?;
+        }
+        self.empty_logs().await?;
+        let (backups, account_id) = (self.inner.backups.clone(), account_id.to_owned());
+        tokio::task::spawn_blocking(move || migrate::forget_in_backups(&backups, &account_id))
+            .await
+            .map_err(|_| StoreError::Panicked)?
+    }
+
+    /// Move what the write-ahead logs hold into the databases and empty them.
+    /// A log still being read is left for the next time.
+    async fn empty_logs(&self) -> Result<(), StoreError> {
+        let (done, result) = oneshot::channel();
+        let job: WriteJob = Box::new(move |conn| {
+            let outcome = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+            let _ = done.send(outcome);
+        });
+        self.inner.writer.send(job).map_err(|_| StoreError::Closed)?;
+        Ok(result.await.map_err(|_| StoreError::Closed)??)
     }
 
     /// Follow the latest committed revision: the receiver wakes after each commit.
@@ -343,6 +409,20 @@ mod tests {
 
         assert_eq!(store.revision().await.unwrap(), 0);
         assert_eq!(store.write(|_| Ok(())).await.unwrap().revision, 1);
+    }
+
+    #[tokio::test]
+    async fn a_durable_write_waits_for_the_disk_and_the_next_one_does_not() {
+        let (_temp, store) = open_temp().await;
+        let level = |tx: &Transaction<'_>| Ok(tx.query_row("PRAGMA synchronous", [], |r| r.get::<_, i64>(0))?);
+        assert_eq!(store.write(level).await.unwrap().value, 1, "NORMAL");
+        assert_eq!(store.write_durable(level).await.unwrap().value, 2, "FULL");
+        assert_eq!(store.write(level).await.unwrap().value, 1);
+        // Also after one that failed.
+        let _ = store
+            .write_durable(|_| Err::<(), _>(StoreError::Conflict("no".into())))
+            .await;
+        assert_eq!(store.write(level).await.unwrap().value, 1);
     }
 
     #[tokio::test]

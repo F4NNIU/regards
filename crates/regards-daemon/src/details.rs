@@ -110,7 +110,7 @@ async fn fetch(session: &mut Session, uids: &[u32]) -> Result<HashMap<u32, Detai
         let starts = match session.fetch_starts(&uid_set(&set), &section, bytes).await {
             Ok(starts) => starts,
             // A refused part number costs those messages their preview, not the rest.
-            Err(ImapError::Protocol(_)) => continue,
+            Err(ImapError::Refused(_)) => continue,
             Err(error) => return Err(error),
         };
         let parts: HashMap<u32, &TextPart> = members.iter().map(|(uid, part)| (*uid, part)).collect();

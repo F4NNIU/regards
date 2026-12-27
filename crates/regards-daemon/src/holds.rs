@@ -195,6 +195,16 @@ fn names(people: &[Person]) -> String {
     }
 }
 
+/// What a held block would do: whom it is about, and how much mail moves.
+pub(crate) fn describe_block(address: &str, count: usize) -> String {
+    let messages = if count == 1 {
+        "1 message"
+    } else {
+        &format!("{count} messages")
+    };
+    format!("Block {} and move {messages} to Junk", address.trim())
+}
+
 /// What a held change to many messages, or deleting them, would do.
 pub(crate) fn describe(method: &str, count: usize) -> String {
     let messages = if count == 1 {
@@ -393,6 +403,7 @@ async fn run(
         methods::MESSAGE_REMIND => actions::remind(state, parse(params)?).await,
         methods::VOICE_SUGGEST => crate::voice::apply(state, parse(params)?, text).await,
         methods::SIGNATURE_SUGGEST => crate::signatures::apply(state, parse(params)?, signature).await,
+        methods::SENDER_BLOCK => actions::block(state, parse(params)?).await,
         methods::NOTE_ADD => {
             let session = Some(hold.hold.session.clone());
             crate::notes::add(state, parse(params)?, regards_store::notes::Author::Agent, session).await

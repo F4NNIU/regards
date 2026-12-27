@@ -153,7 +153,14 @@ async fn process(state: &Arc<State>) -> Result<(), StoreError> {
 
 async fn send_one(state: &Arc<State>, entry: &Entry) -> Result<(), StoreError> {
     let (id, now) = (entry.id, now_ms());
-    if !state.store.write(move |tx| outbox::claim(tx, id, now)).await?.value {
+    // On the disk before the server hears of it: after a power cut the entry
+    // must be found claimed, not queued, or it would go out twice.
+    if !state
+        .store
+        .write_durable(move |tx| outbox::claim(tx, id, now))
+        .await?
+        .value
+    {
         return Ok(()); // Taken back, or claimed already.
     }
     let attempts = entry.attempts + 1;
