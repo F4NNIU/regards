@@ -23,6 +23,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 const MAX_INLINE_IMAGE: usize = 2 * 1024 * 1024;
 /// At most this much inline image data per message.
 const MAX_INLINE_TOTAL: usize = 10 * 1024 * 1024;
+/// At most this much of it (in base64) in the page: each image once, and a
+/// logo a few times over. A picture is copied wherever the text shows it, so
+/// a small message could otherwise become a page of many gigabytes.
+const MAX_INLINE_SHOWN: usize = MAX_INLINE_TOTAL / 3 * 4 + 1024 * 1024;
 
 /// Base styles: mail is designed for a light background, whatever the app
 /// theme (the desktop darkens the whole page when asked). The folded quoted
@@ -57,7 +61,7 @@ pub fn render_with(raw: &[u8], allow_remote: bool, links: Option<&str>, clean_li
     let message = MessageParser::default().parse(raw)?;
     let part = message.html_part(0).filter(|part| part.is_text_html())?;
     let html = part.text_contents()?;
-    if start_tags(html) > MAX_TAGS {
+    if too_complex(html) {
         let text = message.body_text(0).unwrap_or_default();
         return Some(Rendered {
             html: document(
@@ -103,6 +107,20 @@ pub fn render_with(raw: &[u8], allow_remote: bool, links: Option<&str>, clean_li
         document("", &body)
     };
     Some(Rendered { html, blocked_remote })
+}
+
+/// How many remote images (and other remote resources) a message's HTML has:
+/// what [`render`] blocks, without making the page.
+pub fn remote_images(raw: &[u8]) -> usize {
+    let Some(message) = MessageParser::default().parse(raw) else {
+        return 0;
+    };
+    message
+        .html_part(0)
+        .filter(|part| part.is_text_html())
+        .and_then(|part| part.text_contents())
+        .filter(|html| !too_complex(html))
+        .map_or(0, |html| sanitize(html, false, &HashMap::new(), None, false).1)
 }
 
 /// Formatting a message written in Regards may carry: text styles, lists,
@@ -534,7 +552,7 @@ pub fn quotable(raw: &[u8]) -> Option<String> {
     let message = MessageParser::default().parse(raw)?;
     let part = message.html_part(0).filter(|part| part.is_text_html())?;
     let html = part.text_contents()?;
-    if start_tags(html) > MAX_TAGS {
+    if too_complex(html) {
         return None;
     }
     let kept = sanitize_outgoing(html);
@@ -588,10 +606,11 @@ fn document(head: &str, body: &str) -> String {
 /// far below; at this limit the worst case is about 0.4 s.
 const MAX_TAGS: usize = 15_000;
 
-/// Whether `html` has more elements than Regards sanitises: what an agent
-/// gives is refused then, before any of it is parsed ([`MAX_TAGS`]).
+/// Whether `html` has more elements than Regards sanitises ([`MAX_TAGS`]), or
+/// takes more work to parse than its elements say ([`crate::effort`]). A
+/// message received is then shown as text, and what an agent gives is refused.
 pub fn too_complex(html: &str) -> bool {
-    start_tags(html) > MAX_TAGS
+    start_tags(html) > MAX_TAGS || crate::effort::too_much(html)
 }
 
 fn start_tags(html: &str) -> usize {
@@ -626,6 +645,7 @@ pub fn sanitize(
     let blocked = Arc::new(AtomicUsize::new(0));
     let counter = Arc::clone(&blocked);
     let inline = Arc::new(inline.clone());
+    let room = AtomicUsize::new(MAX_INLINE_SHOWN);
     let links = links.map(str::to_owned);
     let clean = Builder::default()
         .add_tags(["style", "font"])
@@ -673,6 +693,13 @@ pub fn sanitize(
                         return inline
                             .get(original)
                             .or_else(|| inline.get(cid))
+                            // Left out once there is no more room for it.
+                            .filter(|uri| {
+                                room.try_update(Ordering::Relaxed, Ordering::Relaxed, |left| {
+                                    left.checked_sub(uri.len())
+                                })
+                                .is_ok()
+                            })
                             .map(|uri| Cow::Owned(uri.clone()));
                     }
                     if lower.starts_with("data:") {
@@ -1087,6 +1114,27 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_shown_over_and_over_does_not_fill_the_memory() {
+        let picture = "QUJD".repeat(100_000);
+        let raw = format!(
+            "MIME-Version: 1.0\r\nContent-Type: multipart/related; boundary=\"r\"\r\n\r\n\
+             --r\r\nContent-Type: text/html\r\n\r\n{}<img src=\"https://t.test/p.gif\">\r\n\
+             --r\r\nContent-Type: image/png\r\nContent-ID: <a>\r\nContent-Transfer-Encoding: base64\r\n\r\n\
+             {picture}\r\n--r--\r\n",
+            "<img src=\"cid:a\">".repeat(1_000)
+        );
+        let rendered = render(raw.as_bytes(), false, None).unwrap();
+        assert!(rendered.html.contains(&picture), "shown as often as there is room");
+        assert!(
+            rendered.html.len() < MAX_INLINE_SHOWN + 100_000,
+            "{}",
+            rendered.html.len()
+        );
+        assert_eq!(rendered.blocked_remote, 1);
+        assert_eq!(remote_images(raw.as_bytes()), 1, "counted without making the page");
+    }
+
+    #[test]
     fn web_links_can_point_back_at_the_frame_host() {
         let source = "<a href=\"https://example.test/a?b=1&amp;c=d e\">site</a> <a href=\" HTTP://x.test\">x</a> \
              <a href=\"mailto:ada@example.test\">mail</a> <a href=\"javascript:steal()\">bad</a> \
@@ -1160,6 +1208,22 @@ mod tests {
             rendered.html
         );
         assert!(!rendered.html.contains("<div>"));
+
+        // Few elements, and as much work: end tags that close nothing.
+        let raw = format!(
+            "Content-Type: text/html\r\n\r\n{}{}",
+            "<span>".repeat(14_000),
+            "</b>".repeat(100_000)
+        );
+        let started = std::time::Instant::now();
+        let rendered = render(raw.as_bytes(), false, None).unwrap();
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(10),
+            "{:?}",
+            started.elapsed()
+        );
+        assert!(rendered.html.contains("too complex to show safely"));
+        assert_eq!(quotable(raw.as_bytes()), None);
 
         // Ordinary mail is far below the limit.
         assert_eq!(
