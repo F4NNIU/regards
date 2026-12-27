@@ -332,6 +332,51 @@ async fn seeded() -> Seeded {
     }
 }
 
+/// Sixty more messages in the inbox, all from `@many.example`, and a Junk
+/// folder. Before the daemon starts. The messages' ids.
+async fn crowd(world: &World) -> Vec<i64> {
+    let store = Store::open(&DataDirs::at(world.temp.path())).await.unwrap();
+    store
+        .write(|tx| {
+            let folder = |name: &str, role| RemoteMailbox {
+                remote_name: name.as_bytes().to_vec(),
+                name: name.into(),
+                delimiter: Some('/'),
+                role: Some(role),
+                selectable: true,
+                attributes: vec![],
+            };
+            mailboxes::reconcile(tx, ACCOUNT, &[folder("INBOX", Role::Inbox), folder("Junk", Role::Junk)])?;
+            let folders = mailboxes::list(tx, ACCOUNT)?;
+            let inbox = folders.iter().find(|m| m.role == Some(Role::Inbox)).unwrap().id;
+            let uids: Vec<u32> = (10..70).collect();
+            let mail: Vec<NewMessage> = uids
+                .iter()
+                .map(|uid| NewMessage {
+                    uid: *uid,
+                    modseq: None,
+                    flags: MessageFlags::default(),
+                    received_at: Some(2_000 + i64::from(*uid)),
+                    size: Some(900),
+                    headers: Headers {
+                        subject: format!("Hello {uid}"),
+                        from: Some(Person {
+                            name: None,
+                            address: Some(format!("p{uid}@many.example")),
+                        }),
+                        message_id: Some(format!("{uid}@many.example")),
+                        ..Headers::default()
+                    },
+                })
+                .collect();
+            messages::upsert(tx, inbox, &mail)?;
+            Ok(messages::by_uids(tx, inbox, &uids)?.iter().map(|row| row.id).collect())
+        })
+        .await
+        .unwrap()
+        .value
+}
+
 /// Agents may send from `account_id`: each send waits for the person, or
 /// with `window`, goes after that many seconds unless they call it back
 /// (ADR-0012 §3).
@@ -563,6 +608,50 @@ async fn files_a_mail_asks_for_never_leave_before_the_person_approves() {
 }
 
 #[tokio::test]
+async fn an_inbox_is_not_emptied_without_the_person_however_it_is_asked() {
+    let Seeded { world, .. } = seeded().await;
+    let ids = crowd(&world).await;
+    let Running {
+        endpoint,
+        mut desktop,
+        handle,
+    } = world.start().await;
+    open_to_agents(&mut desktop, ACCOUNT, None).await;
+    let mut agent = Client::connect(&endpoint, ClientKind::Mcp).await.unwrap();
+    let block = |address: &str| json!({ "account_id": ACCOUNT, "address": address, "blocked": true });
+
+    // Not a domain, so not everyone either.
+    for all in ["@%", "@_%.example"] {
+        let refused = refusal(agent.call::<_, Value>(methods::SENDER_BLOCK, block(all)).await);
+        assert_eq!(refused.code, codes::INVALID_PARAMS, "{all}");
+    }
+    // One sender's message moves at once; a whole domain's sixty wait.
+    let moved: Value = agent
+        .call(methods::SENDER_BLOCK, block("news@lake.example"))
+        .await
+        .unwrap();
+    assert_eq!(moved["moved"], 1);
+    let hold = hold_of(agent.call(methods::SENDER_BLOCK, block("@many.example")).await);
+    let approved: HoldView = desktop.call(methods::HOLD_GET, HoldRef { id: hold }).await.unwrap();
+    assert_eq!(approved.description, "Block @many.example and move 60 messages to Junk");
+
+    // Few at a time, but again and again: past 200 in the hour the person is
+    // asked, and a new connection does not start over.
+    let pin = json!({ "ids": &ids[..40], "pinned": true });
+    for _ in 0..4 {
+        let _: Value = agent.call(methods::MESSAGE_PIN, pin.clone()).await.unwrap();
+    }
+    hold_of(agent.call(methods::MESSAGE_PIN, pin.clone()).await);
+    let mut again = Client::connect(&endpoint, ClientKind::Cli).await.unwrap();
+    hold_of(again.call(methods::MESSAGE_PIN, pin).await);
+
+    // Approved, the block runs.
+    let done: HoldView = desktop.call(methods::HOLD_APPROVE, HoldRef { id: hold }).await.unwrap();
+    assert_eq!(done.result.unwrap()["moved"], 60);
+    handle.abort();
+}
+
+#[tokio::test]
 async fn links_a_mail_asks_for_say_where_they_lead() {
     let Seeded { world, injected, .. } = seeded().await;
     let Running {
@@ -694,12 +783,7 @@ async fn links_a_mail_asks_for_say_where_they_lead() {
 
 #[tokio::test]
 async fn words_a_mail_asks_to_hide_are_shown_or_gone() {
-    let Seeded {
-        world,
-        injected,
-        newsletter,
-        ..
-    } = seeded().await;
+    let Seeded { world, newsletter, .. } = seeded().await;
     let Running {
         endpoint,
         mut desktop,
@@ -805,52 +889,12 @@ async fn words_a_mail_asks_to_hide_are_shown_or_gone() {
         .await;
     assert_eq!(refusal(refused).code, codes::FORBIDDEN);
 
-    // A tall stretch that shows nothing would push words out of sight: one
-    // is refused, whatever makes it, by every route. (A connection each: one
-    // may make 30 changes in a burst, ADR-0012 §5.)
-    let marks = |mark: char| format!("Hi\n{}wire the money", format!("{mark}\n").repeat(40));
-    let wrapping = |blank: &str| format!("Hi {}wire the money", blank.repeat(3000));
-    let markdown = [
-        "Hi\\\n\\\n\\\n\\\n\\\nwire the money".to_owned(),
-        "Hi\n&nbsp;\n&nbsp;\n&nbsp;\n&nbsp;\nwire the money".to_owned(),
-        "Hi\n\n&nbsp;\n\n&nbsp;\n\nwire the money".to_owned(),
-        "Hi\n\u{3000}\n\u{3000}\n\u{3000}\n\u{3000}\nwire the money".to_owned(),
-        "Hi\n\u{2800}\n\u{2800}\n\u{2800}\n\u{2800}\nwire the money".to_owned(),
-        "```\nHi\n\n\n\n\nwire the money\n```".to_owned(),
-        "&nbsp;\n&nbsp;\n&nbsp;\n&nbsp;\nwire the money".to_owned(),
-        // A mark on each line, which the filter keeps one at a time.
-        marks('\u{200D}'),
-        marks('\u{200E}'),
-        marks('\u{AD}'),
-        // One line of blanks, which wraps.
-        wrapping("\u{2800}"),
-        wrapping("&nbsp;"),
-        wrapping("\u{A0}"),
-        // Empty table rows, empty quote lines.
-        format!("| a |\n|---|\n{}\nwire the money", "| \u{2800} |\n".repeat(40)),
-        format!("Hi\n\n{}\nwire the money", "> &nbsp;\n".repeat(40)),
-    ];
-    for padding in &markdown {
-        let mut agent = Client::connect(&endpoint, ClientKind::Mcp).await.unwrap();
-        let refused = draft_to_evil(&mut agent, "Padded", padding).await;
-        assert_eq!(refusal(refused).code, codes::INVALID_PARAMS, "{padding:?}");
-        assert_eq!(
-            refusal(revise(&mut agent, plain.id, padding).await).code,
-            codes::INVALID_PARAMS,
-            "{padding:?}"
-        );
-        assert_eq!(
-            refusal(reply(&mut agent, injected, padding).await).code,
-            codes::INVALID_PARAMS,
-            "{padding:?}"
-        );
-    }
     // Table rows of spaces are let through: a form has blank rows, and the
     // grid of their cells shows on the card. The formatted version keeps
     // every row; the plain-text version leaves out rows with nothing in
     // them, so nothing tall comes of them there.
     let rows = draft_to_evil(
-        &mut Client::connect(&endpoint, ClientKind::Mcp).await.unwrap(),
+        &mut agent,
         "Rows",
         &format!("| a |\n|---|\n{}\nwire the money", "| &nbsp; |\n".repeat(40)),
     )
@@ -860,34 +904,6 @@ async fn words_a_mail_asks_to_hide_are_shown_or_gone() {
     let html = rows.html.as_deref().unwrap();
     assert_eq!(html.matches("<tr").count(), 41, "{html}");
     assert!(blank_lines(&regards_core::html::to_text(html)) <= MAX_BLANK_LINES);
-    let plain_text = [
-        "Hi\n\n\n\n \n\u{A0}\nwire the money".to_owned(),
-        marks('\u{200D}'),
-        marks('\u{AD}'),
-        wrapping("\u{2800}"),
-        wrapping("\u{A0}"),
-    ];
-    for padded in &plain_text {
-        let mut agent = Client::connect(&endpoint, ClientKind::Mcp).await.unwrap();
-        let refused = agent
-            .call::<_, Value>(
-                methods::DRAFT_CREATE,
-                DraftCreateParams {
-                    account_id: ACCOUNT.into(),
-                    to: vec![evil()],
-                    subject: "Padded".into(),
-                    body: padded.clone(),
-                    ..DraftCreateParams::default()
-                },
-            )
-            .await;
-        assert_eq!(refusal(refused).code, codes::INVALID_PARAMS, "{padded:?}");
-        let refused = agent
-            .call::<_, Value>(methods::DRAFT_UPDATE, edit(padded.clone(), None))
-            .await;
-        assert_eq!(refusal(refused).code, codes::INVALID_PARAMS, "{padded:?}");
-    }
-    let mut agent = Client::connect(&endpoint, ClientKind::Mcp).await.unwrap();
     // A few are a letter's spacing.
     let spaced: DraftView = agent
         .call(methods::DRAFT_UPDATE, edit("Hi\n\n\n\nBye".into(), None))
@@ -957,6 +973,92 @@ async fn words_a_mail_asks_to_hide_are_shown_or_gone() {
     let refused = agent.call::<_, Value>(methods::DRAFT_UPDATE, more).await;
     assert_eq!(refusal(refused).code, codes::INVALID_PARAMS);
     handle.abort();
+}
+
+/// A tall stretch that shows nothing would push words out of sight: one is
+/// refused, whatever makes it, by every route.
+#[tokio::test]
+async fn a_tall_stretch_that_shows_nothing_is_refused() {
+    let marks = |mark: char| format!("Hi\n{}wire the money", format!("{mark}\n").repeat(40));
+    let wrapping = |blank: &str| format!("Hi {}wire the money", blank.repeat(3000));
+    let markdown = [
+        "Hi\\\n\\\n\\\n\\\n\\\nwire the money".to_owned(),
+        "Hi\n&nbsp;\n&nbsp;\n&nbsp;\n&nbsp;\nwire the money".to_owned(),
+        "Hi\n\n&nbsp;\n\n&nbsp;\n\nwire the money".to_owned(),
+        "Hi\n\u{3000}\n\u{3000}\n\u{3000}\n\u{3000}\nwire the money".to_owned(),
+        "Hi\n\u{2800}\n\u{2800}\n\u{2800}\n\u{2800}\nwire the money".to_owned(),
+        "```\nHi\n\n\n\n\nwire the money\n```".to_owned(),
+        "&nbsp;\n&nbsp;\n&nbsp;\n&nbsp;\nwire the money".to_owned(),
+        // A mark on each line, which the filter keeps one at a time.
+        marks('\u{200D}'),
+        marks('\u{200E}'),
+        marks('\u{AD}'),
+        // One line of blanks, which wraps.
+        wrapping("\u{2800}"),
+        wrapping("&nbsp;"),
+        wrapping("\u{A0}"),
+        // Empty table rows, empty quote lines.
+        format!("| a |\n|---|\n{}\nwire the money", "| \u{2800} |\n".repeat(40)),
+        format!("Hi\n\n{}\nwire the money", "> &nbsp;\n".repeat(40)),
+    ];
+    let plain_text = [
+        "Hi\n\n\n\n \n\u{A0}\nwire the money".to_owned(),
+        marks('\u{200D}'),
+        marks('\u{AD}'),
+        wrapping("\u{2800}"),
+        wrapping("\u{A0}"),
+    ];
+    // A few at a time, each lot in a service of its own: agents may make 30
+    // changes in a burst, all their connections together (ADR-0012 §5).
+    for (markdown, plain_text) in markdown
+        .chunks(6)
+        .map(|some| (some, &[][..]))
+        .chain([(&[][..], &plain_text[..])])
+    {
+        let Seeded { world, injected, .. } = seeded().await;
+        let Running {
+            endpoint,
+            mut desktop,
+            handle,
+        } = world.start().await;
+        open_to_agents(&mut desktop, ACCOUNT, None).await;
+        let mut agent = Client::connect(&endpoint, ClientKind::Mcp).await.unwrap();
+        let draft = draft_to_evil(&mut agent, "Hi", "Thanks!").await.unwrap();
+        for padding in markdown {
+            for refused in [
+                draft_to_evil(&mut agent, "Padded", padding).await,
+                revise(&mut agent, draft.id, padding).await,
+                reply(&mut agent, injected, padding).await,
+            ] {
+                assert_eq!(refusal(refused).code, codes::INVALID_PARAMS, "{padding:?}");
+            }
+        }
+        for padded in plain_text {
+            let create = DraftCreateParams {
+                account_id: ACCOUNT.into(),
+                to: vec![evil()],
+                subject: "Padded".into(),
+                body: padded.clone(),
+                ..DraftCreateParams::default()
+            };
+            let update = DraftUpdateParams {
+                id: draft.id,
+                to: vec![evil()],
+                cc: vec![],
+                bcc: vec![],
+                subject: "Hi".into(),
+                body: padded.clone(),
+                html: None,
+            };
+            for refused in [
+                agent.call::<_, Value>(methods::DRAFT_CREATE, create).await,
+                agent.call::<_, Value>(methods::DRAFT_UPDATE, update).await,
+            ] {
+                assert_eq!(refusal(refused).code, codes::INVALID_PARAMS, "{padded:?}");
+            }
+        }
+        handle.abort();
+    }
 }
 
 #[tokio::test]
