@@ -674,12 +674,7 @@ fn normalized(typed: &str) -> Option<String> {
 fn is_own(url: &str, domain: &str, imap_host: &str) -> bool {
     let Some(host) = webdav::host_of(url) else { return false };
     let host = host.trim_end_matches('.');
-    let domain = domain.trim_end_matches('.').to_ascii_lowercase();
-    host.eq_ignore_ascii_case(imap_host.trim_end_matches('.'))
-        || (!domain.is_empty()
-            && host
-                .strip_suffix(&domain)
-                .is_some_and(|before| before.is_empty() || before.ends_with('.')))
+    host.eq_ignore_ascii_case(imap_host.trim_end_matches('.')) || autoconfig::is_on_domain(host, domain)
 }
 
 async fn candidates(state: &State, account: &Account, typed: Option<&str>) -> Result<Candidates, Failure> {
