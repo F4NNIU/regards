@@ -5,12 +5,15 @@ use regards_ipc::launcher::{LaunchError, spawn_daemon};
 use regards_ipc::protocol::{ClientKind, Principal, codes};
 use regards_ipc::{Client, ClientError, Launcher};
 use std::path::PathBuf;
+use std::process::Stdio;
 
 fn program() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_regards"))
 }
 
-/// Stops a daemon left behind by a failed assertion, before the temp dir goes.
+/// Stops a daemon left behind by a failed assertion. Not waited for: the
+/// test's own connections close only once its runtime goes, after this, and
+/// the daemon does not stop for the command line while the app has one.
 struct StopOnDrop(DataDirs);
 
 impl Drop for StopOnDrop {
@@ -18,7 +21,10 @@ impl Drop for StopOnDrop {
         let _ = std::process::Command::new(program())
             .args(["daemon", "stop"])
             .env(DATA_DIR_ENV, self.0.data())
-            .output();
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
     }
 }
 
@@ -114,10 +120,12 @@ async fn daemon_stop_returns_once_the_daemon_let_go() {
             .unwrap(),
     );
 
-    let stopped = std::process::Command::new(program())
+    // Not blocking this thread, where the connection just dropped closes.
+    let stopped = tokio::process::Command::new(program())
         .args(["daemon", "stop"])
         .env(DATA_DIR_ENV, dirs.data())
         .output()
+        .await
         .unwrap();
     assert!(stopped.status.success(), "{stopped:?}");
     // What an installer relies on before it replaces the files: the daemon is gone.

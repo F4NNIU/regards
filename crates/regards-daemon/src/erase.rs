@@ -2,20 +2,18 @@
 //! Regards kept goes at once. Then the daemon stops, leaving a marker, so its
 //! files can go once nothing holds them: the app removes the data directory
 //! as soon as the daemon has exited, and a daemon that starts and finds the
-//! marker finishes the job before opening anything. `ui` only.
-//!
-//! The Windows uninstaller does the same with no daemon running
-//! ([`without_daemon`], `regards erase`), when the person asks for their
-//! data to go with the app.
+//! marker finishes the job before opening anything. `ui` only: the `regards`
+//! command, which agents may run, cannot. The Windows uninstaller runs the
+//! app for it (`--remove-everything`), when the person asks for their data
+//! to go too.
 
+use crate::State;
 use crate::accounts::{store_error, vault, vault_error};
-use crate::{DaemonError, State};
 use regards_core::paths::DataDirs;
 use regards_ipc::protocol::{DaemonEraseParams, DaemonErased, RpcError, codes};
 use regards_store::{Store, accounts};
-use regards_vault::{SecretKey, Vault};
+use regards_vault::SecretKey;
 use serde_json::{Value, json};
-use std::time::Duration;
 
 /// The contacts servers' own passwords (ADR-0022).
 async fn own_contacts_passwords(store: &Store) -> Result<Vec<SecretKey>, regards_store::StoreError> {
@@ -93,68 +91,6 @@ pub(crate) fn finish(dirs: &DataDirs) {
     } else {
         tracing::warn!(left, "some of what Regards kept could not be removed yet");
     }
-}
-
-/// Everything Regards kept, removed with no daemon running: the credentials
-/// first, then the files. Refused with [`DaemonError::AlreadyRunning`] while
-/// a daemon owns `dirs`, and nothing goes if a password would stay behind.
-/// The number of credentials removed. `vault` replaces the operating
-/// system's credential store (tests).
-pub async fn without_daemon(dirs: &DataDirs, vault: Option<Vault>) -> Result<u32, DaemonError> {
-    if !dirs.data().exists() {
-        return Ok(0);
-    }
-    let lock = crate::take_lock(dirs)?;
-    let mut credentials = 0;
-    // Without a database there is no account, so nothing in the credential store.
-    if dirs.mail_db().exists() {
-        let store = Store::open(dirs).await?;
-        let mut keys: Vec<SecretKey> = store
-            .read(accounts::list)
-            .await?
-            .into_iter()
-            .map(|account| SecretKey::from_stored(account.secret_key))
-            .collect();
-        keys.extend(own_contacts_passwords(&store).await?);
-        keys.push(crate::assistant::key());
-        drop(store);
-        let vault = match vault {
-            Some(vault) => Ok(vault),
-            None => tokio::task::spawn_blocking(Vault::native)
-                .await
-                .map_err(|error| DaemonError::Credentials(error.to_string()))?,
-        };
-        // Without a credential store, nothing was ever kept in one.
-        if let Ok(vault) = vault {
-            for key in &keys {
-                vault
-                    .delete(key)
-                    .await
-                    .map_err(|error| DaemonError::Credentials(error.to_string()))?;
-            }
-            credentials = u32::try_from(keys.len()).unwrap_or(u32::MAX);
-        }
-    }
-    // A file the database just closed can be held for a moment more.
-    let mut left = usize::MAX;
-    for _ in 0..20 {
-        left = dirs.remove_kept(&[dirs.lock_file()]);
-        if left == 0 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(250)).await;
-    }
-    drop(lock);
-    if left > 0 {
-        return Err(DaemonError::DataDir {
-            path: dirs.data().to_path_buf(),
-            source: std::io::Error::other(format!("{left} of its files or folders could not be removed")),
-        });
-    }
-    let _ = std::fs::remove_file(dirs.lock_file());
-    // Gone too, unless the programs are installed in it.
-    let _ = std::fs::remove_dir(dirs.data());
-    Ok(credentials)
 }
 
 #[cfg(test)]

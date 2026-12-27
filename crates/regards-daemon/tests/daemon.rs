@@ -55,6 +55,38 @@ async fn handshake_health_and_shutdown() {
 }
 
 #[tokio::test]
+async fn while_the_app_is_open_only_the_app_stops_the_daemon() {
+    let temp = tempfile::tempdir().unwrap();
+    let token = UiToken::generate().unwrap();
+    let daemon = Daemon::bind(DataDirs::at(temp.path()))
+        .await
+        .unwrap()
+        .with_ui_token(token.clone());
+    let endpoint = daemon.endpoint().clone();
+    let handle = tokio::spawn(daemon.serve(std::future::pending()));
+
+    let mut app = Client::connect_with(&endpoint, ClientKind::Desktop, Some(&token))
+        .await
+        .unwrap();
+    let mut agent = Client::connect(&endpoint, ClientKind::Cli).await.unwrap();
+    let refused = agent.shutdown().await;
+    assert!(matches!(refused, Err(regards_ipc::ClientError::Rpc(ref e)) if e.code == codes::CONFLICT));
+    app.health().await.expect("it still serves the app");
+
+    // The app closed: the installer, or the person in a terminal, may stop it.
+    drop(app);
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while agent.shutdown().await.is_err() {
+        assert!(std::time::Instant::now() < deadline, "still refused");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    tokio::time::timeout(Duration::from_secs(5), handle)
+        .await
+        .expect("the daemon stops")
+        .unwrap();
+}
+
+#[tokio::test]
 async fn a_second_daemon_for_the_same_data_dir_is_rejected() {
     let temp = tempfile::tempdir().unwrap();
     let _first = Daemon::bind(DataDirs::at(temp.path())).await.unwrap();

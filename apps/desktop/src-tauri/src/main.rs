@@ -2432,6 +2432,14 @@ async fn erase_everything(app: AppHandle, bridge: State<'_, Bridge>) -> Result<(
     bridge.closing.store(true, Ordering::SeqCst);
     bridge.token.lock().await.take();
     background::start_at_login(&app, false);
+    remove_files(&dirs).await;
+    app.exit(0);
+    Ok(())
+}
+
+/// The files of a daemon that was asked to erase everything, once it has
+/// stopped; whether all went.
+async fn remove_files(dirs: &DataDirs) -> bool {
     // The daemon has let go of its files once its lock is free.
     let deadline = std::time::Instant::now() + Duration::from_secs(15);
     while !unlocked(&dirs.lock_file()) && std::time::Instant::now() < deadline {
@@ -2439,14 +2447,53 @@ async fn erase_everything(app: AppHandle, bridge: State<'_, Bridge>) -> Result<(
     }
     // A file the system still holds for a moment is tried again; the marker goes last.
     for _ in 0..20 {
-        if remove_all_but_marker(&dirs) {
+        if remove_all_but_marker(dirs) {
             let _ = std::fs::remove_file(dirs.erase_marker());
             let _ = std::fs::remove_dir(dirs.data());
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    false
+}
+
+/// What the Windows uninstaller runs this program with when the person asks
+/// for their data to go too. Here and not in the `regards` command: agents
+/// may run that one, and this is not theirs to have done.
+const REMOVE_EVERYTHING_ARG: &str = "--remove-everything";
+
+/// [`erase_everything`] with no window: by a daemon of our own, which removes
+/// the passwords, then the files.
+async fn remove_everything() -> Result<(), String> {
+    let (dirs, program) = locate()?;
+    if !dirs.data().exists() {
+        return Ok(());
+    }
+    // Without a database there was never an account, nor a password.
+    if dirs.mail_db().exists() {
+        let mut client = Launcher::new(dirs.clone(), program.clone())
+            .connect_or_start(ClientKind::Desktop, None, true)
+            .await
+            .map_err(|error| error.to_string())?
+            .client;
+        let _: regards_ipc::protocol::DaemonErased = client
+            .call(
+                methods::DAEMON_ERASE,
+                regards_ipc::protocol::DaemonEraseParams::confirmed(),
+            )
+            .await
+            .map_err(describe)?;
+    }
+    if !remove_files(&dirs).await {
+        return Err("some files could not be removed".to_owned());
+    }
+    // The uninstaller removes the program next: free moments after it stops.
+    for _ in 0..20 {
+        if !cfg!(windows) || std::fs::File::options().write(true).open(&program).is_ok() {
             break;
         }
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
-    app.exit(0);
     Ok(())
 }
 
@@ -2521,6 +2568,13 @@ fn notifications_set(background: State<'_, background::Background>, on: bool) ->
 }
 
 fn main() {
+    // Before anything else: no window, no log, no other instance to hand over to.
+    if std::env::args().skip(1).eq([REMOVE_EVERYTHING_ARG.to_owned()]) {
+        std::process::exit(match tauri::async_runtime::block_on(remove_everything()) {
+            Ok(()) => 0,
+            Err(_) => 1,
+        });
+    }
     applog::start(DataDirs::resolve().ok().as_ref());
     // A development build is its own app, beside the installed one.
     let mut context = tauri::generate_context!();
@@ -2830,4 +2884,28 @@ fn main() {
         }
         _ => {}
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn once_the_daemon_stopped_everything_goes_but_the_installed_programs() {
+        let temp = tempfile::tempdir().unwrap();
+        let dirs = DataDirs::at(temp.path());
+        std::fs::create_dir_all(temp.path().join("blobs/ab")).unwrap();
+        for name in ["mail.db", "desktop.json", "blobs/ab/cd", "daemon.lock", "regards.exe"] {
+            std::fs::write(temp.path().join(name), b"x").unwrap();
+        }
+        std::fs::write(dirs.erase_marker(), b"").unwrap();
+        assert!(remove_files(&dirs).await);
+        let left: Vec<String> = std::fs::read_dir(temp.path())
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        // On Windows the programs are installed in the data's own folder.
+        assert_eq!(left, ["regards.exe"]);
+    }
 }

@@ -50,6 +50,8 @@ struct Session {
     feed: Option<watch::Receiver<ChangesNotification>>,
     /// For an agent that said which app it runs in: listed while connected.
     app: Option<agents::AppSeen>,
+    /// Held while this is the app's connection (`State::apps`).
+    app_open: Option<Arc<()>>,
     /// Files being sent in parts (ADR-0023 §8), dropped with the connection.
     uploads: files::Uploads,
     /// The file an agent's request put on a draft: its name, size, SHA-256
@@ -76,6 +78,7 @@ pub(crate) async fn run(stream: Stream, state: Arc<State>) -> Result<(), FrameEr
         stop_after_reply: false,
         feed: None,
         app: None,
+        app_open: None,
         uploads: files::Uploads::default(),
         added: None,
     };
@@ -276,6 +279,13 @@ impl Session {
                 scheduler::waiting(&self.state).await
             }
             methods::DAEMON_SHUTDOWN => {
+                // Agents do not take the mail service from under the person's app.
+                if !self.is_ui() && Arc::strong_count(&self.state.apps) > 1 {
+                    return Err(RpcError::new(
+                        codes::CONFLICT,
+                        "the Regards app is open and uses this service; quit Regards first",
+                    ));
+                }
                 tracing::info!("shutdown requested by a client");
                 // Once the reply is out: the daemon may be gone right after.
                 self.stop_after_reply = true;
@@ -1461,6 +1471,9 @@ impl Session {
         };
         self.principal = Some(principal);
         self.client = Some(params.client_kind);
+        if principal == Principal::Ui {
+            self.app_open = Some(Arc::clone(&self.state.apps));
+        }
         if principal == Principal::Agent {
             self.agent_session = Some(regards_store::accounts::new_id());
             self.app = params
