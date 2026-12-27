@@ -3,13 +3,11 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Composer } from "./Composer";
 import { type SentElsewhere, getDraft } from "./compose";
-import { type Anchor, Menu, type MenuEntry, type MenuRequest } from "./Menu";
-import { getPrefs } from "./prefs";
-import { reminderPresets, sendPresets, timeHint } from "./snooze";
-import { TYPED_TIME_HINT, typedTimeEntries } from "./typedTime";
-import { type Template, type Written, listTemplates, saveWritten } from "./templates";
-import { TimePicker } from "./TimePicker";
+import { Icon } from "./icons";
+import { Menu, type MenuRequest } from "./Menu";
+import type { Template } from "./templates";
 import { PLATFORM, TitleBar } from "./TitleBar";
+import { useTemplatePicker, useTimePickers } from "./usePickers";
 import { t } from "./i18n";
 
 /**
@@ -20,12 +18,8 @@ import { t } from "./i18n";
  */
 export function ComposerWindow({ draftId }: { draftId: number }) {
   const [menu, setMenu] = useState<MenuRequest | null>(null);
-  const [picking, setPicking] = useState<{
-    title: string;
-    confirm: string;
-    initial: number;
-    resolve: (time: number | null) => void;
-  } | null>(null);
+  // What came of keeping a template: nothing else here shows it.
+  const [said, setSaid] = useState<{ text: string; failed: boolean } | null>(null);
   const close = useCallback(() => {
     try {
       void getCurrentWindow().close();
@@ -50,89 +44,11 @@ export function ComposerWindow({ draftId }: { draftId: number }) {
     return () => void stop.then((unlisten) => unlisten()).catch(() => {});
   }, []);
 
-  /** A palette page of times, with a way to pick any date (as the main window asks). */
-  const pickTime = useCallback(
-    (title: string, confirm: string, choices: { label: string; until: number | "someday" }[]) =>
-      new Promise<number | null>((resolve) => {
-        setMenu({
-          anchor: { x: 0, y: 0 },
-          variant: "palette",
-          title,
-          label: title,
-          filter: TYPED_TIME_HINT,
-          typed: (query) => typedTimeEntries(query, resolve),
-          entries: [
-            ...choices.map((choice) => ({
-              label: choice.label,
-              icon: "clock" as const,
-              hint: timeHint(choice.until),
-              onSelect: () => resolve(typeof choice.until === "number" ? choice.until : null),
-            })),
-            "separator" as const,
-            {
-              label: t("Pick a date and time…"),
-              icon: "plus" as const,
-              onSelect: () => setPicking({ title, confirm, initial: Date.now() + 24 * 3600_000, resolve }),
-            },
-          ],
-          onDismiss: () => resolve(null),
-        });
-      }),
-    [],
-  );
-  const pickSendTime = useCallback(
-    () => pickTime(t("Send at"), t("Schedule"), sendPresets(new Date(), getPrefs().sendPresets)),
-    [pickTime],
-  );
-  const pickReminder = useCallback(
-    () => pickTime(t("Remind me if no reply by"), t("Remind me"), reminderPresets(new Date(), getPrefs().reminderPresets)),
-    [pickTime],
-  );
-  /** The templates to start from, and keeping what is written as one; editing them is in the main window's Settings. */
-  const pickTemplate = useCallback(
-    (_anchor: Anchor, written: Written) =>
-      listTemplates().then(
-        (templates) =>
-          new Promise<Template | null>((resolve) => {
-            const hasText = written.html.replace(/<[^>]*>/g, "").trim() !== "";
-            const name = written.subject.trim() || t("Untitled");
-            const keep: MenuEntry[] = hasText
-              ? [
-                  {
-                    label: t("Save this message as a template"),
-                    icon: "plus",
-                    detail: name,
-                    onSelect: () => {
-                      resolve(null);
-                      void saveWritten(name, written);
-                    },
-                  },
-                ]
-              : [];
-            setMenu({
-              anchor: { x: 0, y: 0 },
-              variant: "palette",
-              title: t("Templates"),
-              label: t("Insert a template"),
-              filter: t("Type a template's name"),
-              entries: [
-                ...templates.map(
-                  (template): MenuEntry => ({
-                    label: template.name,
-                    icon: "text",
-                    detail: template.subject || undefined,
-                    onSelect: () => resolve(template),
-                  }),
-                ),
-                ...(templates.length > 0 && keep.length > 0 ? ["separator" as const] : []),
-                ...keep,
-              ],
-              onDismiss: () => resolve(null),
-            });
-          }),
-      ),
-    [],
-  );
+  const { pickReminder, pickSendTime, timePicker } = useTimePickers(setMenu);
+  const savedTemplate = useCallback((saved: Template) => setSaid({ text: t("Saved as the template “{name}”", { name: saved.name }), failed: false }), []);
+  const failed = useCallback((error: unknown) => setSaid({ text: String(error), failed: true }), []);
+  // Editing them is in the main window's Settings.
+  const pickTemplate = useTemplatePicker(setMenu, savedTemplate, failed);
 
   // As the main window: on Windows and macOS the page draws the top band, which drags the window.
   const framed = PLATFORM !== "linux";
@@ -160,16 +76,17 @@ export function ComposerWindow({ draftId }: { draftId: number }) {
         saveRef={save}
       />
       {menu && <Menu request={menu} onClose={() => setMenu(null)} />}
-      {picking && (
-        <TimePicker
-          title={picking.title}
-          confirm={picking.confirm}
-          initial={picking.initial}
-          onAnswer={(time) => {
-            picking.resolve(time);
-            setPicking(null);
-          }}
-        />
+      {timePicker}
+      {said && (
+        <div className="dock">
+          <div className={said.failed ? "toast error" : "toast"} role={said.failed ? "alert" : "status"}>
+            <Icon name={said.failed ? "alert" : "check"} size={16} />
+            <span>{said.text}</span>
+            <button type="button" onClick={() => setSaid(null)}>
+              {t("Done")}
+            </button>
+          </div>
+        </div>
       )}
     </div>
   );
