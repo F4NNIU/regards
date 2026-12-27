@@ -429,8 +429,11 @@ export function Composer({
   const changeSignature = async (next: Signature | null) => {
     if (!fields || !draft) return;
     try {
+      const old = currentSignature();
       const put = await signatureToPut(draft.id, next);
-      setFields({ ...fields, html: swapSignatureBlocks(fields.html, currentSignature(), put) });
+      // As the fields are now: what was typed while its pictures were
+      // attached stays.
+      setFields((current) => (current ? { ...current, html: swapSignatureBlocks(current.html, old, put) } : current));
       setSignatureId(next?.id ?? null);
       setEditorKey((key) => key + 1);
     } catch (failure) {
