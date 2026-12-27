@@ -1,15 +1,25 @@
-//! How much an agent may ask, per connection (ADR-0012 §5): a steady rate
-//! with some room for bursts, tighter for changes than for reading. Past it,
-//! requests are refused with [`codes::RATE_LIMITED`] and when to try again.
+//! How much agents may ask, all their connections together (ADR-0012 §5): a
+//! steady rate with some room for bursts, tighter for changes than for
+//! reading. Past it, requests are refused with [`codes::RATE_LIMITED`] and
+//! when to try again. Counted per connection it would hold nobody back: each
+//! `regards` command is a new one.
+//!
+//! And how many messages they may change in an hour before the person is
+//! asked (§3): many small changes are a bulk change too.
 
 use regards_ipc::protocol::{RpcError, codes, methods};
 use serde_json::json;
-use std::time::Instant;
+use std::collections::VecDeque;
+use std::time::{Duration, Instant};
 
 /// Any request: a burst of 120, then 10 a second.
 const REQUESTS: (f64, f64) = (120.0, 10.0);
 /// Changes: a burst of 30, then 1 a second.
 const CHANGES: (f64, f64) = (30.0, 1.0);
+
+/// Messages agents may change within [`CHANGED_WITHIN`] before the person is asked.
+const MAX_CHANGED: usize = 200;
+const CHANGED_WITHIN: Duration = Duration::from_secs(60 * 60);
 
 /// Requests that change nothing.
 const READING: &[&str] = &[
@@ -73,11 +83,13 @@ impl Bucket {
     }
 }
 
-/// One agent connection's allowance.
+/// The agents' allowance.
 #[derive(Debug, Clone)]
 pub(crate) struct Limits {
     requests: Bucket,
     changes: Bucket,
+    /// How many messages they changed, and when: the last hour's.
+    changed: VecDeque<(Instant, usize)>,
 }
 
 impl Limits {
@@ -86,7 +98,30 @@ impl Limits {
         Self {
             requests: Bucket::new(REQUESTS, now),
             changes: Bucket::new(CHANGES, now),
+            changed: VecDeque::new(),
         }
+    }
+
+    /// Whether agents may change `count` more messages without asking the
+    /// person; counted if so.
+    pub(crate) fn change(&mut self, count: usize) -> bool {
+        self.change_at(count, Instant::now())
+    }
+
+    fn change_at(&mut self, count: usize, now: Instant) -> bool {
+        while self
+            .changed
+            .front()
+            .is_some_and(|(at, _)| now.saturating_duration_since(*at) >= CHANGED_WITHIN)
+        {
+            self.changed.pop_front();
+        }
+        let already: usize = self.changed.iter().map(|(_, count)| count).sum();
+        let allowed = already + count <= MAX_CHANGED;
+        if allowed && count > 0 {
+            self.changed.push_back((now, count));
+        }
+        allowed
     }
 
     /// Take one request of `method`, or say when to try again.
@@ -124,7 +159,18 @@ impl Limits {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
+
+    #[test]
+    fn many_small_changes_are_a_bulk_change() {
+        let mut limits = Limits::new();
+        let start = Instant::now();
+        for _ in 0..4 {
+            assert!(limits.change_at(50, start));
+        }
+        assert!(!limits.change_at(1, start + Duration::from_secs(60)));
+        assert!(limits.change_at(0, start + Duration::from_secs(60)), "nothing changes");
+        assert!(limits.change_at(200, start + CHANGED_WITHIN), "an hour later");
+    }
 
     #[test]
     fn bursts_then_a_steady_rate_tighter_for_changes() {

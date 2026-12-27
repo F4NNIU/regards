@@ -55,7 +55,7 @@ export function AttachmentTiles({
       <p className="attachments-head">
         <Icon name="paperclip" size={15} />
         <strong>
-          {files.length} {files.length === 1 ? "attachment" : "attachments"}
+          {tn(files.length, "1 attachment", "{count} attachments")}
         </strong>
         <span className="muted">{fileSize(total)}</span>
         <button type="button" className="link" onClick={saveAll}>

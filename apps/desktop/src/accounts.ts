@@ -232,6 +232,8 @@ export interface Discovered {
    * the person, instead of asking for a password or servers.
    */
   no_imap?: string;
+  /** Servers only the domain's DNS records name, and not on the domain: name them before the password is typed. */
+  elsewhere?: string[];
 }
 
 /**

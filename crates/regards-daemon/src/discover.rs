@@ -81,7 +81,15 @@ async fn find(tls: &TlsOptions, domain: &str) -> DiscoverResult {
         && imap_answers(tls, &imap).await
         && smtp_answers(tls, &smtp).await
     {
-        return result(plain(imap, smtp), DiscoverSource::Dns);
+        // A provider Regards lists is known to be one; any other server off
+        // the domain is named to the person.
+        return match autoconfig::known_by_server(&imap.host) {
+            Some(listed) => result(listed, DiscoverSource::Dns),
+            None => DiscoverResult {
+                elsewhere: autoconfig::elsewhere(&imap, &smtp, domain),
+                ..result(plain(imap, smtp), DiscoverSource::Dns)
+            },
+        };
     }
     let (imaps, smtps) = autoconfig::guesses(domain);
     let (imap, smtp) = answering(tls, imaps, smtps).await;
@@ -221,6 +229,7 @@ fn result(settings: Settings, source: DiscoverSource) -> DiscoverResult {
         oauth_only: settings.oauth_only,
         password_help: settings.password_help.map(str::to_owned),
         no_imap: None,
+        elsewhere: Vec::new(),
     }
 }
 

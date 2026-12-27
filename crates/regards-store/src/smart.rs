@@ -63,22 +63,20 @@ pub fn from_sender(
     key: &str,
     mailbox: Option<i64>,
 ) -> Result<Vec<i64>, StoreError> {
-    let (pattern, exact) = match key.strip_prefix('@') {
-        Some(_) => (format!("%{}", key.to_lowercase()), false),
-        None => (key.to_lowercase(), true),
-    };
+    let exact = !key.starts_with('@');
     let sql = format!(
         "SELECT m.id FROM messages m JOIN mailboxes b ON b.id = m.mailbox_id \
          WHERE b.account_id = ?1 AND {} AND (?3 IS NULL OR m.mailbox_id = ?3) AND m.deleted = 0",
         if exact {
             "lower(m.from_address) = ?2"
         } else {
-            "lower(m.from_address) LIKE ?2"
+            // Compared as it is: in a LIKE, `%` and `_` would stand for others.
+            "substr(lower(m.from_address), -length(?2)) = ?2"
         }
     );
     let rows = conn
         .prepare_cached(&sql)?
-        .query_map(params![account_id, pattern, mailbox], |row| row.get(0))?
+        .query_map(params![account_id, key.to_lowercase(), mailbox], |row| row.get(0))?
         .collect::<Result<Vec<i64>, _>>()?;
     Ok(rows)
 }
@@ -663,6 +661,19 @@ mod tests {
             .unwrap()
             .value;
         assert_eq!((shop, help, bob, from_shop), (true, true, false, 2));
+        // A domain is compared as it is: nothing in it stands for others.
+        let a = f.account.clone();
+        let others = f
+            .store
+            .read(move |c| {
+                ["@%", "@shop_example", "@op.example"]
+                    .iter()
+                    .map(|key| Ok(from_sender(c, &a, key, None)?.len()))
+                    .collect::<Result<Vec<_>, StoreError>>()
+            })
+            .await
+            .unwrap();
+        assert_eq!(others, [0, 0, 0]);
         // The same for a page of list rows, in one query.
         let a = f.account.clone();
         let among = f
