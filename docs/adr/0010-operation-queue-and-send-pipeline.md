@@ -72,7 +72,7 @@ Undo send and send later (ADR-0011) both need an outbox.
        - **Not sent, retryable:** back to `queued`, with backoff from 5 s to 10 min.
        - **Not sent, permanent:** `failed`, with the reason.
        - **Connection lost after the final `.`:** `uncertain`.
-       - **Crash:** a `sending` entry found at startup becomes `uncertain`.
+       - **Crash:** a `sending` entry found at startup becomes `uncertain`. The claim, and taking a message back, are on the disk before anything else happens, so a power cut cannot undo them.
        - **Uncertain:** never retried by itself. The user chooses "send again" (`outbox.send_again`) or "it went" (`outbox.dismiss`). Checking the Sent folder for the Message-ID is still to do.
      - **After sending:**
        - **Draft:** it is deleted.

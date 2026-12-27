@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { personName } from "./format";
+import { peopleFull } from "./format";
 import { Icon } from "./icons";
 import { type Invitation, type InvitationAnswer, answerInvitation, getInvitation, whenText } from "./invitations";
-import { t } from "./i18n";
+import { t, tn } from "./i18n";
 
 const ANSWERS: { answer: InvitationAnswer; label: string; done: string }[] = [
   { answer: "accepted", label: t("Accept"), done: t("You accepted") },
@@ -15,8 +15,20 @@ const ANSWERS: { answer: InvitationAnswer; label: string; done: string }[] = [
  * time), where and from whom, and its answers. Answering sends the
  * organizer a reply at once (iMIP); it can be changed later, which sends
  * another. A cancellation only says so.
+ *
+ * The invitation itself says who its organizer is, so the answer may go to
+ * anyone: the address always shows, and when it is not the message's
+ * `sender`, the card says that too.
  */
-export function InvitationCard({ messageId, onFailed }: { messageId: number; onFailed: (problem: string) => void }) {
+export function InvitationCard({
+  messageId,
+  sender,
+  onFailed,
+}: {
+  messageId: number;
+  sender: string | null;
+  onFailed: (problem: string) => void;
+}) {
   const [invitation, setInvitation] = useState<Invitation | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -41,7 +53,9 @@ export function InvitationCard({ messageId, onFailed }: { messageId: number; onF
       .then(setInvitation, (failure: unknown) => onFailed(String(failure)))
       .finally(() => setBusy(false));
   };
-  const organizer = invitation.organizer ? personName(invitation.organizer) : null;
+  const organizer = invitation.organizer ? peopleFull([invitation.organizer]) : null;
+  const goesTo = invitation.organizer?.address ?? null;
+  const elsewhere = answerable && goesTo !== null && goesTo.toLowerCase() !== sender?.toLowerCase();
   const others = Math.max(0, invitation.attendees - 1);
 
   return (
@@ -58,9 +72,14 @@ export function InvitationCard({ messageId, onFailed }: { messageId: number; onF
         </span>
         {invitation.location && <span className="muted">{invitation.location}</span>}
         <span className="muted small">
-          {organizer && `From ${organizer}`}
-          {others > 0 && ` · ${others} ${others === 1 ? "other" : "others"} invited`}
+          {[
+            organizer && t("From {organizer}", { organizer }),
+            others > 0 && tn(others, "1 other invited", "{count} others invited"),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         </span>
+        {elsewhere && <span className="small">{t("Your answer goes to {address}, not to the sender.", { address: goesTo })}</span>}
       </div>
       {answerable && (
         <div className="invitation-answers" role="group" aria-label={t("Your answer")}>

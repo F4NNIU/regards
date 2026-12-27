@@ -134,15 +134,15 @@ function describe(entry: Entry): string {
 /** How one thing an agent changed stood before: a message, a draft or a sender. */
 function wasText(item: Record<string, unknown>, folderName: (id: number) => string | null): string {
   if (typeof item.address === "string") {
-    const policy = typeof item.policy === "string" ? `always ${item.policy}` : "sorted automatically";
-    return [item.address, policy, item.priority ? "priority" : null, item.blocked ? "blocked" : null].filter(Boolean).join(", ");
+    const policy = typeof item.policy === "string" ? t("always {policy}", { policy: item.policy }) : t("sorted automatically");
+    return [item.address, policy, item.priority ? t("priority") : null, item.blocked ? t("blocked") : null].filter(Boolean).join(", ");
   }
   const subject = typeof item.subject === "string" && item.subject ? `“${item.subject}”` : "(no subject)";
   if ("sending" in item || "bcc" in item) return t("The draft {subject}", { subject });
   const folder = typeof item.mailbox_id === "number" ? folderName(item.mailbox_id) : null;
   return [
     subject,
-    folder ? `in ${folder}` : null,
+    folder ? t("in {folder}", { folder }) : null,
     item.seen === false ? "unread" : item.seen === true ? "read" : null,
     item.flagged ? "flagged" : null,
     item.pinned ? "pinned" : null,
@@ -349,9 +349,8 @@ function Session({
         <strong>{client === "mcp" ? t("An assistant (MCP)") : t("The command line")}</strong>
         <span className="muted">
           {fullDate(oldest.at)}
-          {newest.at - oldest.at > 60_000 ? ` – ${time(newest.at)}` : ""} · {entries.length}{" "}
-          {entries.length === 1 ? "request" : "requests"}
-          {refused > 0 && ` · ${refused} refused`}
+          {newest.at - oldest.at > 60_000 ? ` – ${time(newest.at)}` : ""} · {tn(entries.length, "1 request", "{count} requests")}
+          {refused > 0 && ` · ${t("{count} refused", { count: refused })}`}
           {tooFast > 0 && ` · ${t("{count} slowed down", { count: tooFast })}`}
         </span>
       </div>

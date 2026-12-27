@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MessageDetail } from "./accounts";
-import { asMarkdown, textParts } from "./messageText";
+import { asMarkdown, goesTo, textParts } from "./messageText";
 
 const detail = {
   message: {
@@ -35,6 +35,22 @@ describe("a message as Markdown", () => {
 
   it("ends with the text as it came, quotes kept", () => {
     expect(asMarkdown(detail).endsWith("Saturdays work.\n\n> Earlier\n")).toBe(true);
+  });
+});
+
+describe("where a link goes", () => {
+  it("is the address the browser opens, not the one the message writes", () => {
+    expect(goesTo("https://shop.example/a?b=1#c")).toBe("https://shop.example/a?b=1#c");
+    expect(goesTo("https://bank.example@evil.example/login")).toBe("https://evil.example/login");
+    expect(goesTo("https://bank.example:x@evil.example/")).toBe("https://evil.example/");
+    // A Cyrillic letter in the host; a direction mark in the path.
+    expect(goesTo("https://p\u0430ypal.example/")).toMatch(/^https:\/\/xn--/);
+    expect(goesTo("https://shop.example/\u202Efdp.exe")).toBe("https://shop.example/%E2%80%AEfdp.exe");
+    expect(goesTo("mailto:ada@example.org?subject=Hi")).toBe("mailto:ada@example.org?subject=Hi");
+  });
+
+  it("is said even for what is no address, with nothing hidden", () => {
+    expect(goesTo("https://\u202E")).not.toContain("\u202E");
   });
 });
 
