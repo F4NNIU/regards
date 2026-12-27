@@ -86,7 +86,7 @@ describe("agent access", () => {
 describe("agent activity", () => {
   it("is reading, sorting or sending, by what was asked", () => {
     const kinds = Object.fromEntries(
-      ["message.get", "search.query", "contacts.search", "draft.get", "message.archive", "sender.block", "draft.reply", "draft.send", "hold.get", "account.set_agent_access"].map(
+      ["message.get", "search.query", "contacts.search", "draft.get", "message.archive", "sender.block", "draft.reply", "draft.revise", "draft.add_file", "draft.copy_file", "draft.detach", "draft.send", "hold.get", "account.set_agent_access"].map(
         (method) => [method, activityKind(method)],
       ),
     );
@@ -98,6 +98,10 @@ describe("agent activity", () => {
       "message.archive": "sorting",
       "sender.block": "sorting",
       "draft.reply": "sending",
+      "draft.revise": "sending",
+      "draft.add_file": "sending",
+      "draft.copy_file": "sending",
+      "draft.detach": "sending",
       "draft.send": "sending",
       "hold.get": null,
       "account.set_agent_access": null,

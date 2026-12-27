@@ -47,7 +47,10 @@ const invoke = vi.fn((command: string) => {
   }
 });
 vi.mock("@tauri-apps/api/core", () => ({ invoke, convertFileSrc: (path: string) => path }));
-const { AgentActivity, undoLeft } = await import("./AgentActivity");
+const { ACTIONS, AgentActivity, undoLeft } = await import("./AgentActivity");
+const { FR } = await import("./i18n-fr");
+const { ZH } = await import("./i18n-zh");
+const { setPrefs } = await import("./prefs");
 
 const show = async () => {
   render(<AgentActivity accounts={[{ id: "a1", email: "sam@example.org" }]} folderName={() => "Inbox"} />);
@@ -180,5 +183,44 @@ describe("undoing from the row", () => {
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("this can no longer be undone"));
     expect(screen.queryByText("Undone")).toBeNull();
+  });
+});
+
+describe("what an agent did", () => {
+  afterEach(() => setPrefs({ language: "en" }));
+
+  it("has words for every method the regards command and MCP server call", () => {
+    const tools: Record<string, string> = import.meta.glob("../../../crates/regards-cli/src/*.rs", { query: "?raw", import: "default", eager: true });
+    const sources: Record<string, string> = import.meta.glob("../../../crates/regards-ipc/src/protocol.rs", { query: "?raw", import: "default", eager: true });
+    const protocol = Object.values(sources)[0];
+    const names = new Map([...protocol.matchAll(/const ([A-Z_]+): &str = "([a-z_]+\.[a-z_]+)"/g)].map((match) => [match[1], match[2]]));
+    const called = new Set(Object.values(tools).flatMap((source) => [...source.matchAll(/methods::([A-Z_]+)/g)].map((match) => names.get(match[1]))));
+    called.delete(undefined);
+    expect(called.size).toBeGreaterThan(30);
+    expect([...called].filter((method) => !(method! in ACTIONS))).toEqual([]);
+  });
+
+  it("is said in French and Chinese too", () => {
+    for (const words of [...Object.values(ACTIONS), "Flagged", "Unflagged"]) {
+      expect(FR[`did|${words}`], words).toBeTruthy();
+      expect(ZH[`did|${words}`], words).toBeTruthy();
+    }
+  });
+
+  it("shows in the app's language, with its count, words searched and flags", async () => {
+    const row = (id: number, method: string, args: object) => ({ id, method, args, undo_id: null, undoable: false });
+    entries = [
+      row(1, "draft.revise", {}),
+      row(2, "message.archive", { ids: [1, 2, 3] }),
+      row(3, "search.query", { query: "facture" }),
+      row(4, "message.set_flags", { ids: [1], seen: true, flagged: true }),
+    ];
+    const list = <AgentActivity accounts={[]} folderName={() => null} />;
+    render(list);
+    for (const words of ["Revised a draft", "Archived: 3 messages", "Searched “facture”", "Marked read and flagged"]) await screen.findByText(words);
+    cleanup();
+    setPrefs({ language: "fr" });
+    render(list);
+    for (const words of ["Brouillon révisé", "Archivé : 3 messages", "Recherche « facture »", "Marqué comme lu et drapeau ajouté"]) await screen.findByText(words);
   });
 });
