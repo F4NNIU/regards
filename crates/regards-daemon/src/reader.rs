@@ -19,7 +19,7 @@ const ANSWER: Duration = Duration::from_secs(4);
 
 /// Whose connection it is: an account whose server or user name was changed
 /// does not go on with the old one.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Login {
     pub(crate) account_id: String,
     pub(crate) server: ImapServer,
@@ -151,7 +151,6 @@ async fn fetch(session: &mut Session, selected: &Selected, place: &Place<'_>) ->
 
 #[cfg(test)]
 #[path = "../../regards-imap/tests/support/fake_imap.rs"]
-#[allow(dead_code)]
 mod fake_imap;
 
 #[cfg(test)]
