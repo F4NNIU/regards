@@ -1,4 +1,5 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import type { OutboxEntry } from "./compose";
 import type { Section } from "./smart";
 
 export type ConnectionSecurity = "tls" | "starttls";
@@ -609,8 +610,15 @@ export interface ThreadDraft {
   updated_at: number;
 }
 
-/** The conversation a message belongs to, across folders, oldest first, and the replies being written in it. */
-export function getThread(id: number): Promise<{ messages: ThreadEntry[]; drafts?: ThreadDraft[] }> {
+/** A reply in the Outbox: scheduled, waiting, or not sent. */
+export interface ThreadUnsent {
+  entry: OutboxEntry;
+  /** Its first words; empty when its draft is gone. */
+  preview: string;
+}
+
+/** The conversation a message belongs to, across folders, oldest first, and the replies being written in it or not gone yet. */
+export function getThread(id: number): Promise<{ messages: ThreadEntry[]; drafts?: ThreadDraft[]; unsent?: ThreadUnsent[] }> {
   return invoke("thread_get", { id });
 }
 

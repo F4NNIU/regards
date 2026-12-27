@@ -1978,6 +1978,12 @@ function handle(cmd: string, args: Args): unknown {
           .filter((d) => !d.sending && messages.some((m) => m.id === d.replying_to && m.thread === message.thread))
           .sort((a, b) => a.updated_at - b.updated_at)
           .map((d) => ({ id: d.id, to: d.to, preview: d.body.split("\n")[0] ?? "", updated_at: d.updated_at })),
+        // And those in the Outbox.
+        unsent: outbox.flatMap((entry) => {
+          const draft = drafts.find((d) => d.id === entry.draft_id);
+          const answers = messages.find((m) => m.id === draft?.replying_to);
+          return draft && answers?.thread === message.thread ? [{ entry, preview: draft.body.split("\n")[0] ?? "" }] : [];
+        }),
       };
     }
     case "message_mark_all_read": {

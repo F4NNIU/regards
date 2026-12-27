@@ -67,6 +67,12 @@ export interface Target {
    * folder too. Not for one message of a conversation (a card's ⋯).
    */
   conversation?: boolean;
+  /**
+   * In a conversation of several messages, Delete says what goes: a card's ⋯
+   * deletes that message, the toolbar the conversation (#546). Absent when
+   * there is only one message to delete.
+   */
+  scope?: "message" | "conversation";
   /** Senders still to screen among them (New senders): Done accepts them first, "accept and Done". */
   accept?: { accountId: string; address: string }[];
 }
@@ -451,7 +457,7 @@ export function messageActions(target: Target, host: ActionHost): Action[] {
   }
   actions.push({
     id: "delete",
-    label: target.disposable ? t("Delete forever") : t("Delete"),
+    label: deleteLabel(target),
     icon: "trash",
     keys: keys.delete,
     shown: true,
@@ -483,8 +489,22 @@ export function messageActions(target: Target, host: ActionHost): Action[] {
   if (inbox !== null && archive !== -1) {
     actions[archive] = { ...actions[archive], label: t("Back to inbox"), icon: "inbox", run: () => move(() => moveMessages(ids, inbox)) };
   }
+  // Their keys act on the whole conversation: not shown beside what acts on one message.
+  if (target.scope === "message") {
+    return actions.map((action) => (COVERS_CONVERSATION.includes(action.id) ? { ...action, keys: [] } : action));
+  }
   return actions;
 }
+
+/** Delete, naming what goes when the conversation has other messages. */
+function deleteLabel({ scope, disposable }: Target): string {
+  if (scope === "message") return disposable ? t("Delete this message forever") : t("Delete this message");
+  if (scope === "conversation") return disposable ? t("Delete the conversation forever") : t("Delete the conversation");
+  return disposable ? t("Delete forever") : t("Delete");
+}
+
+/** What covers the rest of the conversation too from the toolbar or by its key, but not from a card's ⋯. */
+const COVERS_CONVERSATION: ActionId[] = ["archive", "delete", "move", "copy", "junk", "read", "unread"];
 
 /** The shown actions with these ids, in this order. */
 export function choose(actions: Action[], ...ids: ActionId[]): Action[] {

@@ -7,20 +7,8 @@ import { Icon } from "./icons";
 import { appLocale, t } from "./i18n";
 import { serviceError } from "./i18n-daemon";
 
-/**
- * What has not gone out yet: waiting, scheduled, held, failed, or perhaps
- * sent; and what went but could not be saved in Sent. Each entry says what
- * happened and what can be done.
- */
-export function OutboxList({
-  entries,
-  onEdit,
-  onFailed,
-  onSignIn,
-  onPickTime,
-  onUndo,
-}: {
-  entries: OutboxEntry[];
+/** What acting on an entry needs from the window around it. */
+export interface OutboxHost {
   onEdit: (draftId: number) => void;
   onFailed: (error: unknown) => void;
   /** Where to sign an account in again (Settings › Accounts). */
@@ -29,15 +17,33 @@ export function OutboxList({
   onPickTime?: () => Promise<number | null>;
   /** A discarded message can come back as a draft for a while: the undo bar. */
   onUndo?: (undo: UndoInfo) => void;
-}) {
-  // While a message can still be called back, count down to when it goes.
+}
+
+/** The time, kept current while one of these can still be called back: it counts down to when it goes. */
+export function useCountdown(entries: OutboxEntry[]): number {
   const [now, setNow] = useState(() => Date.now());
   const counting = entries.some((entry) => entry.state === "queued" && entry.undo_until > now);
   useEffect(() => {
     if (!counting) return;
+    setNow(Date.now());
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [counting]);
+  return now;
+}
+
+/**
+ * What has not gone out yet: waiting, scheduled, held, failed, or perhaps
+ * sent; and what went but could not be saved in Sent. Each entry says what
+ * happened and what can be done.
+ */
+export function OutboxList({
+  entries,
+  ...host
+}: {
+  entries: OutboxEntry[];
+} & OutboxHost) {
+  const now = useCountdown(entries);
 
   if (entries.length === 0) {
     return (
@@ -52,26 +58,11 @@ export function OutboxList({
       </div>
     );
   }
-  const act = (action: () => Promise<unknown>) => {
-    action().catch(onFailed);
-  };
-  const edit = (entry: OutboxEntry) =>
-    act(async () => {
-      const { draft_id } = await undoSend(entry.id);
-      if (draft_id !== null) onEdit(draft_id);
-    });
-
   return (
     <div className="list-scroll">
       <div className="rows tall">
         <ul aria-label={t("Outbox")}>
-          {entries.map((entry) => {
-            const trouble =
-              entry.state === "failed" || entry.state === "uncertain" || entry.state === "held" || entry.state === "copy_failed";
-            const waiting = entry.state === "held" || scheduled(entry);
-            // Within its undo window (an agent's send waits there to be called back): take it back to Drafts.
-            const callable = entry.state === "queued" && entry.undo_until > now && !scheduled(entry);
-            return (
+          {entries.map((entry) => (
               <li key={entry.id} className="row outbox-row">
                 <div className="row-main">
                   <span className="dot" />
@@ -87,85 +78,106 @@ export function OutboxList({
                         {t("An agent asked to send this")}
                       </span>
                     )}
-                    <span className={trouble ? "outbox-state bad" : "outbox-state"}>{describe(entry, now)}</span>
-                    <span className="outbox-actions">
-                      {waiting && (
-                        <button type="button" className="btn small" onClick={() => act(() => reschedule(entry.id, null))}>
-                          {t("Send now")}
-                        </button>
-                      )}
-                      {waiting && onPickTime && (
-                        <button
-                          type="button"
-                          className="btn small"
-                          onClick={() =>
-                            act(async () => {
-                              const time = await onPickTime();
-                              if (time !== null) await reschedule(entry.id, time);
-                            })
-                          }
-                        >
-                          {t("Change time…")}
-                        </button>
-                      )}
-                      {(waiting || entry.state === "failed" || (entry.state === "queued" && entry.attempts > 0)) && (
-                        <button type="button" className="btn small" onClick={() => edit(entry)}>
-                          {t("Edit")}
-                        </button>
-                      )}
-                      {callable && (
-                        <button type="button" className="btn small primary" onClick={() => act(() => undoSend(entry.id))}>
-                          {t("Call it back")}
-                        </button>
-                      )}
-                      {signedOut(entry) && onSignIn && (
-                        <button type="button" className="btn small primary" onClick={onSignIn}>
-                          {t("Sign in again")}
-                        </button>
-                      )}
-                      {entry.state === "failed" && (
-                        <button
-                          type="button"
-                          className="btn small"
-                          onClick={() =>
-                            act(async () => {
-                              const result = await dismissOutbox(entry.id);
-                              if (result.undo) onUndo?.(result.undo);
-                            })
-                          }
-                        >
-                          {t("Discard")}
-                        </button>
-                      )}
-                      {entry.state === "copy_failed" && (
-                        <>
-                          <button type="button" className="btn small" onClick={() => act(() => copyAgain(entry.id))}>
-                            {t("Try again")}
-                          </button>
-                          <button type="button" className="btn small" onClick={() => act(() => dismissOutbox(entry.id))}>
-                            {t("Don't keep a copy")}
-                          </button>
-                        </>
-                      )}
-                      {entry.state === "uncertain" && (
-                        <>
-                          <button type="button" className="btn small" onClick={() => act(() => sendAgain(entry.id))}>
-                            {t("Send again")}
-                          </button>
-                          <button type="button" className="btn small" onClick={() => act(() => dismissOutbox(entry.id))}>
-                            {t("It was sent")}
-                          </button>
-                        </>
-                      )}
-                    </span>
+                    <OutboxStatus entry={entry} now={now} {...host} />
                   </span>
                 </div>
               </li>
-            );
-          })}
+          ))}
         </ul>
       </div>
     </div>
+  );
+}
+
+/** What happened to an entry, and what can be done: in the Outbox, and in the conversation it answers. */
+export function OutboxStatus({ entry, now, onEdit, onFailed, onSignIn, onPickTime, onUndo }: { entry: OutboxEntry; now: number } & OutboxHost) {
+  const act = (action: () => Promise<unknown>) => {
+    action().catch(onFailed);
+  };
+  const edit = (entry: OutboxEntry) =>
+    act(async () => {
+      const { draft_id } = await undoSend(entry.id);
+      if (draft_id !== null) onEdit(draft_id);
+    });
+
+  const trouble = entry.state === "failed" || entry.state === "uncertain" || entry.state === "held" || entry.state === "copy_failed";
+  const waiting = entry.state === "held" || scheduled(entry);
+  // Within its undo window (an agent's send waits there to be called back): take it back to Drafts.
+  const callable = entry.state === "queued" && entry.undo_until > now && !scheduled(entry);
+  return (
+    <>
+      <span className={trouble ? "outbox-state bad" : "outbox-state"}>{describe(entry, now)}</span>
+      <span className="outbox-actions">
+        {waiting && (
+          <button type="button" className="btn small" onClick={() => act(() => reschedule(entry.id, null))}>
+            {t("Send now")}
+          </button>
+        )}
+        {waiting && onPickTime && (
+          <button
+            type="button"
+            className="btn small"
+            onClick={() =>
+              act(async () => {
+                const time = await onPickTime();
+                if (time !== null) await reschedule(entry.id, time);
+              })
+            }
+          >
+            {t("Change time…")}
+          </button>
+        )}
+        {(waiting || entry.state === "failed" || (entry.state === "queued" && entry.attempts > 0)) && (
+          <button type="button" className="btn small" onClick={() => edit(entry)}>
+            {t("Edit")}
+          </button>
+        )}
+        {callable && (
+          <button type="button" className="btn small primary" onClick={() => act(() => undoSend(entry.id))}>
+            {t("Call it back")}
+          </button>
+        )}
+        {signedOut(entry) && onSignIn && (
+          <button type="button" className="btn small primary" onClick={onSignIn}>
+            {t("Sign in again")}
+          </button>
+        )}
+        {entry.state === "failed" && (
+          <button
+            type="button"
+            className="btn small"
+            onClick={() =>
+              act(async () => {
+                const result = await dismissOutbox(entry.id);
+                if (result.undo) onUndo?.(result.undo);
+              })
+            }
+          >
+            {t("Discard")}
+          </button>
+        )}
+        {entry.state === "copy_failed" && (
+          <>
+            <button type="button" className="btn small" onClick={() => act(() => copyAgain(entry.id))}>
+              {t("Try again")}
+            </button>
+            <button type="button" className="btn small" onClick={() => act(() => dismissOutbox(entry.id))}>
+              {t("Don't keep a copy")}
+            </button>
+          </>
+        )}
+        {entry.state === "uncertain" && (
+          <>
+            <button type="button" className="btn small" onClick={() => act(() => sendAgain(entry.id))}>
+              {t("Send again")}
+            </button>
+            <button type="button" className="btn small" onClick={() => act(() => dismissOutbox(entry.id))}>
+              {t("It was sent")}
+            </button>
+          </>
+        )}
+      </span>
+    </>
   );
 }
 

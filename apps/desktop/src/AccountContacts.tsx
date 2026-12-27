@@ -39,6 +39,9 @@ const hostOf = (url: string) => {
   }
 };
 
+/** The server in an address as typed, `https://` or not: its host and port. */
+const serverOf = (address: string) => hostOf(address.includes("://") ? address : `https://${address}`);
+
 /** The domain of a mail address. */
 const domainOf = (address: string) => address.slice(address.lastIndexOf("@") + 1);
 
@@ -439,12 +442,13 @@ function ConnectFlow({
   const [chosen, setChosen] = useState<string[]>([]);
   const [busy, setBusy] = useState<"finding" | "connecting" | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // Its own password: a new one typed, else the one kept (when there is one).
-  const needsPassword = which === "own" && !password && !source?.own_password;
   const domain = domainOf(account.email);
   // A mail address looks the server up from the account; anything else is the server.
   const typed = address.trim();
   const url = typed.includes("@") ? "" : typed;
+  // Its own password: a new one typed, else the one kept, for the server it was given for.
+  const kept = Boolean(source?.own_password && url && serverOf(url) === serverOf(source.url));
+  const needsPassword = which === "own" && !password && !kept;
   const login = (at: string) => ({
     accountId: account.id,
     url: at,
@@ -630,7 +634,7 @@ function ConnectFlow({
               <SecretInput
                 value={password}
                 onChange={setPassword}
-                placeholder={source?.own_password ? t("Leave empty to keep the saved one") : undefined}
+                placeholder={kept ? t("Leave empty to keep the saved one") : undefined}
                 autoComplete="current-password"
               />
               <span className="muted small">{t("iCloud and Fastmail want an app password, made in the account's security settings.")}</span>
@@ -649,7 +653,7 @@ function ConnectFlow({
       <p aria-live="polite" className={error ? "form-status error" : "form-status"}>
         {busy === "finding"
           ? url
-            ? t("Asking {host} for its address books…", { host: hostOf(url.includes("://") ? url : `https://${url}`) })
+            ? t("Asking {host} for its address books…", { host: serverOf(url) })
             : t("Looking up {domain}: known providers, then .well-known/carddav, then DNS.", { domain })
           : error}
       </p>
