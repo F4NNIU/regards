@@ -95,7 +95,7 @@ export function ComposerWindow({ draftId }: { draftId: number }) {
         (templates) =>
           new Promise<Template | null>((resolve) => {
             const hasText = written.html.replace(/<[^>]*>/g, "").trim() !== "";
-            const name = written.subject.trim() || "Untitled";
+            const name = written.subject.trim() || t("Untitled");
             const keep: MenuEntry[] = hasText
               ? [
                   {

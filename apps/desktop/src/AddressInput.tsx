@@ -19,7 +19,7 @@ import { usePrefs } from "./prefs";
 import { fieldText, isAddress, marked, pastedList, splitTyped, typingStart, withAdded } from "./recipients";
 import { RECIPIENT_ORDER, recipientKey, type RecipientDrag, type RecipientField } from "./recipientMoves";
 import type { RecipientDragState } from "./useRecipientDrag";
-import { t } from "./i18n";
+import { t, tn } from "./i18n";
 import { composing } from "./ime";
 
 /**
@@ -339,7 +339,7 @@ export function AddressInput({
               type="button"
               tabIndex={-1}
               className="address-chip-remove"
-              aria-label={`Remove ${named}`}
+              aria-label={t("Remove {name}", { name: named })}
               // The typing keeps the focus.
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => remove(at)}
@@ -414,7 +414,7 @@ export function AddressInput({
                     tabIndex={-1}
                     className="address-suggestion-forget"
                     title={t("Don't suggest (Shift+Delete)")}
-                    aria-label={`Don't suggest ${person.name || person.address}`}
+                    aria-label={t("Don't suggest {name}", { name: person.name || person.address || "" })}
                     onClick={(event) => {
                       event.stopPropagation();
                       forget(person);
@@ -429,7 +429,7 @@ export function AddressInput({
         </ul>
       )}
       <span className="sr-only" aria-live="polite">
-        {shown ? `${suggestions.length} ${suggestions.length === 1 ? "person" : "people"} suggested` : ""}
+        {shown ? tn(suggestions.length, "1 person suggested", "{count} people suggested") : ""}
       </span>
     </span>
   );
