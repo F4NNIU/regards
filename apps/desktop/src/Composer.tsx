@@ -45,7 +45,7 @@ import {
   toEditorHtml,
   toStoredHtml,
 } from "./images";
-import { type Template, type Written, useTemplateOnDraft } from "./templates";
+import { type Template, type Written, putTemplateOnDraft } from "./templates";
 import { keepWindow } from "./background";
 import { fileKind, fileSize, laterDate } from "./format";
 import { Icon } from "./icons";
@@ -455,6 +455,7 @@ export function Composer({
   const needsAddress = draft ? draft.to.length === 0 : false;
   useEffect(() => {
     if (draftKey !== undefined && needsAddress) toField.current?.focus();
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- the last address taken out must not move the focus
   }, [draftKey]);
 
   /** Save now if anything changed since the last save. */
@@ -633,7 +634,7 @@ export function Composer({
     let images: DraftImage[] = [];
     if (template.files.length > 0) {
       try {
-        setDraft(await useTemplateOnDraft(draft.id, template.id));
+        setDraft(await putTemplateOnDraft(draft.id, template.id));
         if (template.files.some((file) => file.inline)) images = await draftImages(draft.id);
       } catch (failure) {
         setError(String(failure));

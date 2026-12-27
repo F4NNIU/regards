@@ -181,8 +181,8 @@ function load(): Prefs {
     const saved = JSON.parse(window.localStorage.getItem(KEY) ?? "null") as Partial<Prefs> | null;
     return {
       ...DEFAULT_PREFS,
-      ...(saved ?? {}),
-      grouped: { ...DEFAULT_PREFS.grouped, ...(saved?.grouped ?? {}) },
+      ...saved,
+      grouped: { ...DEFAULT_PREFS.grouped, ...saved?.grouped },
     };
   } catch {
     return DEFAULT_PREFS;

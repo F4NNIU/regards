@@ -38,7 +38,7 @@ for (const found of protocol.matchAll(/((?:^#\[.*\]\n)*)^pub (struct|enum) (\w+)
       const [, notes, own, type] = field;
       if (/\bflatten\b/.test(notes)) open = true;
       const sent = /rename = "([^"]+)"/.exec(notes)?.[1] ?? own;
-      fields.set(sent, { maybe: /^Option</.test(type) || /skip_serializing_if/.test(notes) });
+      fields.set(sent, { maybe: type.startsWith("Option<") || /skip_serializing_if/.test(notes) });
     }
     structs.set(name, { fields, open });
   } else if (/rename_all = "snake_case"/.test(attributes) && !/tag = |untagged/.test(attributes) && !/[({]/.test(body.replace(/#\[.*\]/g, ""))) {

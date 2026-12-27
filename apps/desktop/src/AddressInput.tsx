@@ -22,6 +22,13 @@ import type { RecipientDragState } from "./useRecipientDrag";
 import { t, tn } from "./i18n";
 import { composing } from "./ime";
 
+/** Those not `taken` yet (addresses, comma-separated): the contacts first, then the rest, each in the daemon's order. */
+function fresh(found: Suggested[], taken: string): Suggested[] {
+  const seen = new Set(taken.split(","));
+  const kept = found.filter((person) => !seen.has(person.address?.toLowerCase() ?? ""));
+  return [...kept.filter((person) => person.contact), ...kept.filter((person) => !person.contact)];
+}
+
 /**
  * A To, Cc or Bcc field: its people as chips, then what is being typed, with
  * people suggested as it is typed (those the account writes to first), not
@@ -104,12 +111,6 @@ export function AddressInput({
   const query = suggesting ? draft.trim() : "";
   const taken = [...people, ...parseRecipients(besides)].map((person) => person.address?.toLowerCase() ?? "");
   const takenKey = taken.join(",");
-  // Those from the contacts first, then the rest, each in the daemon's order.
-  const fresh = (found: Suggested[]) => {
-    const seen = new Set(takenKey.split(","));
-    const kept = found.filter((person) => !seen.has(person.address?.toLowerCase() ?? ""));
-    return [...kept.filter((person) => person.contact), ...kept.filter((person) => !person.contact)];
-  };
 
   useEffect(() => {
     if (!open || !query) {
@@ -121,7 +122,7 @@ export function AddressInput({
       suggestPeople(query, accountId).then(
         (found) => {
           if (!current) return;
-          setSuggestions(fresh(found).slice(0, 8));
+          setSuggestions(fresh(found, takenKey).slice(0, 8));
           setActive(0);
         },
         () => current && setSuggestions([]),
@@ -131,7 +132,6 @@ export function AddressInput({
       current = false;
       window.clearTimeout(timer);
     };
-    // `fresh` reads `takenKey` alone.
   }, [open, query, accountId, takenKey]);
 
   const shown = open && suggestions.length > 0;
@@ -156,7 +156,7 @@ export function AddressInput({
     const text = draft.trim();
     if (!suggesting || isAddress(text) || /<[^<>]*>/.test(text)) return commit();
     const asked = written.current;
-    const best = fresh(await suggestPeople(text, accountId).catch(() => []))[0];
+    const best = fresh(await suggestPeople(text, accountId).catch(() => []), takenKey)[0];
     // Typing went on meanwhile: that wins.
     if (written.current !== asked) return;
     if (best) pick(best);

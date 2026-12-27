@@ -260,7 +260,7 @@ function rules(): CSSStyleSheet | null {
     // Without constructed style sheets, one of the app's own.
     for (const found of Array.from(document.styleSheets)) {
       try {
-        found.cssRules;
+        void found.cssRules;
         sheet = found;
         break;
       } catch {

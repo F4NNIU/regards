@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
   AGENT_APPS,
   type AgentApp,
@@ -121,7 +121,10 @@ export function ConnectDialog({
     return () => window.clearInterval(timer);
   }, []);
 
-  const here: ConnectId[] = found ? AGENT_APPS.filter((app) => isFound(app, settings, found)).map((app) => app.id) : [];
+  const here = useMemo<ConnectId[]>(
+    () => (found ? AGENT_APPS.filter((app) => isFound(app, settings, found)).map((app) => app.id) : []),
+    [found, settings],
+  );
 
   // The first tab when something was found there, and the asked-for card is in it.
   useEffect(() => {
