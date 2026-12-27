@@ -244,12 +244,20 @@ pub(crate) fn spawn_all(state: Arc<State>) {
     });
 }
 
-/// Sync an account in the background; once a sync succeeds, keep a push
-/// connection open for it.
+/// Sync an account in the background, then keep a push connection open for
+/// it. Also when this sync failed (Regards started before the network was up,
+/// say): the push connection is what tries again until the server answers,
+/// and it catches up then ([`crate::push`]).
 pub(crate) fn spawn_one(state: Arc<State>, account_id: String) {
     tokio::spawn(async move {
-        if let Some(Ok(_)) = sync_account(&state, &account_id).await {
-            state.watchers.start(&state, &account_id);
+        let outcome = sync_account(&state, &account_id).await;
+        if let Some(Err(SyncError::NoAccount)) = outcome {
+            return;
+        }
+        state.watchers.start(&state, &account_id);
+        if let Some(Ok(_)) = outcome {
+            // One already there may be waiting to try again (signed in again).
+            state.watchers.reconnect_now();
             state.backfills.start(&state, &account_id);
         }
     });
