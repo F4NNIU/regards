@@ -50,6 +50,9 @@ pub enum ImapError {
     LoginDisabled,
     #[error("unexpected server behaviour: {0}")]
     Protocol(String),
+    /// It hung up in the middle: what was asked may be asked again.
+    #[error("unexpected server behaviour: the server closed the connection")]
+    Closed,
     /// The server answered NO or BAD to one command; the connection goes on.
     #[error("unexpected server behaviour: {0}")]
     Refused(String),

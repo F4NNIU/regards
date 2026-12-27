@@ -38,15 +38,20 @@ impl Backfills {
             return;
         }
         let (stop, stopped) = watch::channel(false);
-        stops.insert(account_id.to_owned(), stop);
+        stops.insert(account_id.to_owned(), stop.clone());
         let (state, account_id) = (Arc::clone(state), account_id.to_owned());
+        let running = Running {
+            state: Arc::clone(&state),
+            account_id: account_id.clone(),
+            stop,
+        };
         tokio::spawn(async move {
+            let _running = running;
             match run(&state, &account_id, stopped).await {
                 Ok(0) => {}
                 Ok(added) => tracing::info!(account = %account_id, added, "older mail fetched"),
                 Err(error) => tracing::warn!(account = %account_id, %error, "fetching older mail stopped"),
             }
-            state.backfills.lock().remove(&account_id);
         });
     }
 
@@ -64,6 +69,26 @@ impl Backfills {
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, watch::Sender<bool>>> {
         self.stops.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+/// An account's place in [`Backfills::stops`], given up when its task ends,
+/// however it does; one started since keeps its own.
+struct Running {
+    state: Arc<State>,
+    account_id: String,
+    stop: watch::Sender<bool>,
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let mut stops = self.state.backfills.lock();
+        if stops
+            .get(&self.account_id)
+            .is_some_and(|stop| stop.same_channel(&self.stop))
+        {
+            stops.remove(&self.account_id);
+        }
     }
 }
 

@@ -424,7 +424,7 @@ fn is_change(data: &Data<'_>) -> bool {
 
 fn stream_error(error: StreamError<imap_next::client::Error>) -> ImapError {
     match error {
-        StreamError::Closed => ImapError::Protocol("the server closed the connection".into()),
+        StreamError::Closed => ImapError::Closed,
         StreamError::Io(error) => ImapError::Connect(format!("connection lost: {error}")),
         StreamError::Tls(error) => ImapError::Tls(error.to_string()),
         // Never include the discarded bytes: they may contain mail.
