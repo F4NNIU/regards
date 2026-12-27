@@ -154,7 +154,7 @@ describe("an open card", () => {
 // A card's ⋯ is about that one message, whatever else the conversation holds (#546).
 describe("a card of a conversation of several messages", () => {
   const inThread = (otherFolder: boolean) => {
-    const actionsFor = vi.fn((_: Target) => []);
+    const actionsFor = vi.fn<(target: Target) => never[]>(() => []);
     const { container } = render(
       <ThreadMessage
         entry={entry}
