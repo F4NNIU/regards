@@ -561,6 +561,7 @@ export const FR: Record<string, Entry> = {
   "Top results": "Meilleurs résultats",
   "Trash": "Corbeille",
   "Try again": "Réessayer",
+  "Your mail server could not confirm who sent it.": "Votre serveur de messagerie n’a pas pu confirmer qui l’a envoyé.",
   "Two days after": "Deux jours après",
   "Type a command, or “go to”": "Tapez une commande, ou « aller à »",
   "Type a folder name": "Tapez un nom de dossier",

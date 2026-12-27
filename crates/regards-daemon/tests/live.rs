@@ -4471,11 +4471,17 @@ async fn live_a_senders_remote_images_load_once_the_person_allows_them() {
         <p>Sale <img src=\"https://shop.example/banner.png\" alt=\"banner\"> \
         <a href=\"https://shop.example/sale?id=3&amp;utm_source=news&amp;fbclid=x\">See it</a></p>\r\n";
     seed.append(b"INBOX", &[], sale).await.unwrap();
+    // The same, but the server found that someone else sent it.
+    let forged = String::from_utf8_lossy(sale).replace("Subject: Sale", "Subject: Forged");
+    let forged = format!("Authentication-Results: mx.example.test; dmarc=fail header.from=shop.example\r\n{forged}");
+    seed.append(b"INBOX", &[], forged.as_bytes()).await.unwrap();
     seed.logout().await;
     let (_temp, mut desktop, account, inbox, handle) = daemon_with_account(&live).await;
-    let id = loop {
-        if let Some(message) = messages(&mut desktop, inbox).await.messages.first() {
-            break message.id;
+    let (id, forged) = loop {
+        let listed = messages(&mut desktop, inbox).await.messages;
+        let named = |subject: &str| listed.iter().find(|message| message.subject == subject).map(|m| m.id);
+        if let (Some(sale), Some(forged)) = (named("Sale"), named("Forged")) {
+            break (sale, forged);
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     };
@@ -4519,6 +4525,23 @@ async fn live_a_senders_remote_images_load_once_the_person_allows_them() {
     let html: MessageHtml = desktop.call(methods::MESSAGE_HTML, shown(false)).await.unwrap();
     assert_eq!(html.blocked_remote, 0);
     assert!(html.html.contains("https://shop.example/banner.png"), "{}", html.html);
+    // Not for the message that only claims to be theirs.
+    let detail: MessageDetail = desktop
+        .call(methods::MESSAGE_GET, MessageRef { id: forged })
+        .await
+        .unwrap();
+    assert!(detail.sender_unconfirmed && !detail.images_from_sender);
+    let html: MessageHtml = desktop
+        .call(
+            methods::MESSAGE_HTML,
+            MessageHtmlParams {
+                id: forged,
+                ..shown(false)
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(html.blocked_remote, 1);
     let listed: SenderImagesResult = desktop
         .call(
             methods::SENDER_IMAGES,

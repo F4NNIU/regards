@@ -497,6 +497,7 @@ export function ThreadMessage({
   const [fromSender, setFromSender] = useState<boolean | null>(null);
   const trusted = fromSender ?? ready?.images_from_sender === true;
   const [imagesError, setImagesError] = useState<string | null>(null);
+  const unconfirmed = ready?.sender_unconfirmed === true;
   const address = message.from?.address ?? null;
   const domain = address?.includes("@") ? `@${address.split("@")[1].toLowerCase()}` : null;
   const alwaysFrom = (who: string) => {
@@ -568,7 +569,7 @@ export function ThreadMessage({
     if (ready?.has_html && ready.remote_images > 0 && !allowRemote && !trusted) {
       extra.push({ label: t("Load remote images"), icon: "image", onSelect: () => setAllowRemote(true) });
     }
-    if (ready?.has_html && ready.remote_images > 0 && address && !trusted) {
+    if (ready?.has_html && ready.remote_images > 0 && address && !trusted && !unconfirmed) {
       extra.push({ label: t("Always load images from {address}", { address }), icon: "image", onSelect: () => alwaysFrom(address) });
       if (domain) extra.push({ label: t("Always load images from anyone at {domain}", { domain: domain.slice(1) }), icon: "image", onSelect: () => alwaysFrom(domain) });
     }
@@ -697,11 +698,12 @@ export function ThreadMessage({
                     "1 remote image is blocked. It can tell the sender you opened this message.",
                     "{count} remote images are blocked. They can tell the sender you opened this message.",
                   )}
+                  {unconfirmed && ` ${t("Your mail server could not confirm who sent it.")}`}
                 </span>
                 <button type="button" className="btn small" onClick={() => setAllowRemote(true)}>
                   {t("Load once")}
                 </button>
-                {address && (
+                {address && !unconfirmed && (
                   <button type="button" className="btn small" title={t("Images from {address} load from now on", { address })} onClick={() => alwaysFrom(address)}>
                     {t("Always from this sender")}
                   </button>

@@ -16,7 +16,7 @@
 2. **Crash reports are opt-in.** Shown on first crash, with a preview of what is sent. Reports are scrubbed of email content, addresses and tokens, and go to a self-hosted or privacy-respecting endpoint. Local logs never contain message bodies or secrets, and they rotate.
 3. **Local-first by default.** Mail, contacts, classification, rules, search indexes and agent audit logs stay on the device. The free tier makes **no network calls except** to the user's mail, contact and calendar providers, the update check (which can be disabled), and services the user explicitly enables.
 4. **Reading privacy:**
-   - Remote images are blocked by default (per-sender allow-list).
+   - Remote images are blocked by default (per-sender allow-list). The list does not apply to a message whose sender the receiving server could not confirm (its `Authentication-Results`: DMARC, else an aligned DKIM or SPF pass). A server that says nothing of it changes nothing: the list then applies as the person set it.
    - Link tracking parameters can be stripped (optional).
    - No read receipts or tracking pixels in mail we send.
 5. **AI:**

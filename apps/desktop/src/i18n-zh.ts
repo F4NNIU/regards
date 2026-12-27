@@ -544,6 +544,7 @@ export const ZH: Record<string, Entry> = {
   "Top results": "最佳结果",
   "Trash": "废纸篓",
   "Try again": "重试",
+  "Your mail server could not confirm who sent it.": "你的邮件服务器无法确认发件人的身份。",
   "Two days after": "两天后",
   "Type a command, or “go to”": "输入命令，或输入“转到”",
   "Type a folder name": "输入文件夹名称",
