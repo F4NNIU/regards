@@ -539,7 +539,7 @@ async fn at_triage_agents_write_drafts_and_sort_senders() {
 }
 
 #[tokio::test]
-async fn agents_are_kept_to_a_pace_and_to_a_few_requests_waiting() {
+async fn agents_are_kept_to_a_pace_however_often_they_connect() {
     let world = World::new(DEFAULT_LATE_SEND_GRACE).await;
     let Running {
         endpoint,
@@ -573,6 +573,20 @@ async fn agents_are_kept_to_a_pace_and_to_a_few_requests_waiting() {
     );
     assert_eq!(refused.code, codes::RATE_LIMITED);
     assert!(refused.data.unwrap()["retry_after_ms"].as_u64().unwrap() <= 1_000);
+    // Another connection does not start over: each `regards` command is one.
+    // (Within the second one more change comes free, so several are asked.)
+    let mut again = Client::connect(&endpoint, ClientKind::Cli).await.unwrap();
+    let mut made = 0;
+    for n in 31..41 {
+        match again
+            .call::<_, DraftView>(methods::DRAFT_CREATE, new_draft(&account.id, n))
+            .await
+        {
+            Ok(_) => made += 1,
+            refused => assert_eq!(refusal(refused).code, codes::RATE_LIMITED),
+        }
+    }
+    assert!(made < 5, "{made} of 10 more changes went through");
     // Reading goes on, and the app is never limited.
     let _: DraftListResult = agent
         .call(methods::DRAFT_LIST, DraftListParams { account_id: None })
@@ -584,8 +598,25 @@ async fn agents_are_kept_to_a_pace_and_to_a_few_requests_waiting() {
             .await
             .unwrap();
     }
+    handle.abort();
+}
 
-    // At most 20 requests wait for the person at once.
+#[tokio::test]
+async fn at_most_twenty_requests_of_agents_wait_for_the_person() {
+    let world = World::new(DEFAULT_LATE_SEND_GRACE).await;
+    let Running {
+        endpoint,
+        mut desktop,
+        handle,
+    } = world.start().await;
+    let account = world.add_account(&mut desktop).await;
+    set(&mut desktop, &account.id, AgentAccess::Send).await;
+    for n in 0..21 {
+        let _: DraftView = desktop
+            .call(methods::DRAFT_CREATE, new_draft(&account.id, n))
+            .await
+            .unwrap();
+    }
     let drafts: DraftListResult = desktop
         .call(methods::DRAFT_LIST, DraftListParams { account_id: None })
         .await

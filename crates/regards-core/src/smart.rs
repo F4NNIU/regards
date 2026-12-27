@@ -140,7 +140,19 @@ impl Screening {
 /// address or a domain.
 pub fn domain_key(address: &str) -> Option<String> {
     let domain = address.trim().rsplit_once('@')?.1.trim().to_ascii_lowercase();
-    (!domain.is_empty() && !domain.contains(char::is_whitespace)).then(|| format!("@{domain}"))
+    let label = |label: &str| !label.is_empty() && label.chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_'));
+    domain.split('.').all(label).then(|| format!("@{domain}"))
+}
+
+/// The key a choice about `address` is kept under: the address, or the whole
+/// domain for `@example.org`. `None` for something that is neither.
+pub fn sender_key(address: &str) -> Option<String> {
+    let address = address.trim();
+    if address.starts_with('@') {
+        domain_key(address)
+    } else {
+        address.contains('@').then(|| address.to_lowercase())
+    }
 }
 
 /// Why a message is in its section: the rule that placed it.
@@ -279,6 +291,25 @@ pub fn traits_of(values: &HeaderValues<'_>) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_choice_is_kept_for_an_address_or_a_real_domain() {
+        assert_eq!(sender_key(" Ada@Example.org ").as_deref(), Some("ada@example.org"));
+        assert_eq!(sender_key("@Shop.example").as_deref(), Some("@shop.example"));
+        assert_eq!(sender_key("@bücher.example").as_deref(), Some("@bücher.example"));
+        for neither in [
+            "",
+            "ada",
+            "@",
+            "@%",
+            "@a%b.example",
+            "@.example",
+            "@a..example",
+            "@a b.example",
+        ] {
+            assert_eq!(sender_key(neither), None, "{neither:?}");
+        }
+    }
 
     fn headers<'a>(from: &'a str) -> HeaderValues<'a> {
         HeaderValues {

@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { Crash } from "./Crash";
 import { composerWindowDraft } from "./compose";
 import { refreshPhotos } from "./contacts";
 import { ComposerWindow } from "./ComposerWindow";
@@ -9,7 +10,7 @@ import { ThreadWindow } from "./ThreadWindow";
 import { threadWindowMessage } from "./thread-window";
 import { applyTheme, savedTheme } from "./theme";
 import "./styles.css";
-import { spoken, spokenTag } from "./i18n";
+import { spoken, spokenTag, t } from "./i18n";
 import { installTooltips } from "./tooltips";
 
 applyTheme(savedTheme());
@@ -30,4 +31,10 @@ const draftId = composerWindowDraft();
 const threadId = threadWindowMessage();
 // The shell (tray, notifications, dialogs) speaks the window's language too.
 if (draftId === null && threadId === null) invoke("set_language", { language: spoken() }).catch(() => {});
-createRoot(root).render(<StrictMode>{draftId !== null ? <ComposerWindow draftId={draftId} /> : threadId !== null ? <ThreadWindow messageId={threadId} /> : <App />}</StrictMode>);
+createRoot(root).render(
+  <StrictMode>
+    <Crash title={t("This window ran into a problem.")}>
+      {draftId !== null ? <ComposerWindow draftId={draftId} /> : threadId !== null ? <ThreadWindow messageId={threadId} /> : <App />}
+    </Crash>
+  </StrictMode>,
+);

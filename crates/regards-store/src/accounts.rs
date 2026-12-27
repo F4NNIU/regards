@@ -344,6 +344,7 @@ pub fn delete(tx: &Transaction<'_>, id: &str) -> Result<Option<Account>, StoreEr
         return Ok(None);
     };
     tx.execute("DELETE FROM accounts WHERE id = ?1", [id])?;
+    crate::search::forget_account(tx, id)?;
     Ok(Some(account))
 }
 
