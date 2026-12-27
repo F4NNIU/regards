@@ -565,7 +565,7 @@ impl Session {
                 })
                 .await?;
             ok(&reply, "MOVE")?;
-            return Ok(copy_uid(&reply));
+            return Ok(copy_uid(&reply, uids));
         }
         if !self.has_capability("UIDPLUS") {
             return Err(ImapError::Protocol(
@@ -581,7 +581,7 @@ impl Session {
             })
             .await?;
         ok(&reply, "COPY")?;
-        let moved = copy_uid(&reply);
+        let moved = copy_uid(&reply, uids);
         self.store_flags(uids, true, &[SystemFlag::Deleted]).await?;
         let reply = self
             .conn
@@ -606,7 +606,7 @@ impl Session {
             })
             .await?;
         ok(&reply, "COPY")?;
-        Ok(copy_uid(&reply))
+        Ok(copy_uid(&reply, uids))
     }
 
     /// Delete `uids` of the selected mailbox for good: `\Deleted`, then UID
@@ -818,7 +818,14 @@ pub struct Moved {
     pub uids: Vec<(u32, u32)>,
 }
 
-fn copy_uid(reply: &Reply) -> Option<Moved> {
+/// `asked`: the UIDs the command named. A server cannot have moved more
+/// messages than that, so a longer answer is ignored, before its ranges are
+/// expanded: `1:4294967295` is a short line and 16 GiB of UIDs.
+fn copy_uid(reply: &Reply, asked: &str) -> Option<Moved> {
+    let asked: u64 = uid_ranges(&sequence_set(asked).ok()?)
+        .iter()
+        .map(|(low, high)| u64::from(high - low) + 1)
+        .sum();
     reply
         .untagged
         .iter()
@@ -829,14 +836,26 @@ fn copy_uid(reply: &Reply) -> Option<Moved> {
                 source,
                 destination,
             }) => {
-                let (source, destination) = (expand(source), expand(destination));
-                (source.len() == destination.len()).then(|| Moved {
+                let moved = count(source);
+                (moved == count(destination) && moved <= asked).then(|| Moved {
                     uid_validity: uid_validity.get(),
-                    uids: source.into_iter().zip(destination).collect(),
+                    uids: expand(source).into_iter().zip(expand(destination)).collect(),
                 })
             }
             _ => None,
         })
+}
+
+/// How many UIDs a UID set names, without listing them.
+fn count(set: &UidSet) -> u64 {
+    set.0
+        .as_ref()
+        .iter()
+        .map(|element| match element {
+            UidElement::Single(_) => 1,
+            UidElement::Range(a, b) => u64::from(a.get().abs_diff(b.get())) + 1,
+        })
+        .sum()
 }
 
 /// The UIDs of a UID set, in the order listed (RFC 4315: source and
@@ -858,7 +877,54 @@ fn expand(set: &UidSet) -> Vec<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use imap_types::response::CodeOther;
+    use imap_types::core::Text;
+    use imap_types::response::{CodeOther, StatusBody};
+
+    /// `4,7:8` as the server's reply has it.
+    fn uid_set(text: &str) -> UidSet {
+        let uid = |text: &str| text.parse::<NonZeroU32>().unwrap();
+        let elements: Vec<UidElement> = text
+            .split(',')
+            .map(|part| match part.split_once(':') {
+                Some((a, b)) => UidElement::Range(uid(a), uid(b)),
+                None => UidElement::Single(uid(part)),
+            })
+            .collect();
+        UidSet(elements.try_into().unwrap())
+    }
+
+    /// The answer to a move of `asked`, whose COPYUID names these two sets.
+    fn moved(asked: &str, source: &str, destination: &str) -> Option<Vec<(u32, u32)>> {
+        let status = |code| StatusBody {
+            kind: StatusKind::Ok,
+            code,
+            text: Text::try_from("done").unwrap(),
+        };
+        let reply = Reply {
+            data: vec![],
+            untagged: vec![status(Some(Code::CopyUid {
+                uid_validity: NonZeroU32::new(1).unwrap(),
+                source: uid_set(source),
+                destination: uid_set(destination),
+            }))],
+            done: status(None),
+            skipped: 0,
+        };
+        copy_uid(&reply, asked).map(|moved| moved.uids)
+    }
+
+    #[test]
+    fn where_messages_went_is_believed_only_for_those_moved() {
+        assert_eq!(moved("4,7:8", "4,7:8", "20:22"), Some(vec![(4, 20), (7, 21), (8, 22)]));
+        assert_eq!(
+            moved("4,7:8", "4,8", "20:21"),
+            Some(vec![(4, 20), (8, 21)]),
+            "one was gone"
+        );
+        assert_eq!(moved("4", "4", "20:21"), None, "not one for one");
+        assert_eq!(moved("4", "4:5", "20:21"), None, "more than was asked");
+        assert_eq!(moved("4", "1:4294967295", "1:4294967295"), None, "and never listed");
+    }
 
     #[test]
     fn a_refusals_code_is_named_as_the_server_wrote_it() {
