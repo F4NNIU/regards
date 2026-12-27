@@ -6,6 +6,7 @@ mod logging;
 mod mcp;
 mod on_path;
 mod skill;
+mod terminal;
 mod tools;
 
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};

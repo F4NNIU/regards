@@ -3,6 +3,7 @@
 //! with `--json` it prints the tool's result as is (the same JSON the MCP
 //! server gives), otherwise a short text for people.
 
+use crate::terminal;
 use crate::tools::{self, Kind, Outcome, Tool};
 use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
 use regards_core::agents::Access;
@@ -117,16 +118,17 @@ pub(crate) fn print(tool: &Tool, outcome: &Outcome, as_json: bool) -> ExitCode {
     match outcome {
         Outcome::Done(result) => {
             if as_json {
-                println!("{result}");
+                println!("{}", terminal::json(result));
             } else {
-                println!("{}", human(tool, result));
+                println!("{}", human(tool, &terminal::result(result)));
             }
             ExitCode::SUCCESS
         }
         Outcome::Held(held) => {
             if as_json {
-                println!("{}", json!({ "held": held }));
+                println!("{}", terminal::json(&json!({ "held": held })));
             } else {
+                let held = terminal::result(held);
                 let description = held["description"].as_str().unwrap_or("this");
                 let id = &held["hold_id"];
                 println!(
@@ -140,10 +142,10 @@ pub(crate) fn print(tool: &Tool, outcome: &Outcome, as_json: bool) -> ExitCode {
             if as_json {
                 println!(
                     "{}",
-                    json!({ "error": { "code": code, "message": message, "data": data } })
+                    terminal::json(&json!({ "error": { "code": code, "message": message, "data": data } }))
                 );
             } else {
-                eprintln!("error: {message}");
+                eprintln!("error: {}", terminal::text(message));
             }
             ExitCode::from(match *code {
                 codes::FORBIDDEN => EXIT_NOT_ALLOWED,
