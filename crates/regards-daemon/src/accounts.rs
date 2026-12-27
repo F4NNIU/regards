@@ -566,7 +566,7 @@ pub(crate) fn imap_failure(error: &ImapError) -> AccountCheckFailure {
         ImapError::NotImap(_) => AccountCheckFailure::NotImap,
         ImapError::AuthFailed(_) => AccountCheckFailure::AuthFailed,
         ImapError::LoginDisabled => AccountCheckFailure::LoginDisabled,
-        ImapError::Protocol(_) => AccountCheckFailure::Protocol,
+        ImapError::Protocol(_) | ImapError::Refused(_) => AccountCheckFailure::Protocol,
     }
 }
 
