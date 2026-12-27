@@ -26,9 +26,10 @@ To stop every agent at once, turn agents off in Settings › Agents. While they 
 ## 2. What waits for you
 
 - **Every send**, unless you chose an undo window for the account:
-  - **By default:** an agent's `send` waits in Settings › Agents. You see the draft there, and approve or reject it. Regards sends exactly what you saw: if the draft changes after it was held, it is not sent on that approval.
+  - **By default:** an agent's `send` waits in Settings › Agents. You see the message there as it will be sent, where each link leads and where each file came from, and approve or reject it. Regards sends exactly what you saw: if the draft changes after it was held, it is not sent on that approval.
   - **With an undo window** (Settings › Agents, per account, 10 seconds to 10 minutes): the message waits in the Outbox for that long, and you are told. You can call it back there before it goes; the agent cannot. More than 20 such sends in an hour wait for your approval again.
   - **The same message asked twice** (same recipients, subject and text within a day, as when an agent's run starts over): the second request says so, with what became of the first, and it always waits for your approval, even with an undo window.
+- **Every message with a file an agent added**, even with an undo window.
 - **Changing more than 50 messages at once.**
 - **Deleting for good.**
 - **A suggested voice**: you see it, and approve it, edit it first, or reject it.
@@ -94,7 +95,22 @@ regards search "invoice from:shop" --json  # every command prints JSON with --js
 
 `regards --help` lists the commands. `regards <command> --help` says what each needs and whether it changes mail.
 
-## 5. Ask your agent from Regards
+## 5. What agents can write
+
+On an account at Triage or Send, an agent can start a message, a reply or a forward. It stays a draft until it is sent.
+
+- **Formatted text:** the agent writes Markdown (`--markdown`, or `--markdown-file` for a file): bold, headings, lists, links, tables, code. Regards turns it into a formatted message, with your signature and the quoted message below. `--body` stays plain text, as written.
+- **Changes to a draft:** `regards revise` changes only what the agent gives it. Your signature and the quoted message stay as they are.
+- **Files:** `--attach` adds a file from your computer, and `--attach-from` one from a message in the same account. Over MCP, only files from messages can be added. An agent can take off a file an agent added, never one of yours.
+- **What is refused:** an agent cannot write HTML, which could hide words from you. Regards also removes invisible characters from what it writes, and refuses tall blank stretches.
+
+```sh
+regards write --help   # also reply, forward, revise, attach and detach
+```
+
+If you installed the skill before these came, install it again (§ 4). Over MCP there is nothing to do.
+
+## 6. Ask your agent from Regards
 
 The **Agents** button at the foot of the sidebar opens two tabs:
 
@@ -108,7 +124,7 @@ The **Agents** button at the foot of the sidebar opens two tabs:
 
 You can hide the button from its menu; Settings › Agents shows it again.
 
-## 6. Your voice, and notes about people
+## 7. Your voice, and notes about people
 
 So that agents write like you, and remember who people are:
 

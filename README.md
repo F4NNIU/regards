@@ -11,7 +11,7 @@ Regards is a local-first, open-source email client for **Windows, macOS and Linu
 > - **Reading:** HTML mail in a sandboxed frame with remote images blocked until you allow them, quoted history folded, a dark page in the dark theme; conversations across folders.
 > - **Writing:** formatted text, attachments and pasted images, signatures and templates, send later and undo send, from any of your addresses; mail waits in the Outbox when offline.
 > - **Search** of everything on this device and on the servers.
-> - **Agents:** the `regards` CLI and an MCP server, with per-account access, approvals and an activity log with undo ([docs/agents.md](docs/agents.md)).
+> - **Agents:** the `regards` CLI and an MCP server, with per-account access, approvals and an activity log with undo. Agents write formatted drafts in Markdown, revise them and add files; before you approve one, you see it as it will be sent ([docs/agents.md](docs/agents.md)).
 > - **Desktop:** notifications, a taskbar badge, background mode in the tray, `mailto:` links. Press `?` in the app for the keys.
 >
 > Coming: sending while the computer is off (1.1, [ADR-0019](docs/adr/0019-send-while-off-in-1-1.md)). See the [plan](docs/research/03-independent-implementation-plan.md).
