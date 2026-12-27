@@ -1289,6 +1289,16 @@ function handle(cmd: string, args: Args): unknown {
           provider_name: "Infomaniak",
         };
       }
+      // A domain whose DNS records name a server elsewhere: "hosted" in its name.
+      if (domain.includes("hosted")) {
+        return {
+          source: "dns",
+          imap: { host: "mail.host.example", port: 993, security: "tls" },
+          smtp: { host: "mail.host.example", port: 465, security: "tls" },
+          oauth_only: false,
+          elsewhere: ["mail.host.example"],
+        };
+      }
       return domain.includes(".")
         ? {
             source: "guess",

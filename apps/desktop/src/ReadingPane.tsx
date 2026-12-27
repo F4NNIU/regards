@@ -24,7 +24,7 @@ import type { ListItem } from "./mail";
 import { type Anchor, type MenuEntry, anchorOf } from "./Menu";
 import { MARK_READ_AFTER, STEP_DWELL, getPrefs, usePrefs } from "./prefs";
 import { senderImages, setSenderImages } from "./smart";
-import { asMarkdown, printMessage, printMessages, textParts } from "./messageText";
+import { asMarkdown, goesTo, printMessage, printMessages, textParts } from "./messageText";
 import { rememberOpened } from "./recent-opened";
 import { openUrl } from "./background";
 import { useDark } from "./theme";
@@ -296,7 +296,7 @@ export function ReadingPane({
           {done && (
             <button
               type="button"
-              title={`Done: ${actionTitle(done)}`}
+              title={t("Done: {action}", { action: actionTitle(done) })}
               aria-label={done.label}
               disabled={load.state !== "ready"}
               onClick={() => done.run(null)}
@@ -343,7 +343,7 @@ export function ReadingPane({
                 key={label.id}
                 type="button"
                 className="label-chip"
-                title={`Open ${label.name}`}
+                title={t("Open {name}", { name: label.name })}
                 onClick={() => onLabel?.(label.id)}
               >
                 {label.name}
@@ -485,7 +485,7 @@ export function ThreadMessage({
       }
       if (data && "regardsMailLink" in data) {
         const goes = data.regardsMailLink;
-        setLinkGoes(typeof goes === "string" ? goes.slice(0, 2048) : null);
+        setLinkGoes(typeof goes === "string" ? goesTo(goes).slice(0, 2048) : null);
       }
     };
     window.addEventListener("message", heard);
@@ -649,7 +649,7 @@ export function ThreadMessage({
             type="button"
             className="mail-avatar"
             title={t("About the sender")}
-            aria-label={`About ${personName(message.from)}`}
+            aria-label={t("About {who}", { who: personName(message.from) })}
             onClick={(event) => message.from && onSender(anchorOf(event.currentTarget), message.id, message.from)}
           >
             <Avatar person={message.from} size="sm" />
@@ -688,7 +688,7 @@ export function ThreadMessage({
         {ready && (
           <>
             {finding && <FindBar frame={frame} text={textBody} onClose={() => setFinding(false)} />}
-            {given !== null && <InvitationCard messageId={message.id} onFailed={setImagesError} />}
+            {given !== null && <InvitationCard messageId={message.id} sender={message.from?.address ?? null} onFailed={setImagesError} />}
             {ready.has_html && !showText && ready.remote_images > 0 && !allowRemote && !trusted && (
               <div className="notice images-notice">
                 <Icon name="shield" size={16} />
@@ -783,7 +783,7 @@ function TextBody({
           <a
             key={at}
             href={part.url}
-            title={part.url}
+            title={goesTo(part.url)}
             rel="noreferrer"
             onClick={(event) => {
               // Never in the app's own window: in the browser.

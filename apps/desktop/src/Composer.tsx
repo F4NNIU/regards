@@ -55,7 +55,7 @@ import { useRecipientDrag } from "./useRecipientDrag";
 import { getPrefs } from "./prefs";
 import { serviceError } from "./i18n-daemon";
 import { type CommandId, commandOf, useShortcuts, withKey } from "./shortcuts";
-import { t } from "./i18n";
+import { t, tn } from "./i18n";
 import { composing } from "./ime";
 
 // The editor (Tiptap and ProseMirror) loads when a message is first written.
@@ -429,8 +429,11 @@ export function Composer({
   const changeSignature = async (next: Signature | null) => {
     if (!fields || !draft) return;
     try {
+      const old = currentSignature();
       const put = await signatureToPut(draft.id, next);
-      setFields({ ...fields, html: swapSignatureBlocks(fields.html, currentSignature(), put) });
+      // As the fields are now: what was typed while its pictures were
+      // attached stays.
+      setFields((current) => (current ? { ...current, html: swapSignatureBlocks(current.html, old, put) } : current));
       setSignatureId(next?.id ?? null);
       setEditorKey((key) => key + 1);
     } catch (failure) {
@@ -461,7 +464,7 @@ export function Composer({
     if (!fields || !draft) return false;
     const snapshot = JSON.stringify(fields);
     if (snapshot === saved.current) return true;
-    setStatus("Saving…");
+    setStatus(t("Saving…"));
     try {
       await saveDraft({
         id: draft.id,
@@ -477,7 +480,7 @@ export function Composer({
       // it is, it is kept, not taken for one just started.
       if (snapshot !== initialFields.current) touchDraft(draft.id);
       setUnsaved(false);
-      setStatus("Saved");
+      setStatus(t("Saved"));
       return true;
     } catch (failure) {
       setStatus("");
@@ -556,7 +559,7 @@ export function Composer({
     }
     const invalid = invalidAddresses(everyone);
     if (invalid.length > 0) {
-      setError(`Check ${invalid.length === 1 ? "this address" : "these addresses"}: ${invalid.join(", ")}`);
+      setError(tn(invalid.length, "Check this address: {addresses}", "Check these addresses: {addresses}", { addresses: invalid.join(", ") }));
       return false;
     }
     return true;
@@ -972,7 +975,7 @@ export function Composer({
           type="button"
           className="composer-from-button"
           aria-haspopup="menu"
-          aria-label={`From ${formatRecipients([draft.from])}`}
+          aria-label={t("From {who}", { who: formatRecipients([draft.from]) })}
           title={t("Send from")}
           onClick={(event) => openFrom(event.currentTarget)}
           disabled={locked}
@@ -1162,7 +1165,7 @@ export function Composer({
                 <p className="attachments-head">
                   <Icon name="paperclip" size={15} />
                   <strong>
-                    {files.length} {files.length === 1 ? "attachment" : "attachments"}
+                    {tn(files.length, "1 attachment", "{count} attachments")}
                   </strong>
                   <span className="muted">{fileSize(total)}</span>
                 </p>
@@ -1177,7 +1180,7 @@ export function Composer({
                       <button
                         type="button"
                         className="tile-remove"
-                        aria-label={`Remove ${file.name}`}
+                        aria-label={t("Remove {name}", { name: file.name })}
                         title={t("Remove")}
                         onClick={() => void detach(file.id)}
                       >

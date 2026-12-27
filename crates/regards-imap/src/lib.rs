@@ -50,6 +50,9 @@ pub enum ImapError {
     LoginDisabled,
     #[error("unexpected server behaviour: {0}")]
     Protocol(String),
+    /// The server answered NO or BAD to one command; the connection goes on.
+    #[error("unexpected server behaviour: {0}")]
+    Refused(String),
 }
 
 /// An IMAP server reached over TLS from the first byte (usually port 993).

@@ -144,6 +144,19 @@ fn text(value: &str) -> String {
     out
 }
 
+/// Longest title kept, in characters.
+const MAX_TITLE: usize = 200;
+
+/// An event's title: one line, of a title's length. It goes into the
+/// answer, in the person's name, to whomever the invitation says.
+fn title(value: &str) -> String {
+    let line = value.split_whitespace().collect::<Vec<_>>().join(" ");
+    match line.char_indices().nth(MAX_TITLE) {
+        Some((end, _)) => format!("{}…", line[..end].trim_end()),
+        None => line,
+    }
+}
+
 /// A person named by a `mailto:` address, with its `CN`.
 fn person(line: &Line<'_>) -> Option<Person> {
     let value = line.value.trim();
@@ -232,7 +245,7 @@ pub fn parse(ics: &str) -> Option<Invitation> {
             "METHOD" if at_calendar => invitation.method = line.value.trim().to_ascii_uppercase(),
             "UID" if at_event => invitation.uid = line.value.trim().to_owned(),
             "SEQUENCE" if at_event => invitation.sequence = line.value.trim().parse().unwrap_or(0),
-            "SUMMARY" if at_event => invitation.summary = text(line.value),
+            "SUMMARY" if at_event => invitation.summary = title(&text(line.value)),
             "LOCATION" if at_event => {
                 invitation.location = Some(text(line.value)).filter(|place| !place.trim().is_empty())
             }
@@ -433,6 +446,21 @@ BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:file\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n\
             None
         );
         assert_eq!(parse("not a calendar"), None);
+    }
+
+    #[test]
+    fn a_title_is_one_line_of_a_titles_length() {
+        let titled = |summary: &str| {
+            parse(&format!(
+                "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:a\nSUMMARY:{summary}\nEND:VEVENT\nEND:VCALENDAR"
+            ))
+            .unwrap()
+            .summary
+        };
+        assert_eq!(titled("Lunch\\n\\nPay here:  now"), "Lunch Pay here: now");
+        let long = titled(&"é ".repeat(5_000));
+        assert_eq!(long.chars().count(), MAX_TITLE, "{long}");
+        assert!(long.ends_with("é…"), "{long}");
     }
 
     #[test]

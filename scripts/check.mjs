@@ -51,7 +51,8 @@ const behind = Number(answer("git rev-list --count HEAD..origin/main") ?? 0);
 const noCheck = /^(docs\/|bench\/|spikes\/|scripts\/|\.github\/|\.claude\/|[^/]+\.md$|LICENSE-|\.[a-z]+ignore$|\.editorconfig$|\.gitattributes$|about\.toml$)/;
 const areas = {
   rust: /^(crates\/|apps\/desktop\/src-tauri\/|Cargo\.(toml|lock)$|rust-toolchain\.toml$|rustfmt\.toml$|\.cargo\/)/,
-  desktop: /^apps\/desktop\/(?!src-tauri\/)/,
+  // The app tests its types against the service's.
+  desktop: /^(apps\/desktop\/(?!src-tauri\/)|crates\/regards-ipc\/src\/protocol\.rs$)/,
   licences: /(^|\/)Cargo\.(toml|lock)$|^deny\.toml$/,
   crates: /^(Cargo\.lock|deny\.toml)$/,
   packages: /^apps\/desktop\/package-lock\.json$/,

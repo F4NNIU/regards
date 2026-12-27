@@ -12,7 +12,7 @@ use crate::State;
 use crate::sync::{self, SyncError};
 use regards_core::headers;
 use regards_core::mailbox::Role;
-use regards_imap::{MessageSet, Session};
+use regards_imap::{ImapError, MessageSet, Session};
 use regards_store::mailboxes::{self, Mailbox};
 use regards_store::messages::{self, NewMessage};
 use regards_store::smart;
@@ -81,16 +81,33 @@ async fn run(state: &State, account_id: &str, stopped: watch::Receiver<bool>) ->
             session = Some(sync::login(state, account_id).await?);
         }
         let connection = session.as_mut().expect("signed in above");
-        if folder.role == Some(Role::Inbox) {
-            refresh_traits(state, connection, &folder, &stopped).await?;
+        match complete(state, connection, &folder, &stopped).await {
+            Ok(fetched) => added += fetched,
+            // A folder the server will not open does not hold up the others.
+            Err(SyncError::Imap(ImapError::Refused(reason))) => {
+                tracing::warn!(account = %account_id, mailbox = folder.id, %reason, "older mail of a folder not fetched");
+            }
+            Err(error) => return Err(error),
         }
-        refresh_details(state, connection, &folder, &stopped).await?;
-        added += backfill_folder(state, connection, &folder, &stopped).await?;
     }
     if let Some(session) = session {
         session.logout().await;
     }
     Ok(added)
+}
+
+/// One folder: what older versions stored without, then its older mail.
+async fn complete(
+    state: &State,
+    session: &mut Session,
+    folder: &Mailbox,
+    stopped: &watch::Receiver<bool>,
+) -> Result<usize, SyncError> {
+    if folder.role == Some(Role::Inbox) {
+        refresh_traits(state, session, folder, stopped).await?;
+    }
+    refresh_details(state, session, folder, stopped).await?;
+    backfill_folder(state, session, folder, stopped).await
 }
 
 /// Inbox mail stored before the Smart Inbox read its headers (plan §5.4): its

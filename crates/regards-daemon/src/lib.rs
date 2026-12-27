@@ -117,6 +117,8 @@ pub(crate) struct State {
     pub(crate) store: Store,
     /// Every agent at once: on or off, and sent away (Settings › Agents).
     pub(crate) agents: agents::Gate,
+    /// How much agents may ask, all their connections together.
+    pub(crate) agent_limits: std::sync::Mutex<limits::Limits>,
     /// The credential store, opened on first use so a missing Secret Service
     /// on Linux does not stop the daemon from starting.
     pub(crate) vault: OnceCell<Result<Vault, String>>,
@@ -353,6 +355,7 @@ impl Daemon {
             outbox: sender::Outbox::default(),
             special: special::SpecialFolders::default(),
             scheduler: scheduler::Scheduler::default(),
+            agent_limits: std::sync::Mutex::new(limits::Limits::new()),
             limits,
             late_send_grace,
             copy_retry,

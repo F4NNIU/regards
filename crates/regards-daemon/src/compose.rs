@@ -1656,7 +1656,8 @@ pub(crate) async fn undo(state: &State, params: OutboxRef) -> Result<Value, RpcE
     let id = params.id;
     let taken = state
         .store
-        .write(move |tx| {
+        // On the disk before the person is told: it must not go out after a power cut.
+        .write_durable(move |tx| {
             let entry = outbox::get(tx, id)?;
             let taken = outbox::take_back(tx, id)?;
             if let (Some(_), Some(entry)) = (taken, entry) {
