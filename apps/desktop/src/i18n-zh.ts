@@ -1774,6 +1774,8 @@ export const ZH: Record<string, Entry> = {
   "Write": "写信",
   "A .vcf file for your contacts app: Regards never writes to the server.": "一个供你的联系人应用使用的 .vcf 文件：Regards 从不写入服务器。",
   "Saved": "已保存",
+  "Not saved, so it stays open: {problem}": "未能保存，因此保持打开：{problem}",
+  "Close without saving": "不保存并关闭",
   "Save as .vcf…": "另存为 .vcf…",
   "Mail from {who}": "来自 {who} 的邮件",
   "no notifications": "无通知",

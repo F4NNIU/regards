@@ -44,9 +44,11 @@ import {
   type Queued,
   type SentElsewhere,
   composerWindowOpen,
+  deleteDraft,
   draftFromLink,
   draftWithFiles,
   getDraft,
+  isUntouched,
   newDraft,
   onFilesDrag,
   onFilesDropped,
@@ -253,7 +255,7 @@ export function App() {
     replyingTo?: number | null;
   } | null>(null);
   // Closes the composer as its × does: going to another folder leaves it, saved in Drafts.
-  const closeComposer = useRef<(() => Promise<void>) | null>(null);
+  const closeComposer = useRef<(() => Promise<boolean>) | null>(null);
   const [queued, setQueued] = useState<Queued | null>(null);
   // The assistant: offered once a provider is chosen in Settings; what was asked of it.
   const assistantKind = useAssistantKind();
@@ -556,14 +558,29 @@ export function App() {
   const failed = useCallback((error: unknown) => setNotice(String(error)), []);
   // Shown while it is still failed: sent again or edited, it goes.
   const unsentNow = unsent && outbox.find((entry) => entry.id === unsent.id && (entry.state === "failed" || entry.state === "uncertain"));
+  /**
+   * Show a message in the composer. Another one open there is saved and closed
+   * first, as its × does; when it cannot be saved it stays, and the new one
+   * does not take its place.
+   */
+  const composerId = useRef<number | null>(null);
+  composerId.current = composer?.id ?? null;
+  const openComposer = useCallback(async (next: NonNullable<typeof composer>) => {
+    if (composerId.current !== null && composerId.current !== next.id && (await closeComposer.current?.()) === false) {
+      // One just started, with nothing in it yet, is not left behind in Drafts.
+      if (isUntouched(next.id)) await deleteDraft(next.id).catch(() => undefined);
+      return;
+    }
+    setComposer(next);
+  }, []);
   /** Replies and forwards open in a panel over the conversation; new messages take the whole pane. */
   const startDraft = useCallback(
     (start: Promise<Draft>, mode: "full" | "panel") => {
       start
-        .then((draft) => setComposer({ id: draft.id, mode, accountId: draft.account_id, replyingTo: draft.replying_to }))
+        .then((draft) => openComposer({ id: draft.id, mode, accountId: draft.account_id, replyingTo: draft.replying_to }))
         .catch(failed);
     },
-    [failed],
+    [failed, openComposer],
   );
   // Settings › Composer: replies and forwards open over the conversation, or full size.
   const compose = useCallback((start: Promise<Draft>) => startDraft(start, getPrefs().replyOpens), [startDraft]);
@@ -600,9 +617,10 @@ export function App() {
         showDraft(id);
         return;
       }
-      // Picked again meanwhile: only the last one opens.
-      void closing.then(() => {
-        if (wantedDraft.current === id) showDraft(id);
+      // Picked again meanwhile: only the last one opens. None does while the
+      // one open could not be saved.
+      void closing.then((closed) => {
+        if (closed && wantedDraft.current === id) showDraft(id);
       });
     },
     [openDraftId, showDraft],
@@ -996,7 +1014,7 @@ export function App() {
     setSettings(null);
     if (link.kind === "draft") {
       getDraft(link.id).then(
-        (draft) => setComposer({ id: draft.id, mode: "full" }),
+        (draft) => openComposer({ id: draft.id, mode: "full" }),
         () => setNotice(t("That draft is no longer here.")),
       );
       return;

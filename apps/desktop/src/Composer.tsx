@@ -53,6 +53,7 @@ import { type Anchor, anchorOf, Menu, type MenuEntry, type MenuRequest } from ".
 import { moveRecipient, recipientKey, type RecipientDrag, type RecipientField } from "./recipientMoves";
 import { useRecipientDrag } from "./useRecipientDrag";
 import { getPrefs } from "./prefs";
+import { serviceError } from "./i18n-daemon";
 import { type CommandId, commandOf, useShortcuts, withKey } from "./shortcuts";
 import { t } from "./i18n";
 import { composing } from "./ime";
@@ -106,13 +107,17 @@ export function Composer({
   onMode?: (mode: "full" | "panel") => void;
   /** Go on in a window of its own (saved first), with the subject for its title. */
   onPopOut?: (subject: string) => void;
-  /** Given a way to save what is written now: a window of its own saves before it closes. */
+  /**
+   * Given a way to save what is written now: a window of its own saves before
+   * it closes. False when it could not be saved, and the window must stay.
+   */
   saveRef?: MutableRefObject<(() => Promise<boolean>) | null>;
   /**
    * Given a way to close it as its × does (saved, or let go if untouched),
    * while it is open: the main window closes it on going to another folder.
+   * False when it stays open, because what is written could not be saved.
    */
-  closeRef?: MutableRefObject<(() => Promise<void>) | null>;
+  closeRef?: MutableRefObject<(() => Promise<boolean>) | null>;
   onClose: () => void;
   /** The bin deleted it: offer `undo`, which makes it again. */
   onDiscarded?: (undo: UndoInfo) => void;
@@ -145,6 +150,9 @@ export function Composer({
   const [announcement, setAnnouncement] = useState("");
   const [status, setStatus] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
+  // Asked to close, it could not save what is written: it stays, and offers to close anyway.
+  const [unsaved, setUnsaved] = useState(false);
+  const abandoned = useRef(false);
   // What the daemon asked about before sending (send again to go anyway), and what was asked already.
   const [warnings, setWarnings] = useState<SendCheck[]>([]);
   const asked = useRef<Set<string>>(new Set());
@@ -467,6 +475,7 @@ export function Composer({
       // Written in and kept so: opened again later (from Drafts), closed as
       // it is, it is kept, not taken for one just started.
       if (snapshot !== initialFields.current) touchDraft(draft.id);
+      setUnsaved(false);
       setStatus("Saved");
       return true;
     } catch (failure) {
@@ -483,7 +492,23 @@ export function Composer({
     return () => window.clearTimeout(timer.current);
   }, [fields, flush]);
 
-  const close = useCallback(async () => {
+  /** Save before closing. False: it could not be, and closing would lose what is written. */
+  const settle = useCallback(async (): Promise<boolean> => {
+    // Not loaded yet, there is nothing written to lose.
+    if (abandoned.current || !fields || !draft) return true;
+    const kept = await flush();
+    setUnsaved(!kept);
+    return kept;
+  }, [draft, fields, flush]);
+
+  /** Close, knowing that what was written since the last save is lost. */
+  const closeUnsaved = () => {
+    abandoned.current = true;
+    window.clearTimeout(timer.current);
+    onClose();
+  };
+
+  const close = useCallback(async (): Promise<boolean> => {
     // Started here and closed as it came (Esc after Reply): nothing to keep,
     // nor to put in the server's Drafts. Not loaded yet, it is as it came too.
     const id = draft?.id ?? draftId;
@@ -492,16 +517,17 @@ export function Composer({
       touchDraft(id);
       await deleteDraft(id).catch(() => undefined);
       onClose();
-      return;
+      return true;
     }
-    await flush();
+    if (!(await settle())) return false;
     onClose();
-  }, [draft, draftId, fields, flush, onClose]);
+    return true;
+  }, [draft, draftId, fields, settle, onClose]);
   // Handed over as the fields show, not a moment later (as useEffect may):
   // called in between, the one before would not know what is on screen.
   useLayoutEffect(() => {
-    if (saveRef) saveRef.current = flush;
-  }, [flush, saveRef]);
+    if (saveRef) saveRef.current = settle;
+  }, [settle, saveRef]);
   useLayoutEffect(() => {
     if (!closeRef) return;
     closeRef.current = close;
@@ -1004,7 +1030,7 @@ export function Composer({
               className="icon-btn"
               title={t("Open in a new window")}
               aria-label={t("Open in a new window")}
-              onClick={() => void flush().then(() => onPopOut(fields?.subject ?? ""))}
+              onClick={() => void settle().then((kept) => kept && onPopOut(fields?.subject ?? ""))}
             >
               <Icon name="popOut" size={15} />
             </button>
@@ -1174,7 +1200,12 @@ export function Composer({
           )}
           {error && (
             <p className="composer-note error" role="alert">
-              {error}
+              {unsaved ? t("Not saved, so it stays open: {problem}", { problem: serviceError(error) }) : error}{" "}
+              {unsaved && (
+                <button type="button" className="link" onClick={closeUnsaved}>
+                  {t("Close without saving")}
+                </button>
+              )}
             </p>
           )}
           {tools}

@@ -71,7 +71,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 const open = async () => {
-  const closeRef = createRef<(() => Promise<void>) | null>() as MutableRefObject<(() => Promise<void>) | null>;
+  const closeRef = createRef<(() => Promise<boolean>) | null>() as MutableRefObject<(() => Promise<boolean>) | null>;
   render(
     <Composer
       draftId={draft.id}
@@ -89,7 +89,7 @@ const open = async () => {
 
 const calls = (command: string) => invoked.mock.calls.filter(([name]) => name === command);
 /** The HTML kept when the composer closed. */
-const keptHtml = async (closeRef: MutableRefObject<(() => Promise<void>) | null>) => {
+const keptHtml = async (closeRef: MutableRefObject<(() => Promise<boolean>) | null>) => {
   await act(() => closeRef.current!());
   return (calls("draft_update").at(-1)?.[1] as { draft: { html: string } } | undefined)?.draft.html ?? null;
 };

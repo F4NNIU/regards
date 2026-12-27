@@ -55,13 +55,15 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-type CloseRef = MutableRefObject<(() => Promise<void>) | null>;
+type CloseRef = MutableRefObject<(() => Promise<boolean>) | null>;
+type SaveRef = MutableRefObject<(() => Promise<boolean>) | null>;
 
-const composer = (closeRef: CloseRef, onClose: () => void) => (
+const composer = (closeRef: CloseRef, onClose: () => void, saveRef?: SaveRef) => (
   <Composer
     draftId={draft.id}
     mode="full"
     closeRef={closeRef}
+    saveRef={saveRef}
     onClose={onClose}
     onQueued={() => {}}
     pickSendTime={() => Promise.resolve(null)}
@@ -70,11 +72,12 @@ const composer = (closeRef: CloseRef, onClose: () => void) => (
 );
 
 const open = async () => {
-  const closeRef = createRef<(() => Promise<void>) | null>() as CloseRef;
+  const closeRef = createRef<(() => Promise<boolean>) | null>() as CloseRef;
+  const saveRef: SaveRef = { current: null };
   const onClose = vi.fn();
-  render(composer(closeRef, onClose));
+  render(composer(closeRef, onClose, saveRef));
   await screen.findByDisplayValue("Garden plot");
-  return { closeRef, onClose };
+  return { closeRef, saveRef, onClose };
 };
 
 const calls = (command: string) => invoked.mock.calls.filter(([name]) => name === command);
@@ -125,7 +128,7 @@ describe("closing the composer from the main window", () => {
     // Without act, which runs every effect before the test goes on.
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", false);
     try {
-      const closed = new Promise<void>((resolve, reject) => {
+      const closed = new Promise<boolean>((resolve, reject) => {
         const shown = new MutationObserver(() => {
           if (![...host.querySelectorAll("input")].some((input) => input.value === draft.subject)) return;
           shown.disconnect();
@@ -142,6 +145,52 @@ describe("closing the composer from the main window", () => {
       host.remove();
       vi.unstubAllGlobals();
     }
+  });
+
+  describe("when what was written cannot be saved", () => {
+    const failing = async () => {
+      const opened = await open();
+      invoked.mockImplementation((command: string) =>
+        command === "draft_update"
+          ? Promise.reject("too many recipients")
+          : command in replies
+            ? Promise.resolve(replies[command])
+            : Promise.reject(new Error(`not here: ${command}`)),
+      );
+      fireEvent.change(screen.getByLabelText("Subject"), { target: { value: "Garden plot, Saturday" } });
+      return opened;
+    };
+
+    it("stays open, with what was written, and says why", async () => {
+      const { closeRef, onClose } = await failing();
+      let closed: boolean | undefined;
+      await act(async () => {
+        closed = await closeRef.current!();
+      });
+      expect(closed).toBe(false);
+      expect(onClose).not.toHaveBeenCalled();
+      expect(screen.getByDisplayValue("Garden plot, Saturday")).toBeTruthy();
+      expect(screen.getByRole("alert").textContent).toContain("too many recipients");
+    });
+
+    it("closes once it can be saved again", async () => {
+      const { closeRef, onClose } = await failing();
+      await act(() => closeRef.current!());
+      invoked.mockImplementation((command: string) => Promise.resolve(replies[command]));
+      await act(() => closeRef.current!());
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(calls("draft_update").at(-1)?.[1]).toMatchObject({ draft: { subject: "Garden plot, Saturday" } });
+    });
+
+    it("closes without saving when the person says so, its own window too", async () => {
+      const { closeRef, saveRef, onClose } = await failing();
+      expect(await act(() => saveRef.current!())).toBe(false);
+      await act(() => closeRef.current!());
+      fireEvent.click(screen.getByRole("button", { name: "Close without saving" }));
+      expect(onClose).toHaveBeenCalledTimes(1);
+      // The window asks once more as it closes: nothing holds it back now.
+      expect(await act(() => saveRef.current!())).toBe(true);
+    });
   });
 
   describe("before the draft has loaded", () => {
