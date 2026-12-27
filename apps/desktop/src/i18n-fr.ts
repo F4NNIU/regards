@@ -1392,6 +1392,8 @@ export const FR: Record<string, Entry> = {
   "Password": "Mot de passe",
   "Password changed: it syncs again.": "Mot de passe changé : il se synchronise de nouveau.",
   "Password, if it changed": "Mot de passe, s’il a changé",
+  "Enter it again: the saved one goes only to the servers it was given for.":
+    "Saisissez-le à nouveau : celui enregistré ne va qu’aux serveurs pour lesquels vous l’avez donné.",
   "Passwords and sign-ins, mail, drafts, the Outbox, settings and logs. Your mail on the servers stays.": "Mots de passe et connexions, messages, brouillons, boîte d’envoi, réglages et journaux. Vos messages sur les serveurs restent.",
   "Paste it in Claude Code. Its suggestion shows at the top of this page for you to approve.": "Collez-la dans Claude Code. Sa proposition apparaît en haut de cette page pour que vous l’approuviez.",
   "Paste the request and send it.": "Collez la demande et envoyez-la.",

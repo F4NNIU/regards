@@ -809,7 +809,8 @@ pub struct AccountLoginParams {
     /// `None` or empty: the address.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub username: Option<String>,
-    /// `None`: the password it has.
+    /// `None`: the password it has, for servers it already uses; any other
+    /// needs it given again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub password: Option<Secret>,
     pub imap: ServerSettings,

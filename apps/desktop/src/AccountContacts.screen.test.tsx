@@ -143,6 +143,30 @@ describe("an account's contacts", () => {
     expect(screen.getByRole("radiogroup", { name: "Sign-in" })).toBeTruthy();
   });
 
+  it("ask for a password of its own again when the server is another one", async () => {
+    source = {
+      account_id: "a1",
+      url: "https://dav.example.test/",
+      username: "sam@example.test",
+      own_password: true,
+      books: [{ url: BOOKS[0].url, name: "Contacts", used: true, count: 3 }],
+      needs_password: true,
+      syncing: false,
+    };
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Enter it…" }));
+    const address = screen.getByRole("textbox", { name: /Server, or your mail address/ });
+    const lookUp = screen.getByRole("button", { name: "Look up" }) as HTMLButtonElement;
+    expect(lookUp.disabled).toBe(false);
+    for (const other of ["dav.elsewhere.test", "sam@example.test"]) {
+      fireEvent.change(address, { target: { value: other } });
+      expect(lookUp.disabled).toBe(true);
+      expect(screen.queryByPlaceholderText("Leave empty to keep the saved one")).toBeNull();
+    }
+    fireEvent.change(address, { target: { value: "dav.example.test" } });
+    expect(lookUp.disabled).toBe(false);
+  });
+
   it("list the server's books again from the menu, new ones not used", async () => {
     source = {
       account_id: "a1",

@@ -347,7 +347,7 @@ fn login(id: &str, port: u16, password: Option<&str>) -> AccountLoginParams {
 
 #[tokio::test]
 async fn a_changed_password_or_server_is_checked_then_kept() {
-    let pki = pki(&["localhost"]);
+    let pki = pki(&["localhost", "127.0.0.1"]);
     let (old_port, _) = fake_server(&pki, "* OK ready\r\n", PASSWORD).await;
     let (new_port, mut new_logins) = fake_server(&pki, "* OK ready\r\n", "rotated").await;
     let running = start(
@@ -393,6 +393,22 @@ async fn a_changed_password_or_server_is_checked_then_kept() {
         .await
         .unwrap();
     assert_eq!(again.imap.port, new_port);
+
+    // Another server, for receiving or sending, never gets the stored one:
+    // it is asked for again, and nothing connects.
+    let (other_port, mut other_logins) = fake_server(&pki, "* OK ready\r\n", "rotated").await;
+    let mut other_imap = login(&added.id, other_port, None);
+    other_imap.imap.host = "127.0.0.1".into();
+    let mut other_smtp = login(&added.id, new_port, None);
+    other_smtp.smtp.host = "smtp.elsewhere.test".into();
+    for other in [other_imap, other_smtp] {
+        let (code, _) = rpc_error(desktop.call::<_, Value>(methods::ACCOUNT_SET_LOGIN, other).await);
+        assert_eq!(code, codes::INVALID_PARAMS);
+    }
+    let asked = tokio::time::timeout(std::time::Duration::from_millis(200), other_logins.next()).await;
+    assert!(asked.is_err(), "the other server was not asked");
+    let accounts: Value = desktop.call(methods::ACCOUNT_LIST, Value::Null).await.unwrap();
+    assert!(!accounts.to_string().contains("elsewhere.test"));
 
     let (code, _) = rpc_error(
         desktop
