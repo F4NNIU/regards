@@ -7,7 +7,8 @@
 //! bridge's [`UiToken`].
 //!
 //! A running daemon from a different build is replaced, so a client never talks
-//! to a stale daemon after an update. The desktop also replaces a daemon that
+//! to a stale daemon after an update; but while the app is open, only the app
+//! does that, and other clients use its daemon as it is. The desktop also replaces a daemon that
 //! does not accept its token (started by the CLI, or by an earlier desktop
 //! process), because only a daemon it started can grant it the `ui` principal.
 
@@ -176,7 +177,7 @@ impl Launcher {
 
         for attempt in 0..ATTEMPTS {
             match Client::connect_as(&self.endpoint, kind, token.as_ref(), self.app.as_deref()).await {
-                Ok(client) => {
+                Ok(mut client) => {
                     let same_build = client.is_same_build();
                     let has_ui = client.principal() == Principal::Ui;
                     if same_build && (has_ui || !require_ui) {
@@ -187,7 +188,26 @@ impl Launcher {
                         });
                     }
                     tracing::info!(same_build, has_ui, "replacing the running daemon");
-                    self.stop(client).await?;
+                    match client.shutdown().await {
+                        Ok(()) => {}
+                        // The app is open and uses that daemon: so do we, as
+                        // both speak a protocol version in common.
+                        Err(ClientError::Rpc(error)) if error.code == codes::CONFLICT && !require_ui => {
+                            return Ok(Connected {
+                                client,
+                                launched,
+                                replaced,
+                            });
+                        }
+                        // The connections of an app that just went: gone in a moment.
+                        Err(ClientError::Rpc(error)) if error.code == codes::CONFLICT => {
+                            tokio::time::sleep(Duration::from_millis(100 * u64::from(attempt + 1))).await;
+                            continue;
+                        }
+                        Err(error) => return Err(error.into()),
+                    }
+                    drop(client);
+                    wait_until_stopped(&self.endpoint, STOP_TIMEOUT).await?;
                     replaced = true;
                 }
                 Err(ClientError::Rpc(error)) if error.code == codes::FORBIDDEN => {

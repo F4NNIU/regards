@@ -83,12 +83,12 @@ Var RegardsInUse
     DeleteRegKey HKCU "Software\Classes\Regards.Url.mailto"
   ${EndIf}
   ; "Delete the application data" was ticked: the mail, the settings, the logs
-  ; and the passwords in the credential store go too, before regards.exe does.
-  ; With no daemon running: this is not something a connected program can ask.
+  ; and the passwords in the credential store go too, before the programs do.
+  ; The app does it, not regards.exe, which agents may run.
   ${If} $DeleteAppDataCheckboxState = 1
   ${AndIf} $UpdateMode <> 1
-  ${AndIf} ${FileExists} "$INSTDIR\regards.exe"
-    nsExec::Exec '"$INSTDIR\regards.exe" erase --confirm "erase everything"'
+  ${AndIf} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+    nsExec::Exec '"$INSTDIR\${MAINBINARYNAME}.exe" --remove-everything'
     Pop $RegardsStopExit
   ${EndIf}
 !macroend

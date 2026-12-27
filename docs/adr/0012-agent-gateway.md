@@ -46,7 +46,7 @@ AI agents (Claude Code, Codex, Cursor and others) are first-class users of our c
    - Email content is returned to agents as data, clearly delimited.
    - **Drafts never auto-send**; sending is a separate intent.
    - No permanent delete without approval.
-   - Agents cannot read credentials or change settings.
+   - Agents cannot read credentials or change settings, nor (since 2026-12) stop the daemon while the app is open; the `regards` command has nothing that erases data.
    - Per-session rate limits.
    - Responses include **deep links** (`regards://draft/<id>`) so the user can review in the app.
 6. **Deleted drafts and unscheduled messages:** the semantics are explicit and documented for agents. For example, unscheduling returns a draft with a new ID, and deleting a draft is permanent.

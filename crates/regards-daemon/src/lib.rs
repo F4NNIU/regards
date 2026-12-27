@@ -52,7 +52,6 @@ mod templates;
 mod unsubscribe;
 mod voice;
 
-pub use erase::without_daemon as erase_without_daemon;
 pub use oauth::OauthApp;
 use regards_core::paths::DataDirs;
 use regards_imap::TlsOptions;
@@ -81,8 +80,6 @@ pub enum DaemonError {
     Listen { endpoint: String, source: io::Error },
     #[error("could not open the mail database: {0}")]
     Store(#[from] StoreError),
-    #[error("the system credential store kept a password, so nothing was removed: {0}")]
-    Credentials(String),
 }
 
 /// The data directory's lock, which one daemon holds at a time.
@@ -115,6 +112,9 @@ pub(crate) struct State {
     pub(crate) dirs: DataDirs,
     /// The mail database.
     pub(crate) store: Store,
+    /// How many connections the app has now: while it has one, only it stops
+    /// the daemon.
+    pub(crate) apps: Arc<()>,
     /// Every agent at once: on or off, and sent away (Settings › Agents).
     pub(crate) agents: agents::Gate,
     /// The credential store, opened on first use so a missing Secret Service
@@ -332,6 +332,7 @@ impl Daemon {
             .await
             .map_or(true, |value| value.as_deref() != Some("off"));
         let state = Arc::new(State {
+            apps: Arc::default(),
             agents: agents::Gate::new(agents_on),
             started: Instant::now(),
             stop,
