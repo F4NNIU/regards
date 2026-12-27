@@ -49,7 +49,7 @@ pub mod undo;
 use regards_core::paths::DataDirs;
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 use tokio::sync::{Semaphore, oneshot, watch};
@@ -109,6 +109,8 @@ struct Inner {
     read_permits: Arc<Semaphore>,
     /// The latest committed revision, for change notifications (ADR-0007).
     revisions: watch::Sender<i64>,
+    /// Where the copies made before migrations are.
+    backups: PathBuf,
 }
 
 impl Store {
@@ -131,6 +133,8 @@ impl Store {
         writer.pragma_update(None, "foreign_keys", true)?;
         migrate::to_latest(&mut writer, backups)?;
         let searching = open_search(&writer, search_db);
+        // Both databases: what is deleted is overwritten, not left in free pages.
+        writer.pragma_update(None, "secure_delete", true)?;
 
         let readers = (0..READERS)
             .map(|_| {
@@ -162,6 +166,7 @@ impl Store {
                 readers: Mutex::new(readers),
                 read_permits: Arc::new(Semaphore::new(READERS)),
                 revisions: watch::Sender::new(revision),
+                backups: backups.to_owned(),
             }),
         })
     }
@@ -248,6 +253,33 @@ impl Store {
         });
         self.inner.writer.send(job).map_err(|_| StoreError::Closed)?;
         result.await.map_err(|_| StoreError::Closed)?
+    }
+
+    /// After an account was removed: what is left of it in the search index,
+    /// in the write-ahead logs and in the backups goes too.
+    pub async fn forget_removed(&self, account_id: &str) -> Result<(), StoreError> {
+        while self.write_quiet(|tx| search::index(tx, 500)).await? > 0 {}
+        let mut more = self.write_quiet(|tx| search::merge(tx, true)).await?;
+        while more {
+            more = self.write_quiet(|tx| search::merge(tx, false)).await?;
+        }
+        self.empty_logs().await?;
+        let (backups, account_id) = (self.inner.backups.clone(), account_id.to_owned());
+        tokio::task::spawn_blocking(move || migrate::forget_in_backups(&backups, &account_id))
+            .await
+            .map_err(|_| StoreError::Panicked)?
+    }
+
+    /// Move what the write-ahead logs hold into the databases and empty them.
+    /// A log still being read is left for the next time.
+    async fn empty_logs(&self) -> Result<(), StoreError> {
+        let (done, result) = oneshot::channel();
+        let job: WriteJob = Box::new(move |conn| {
+            let outcome = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+            let _ = done.send(outcome);
+        });
+        self.inner.writer.send(job).map_err(|_| StoreError::Closed)?;
+        Ok(result.await.map_err(|_| StoreError::Closed)??)
     }
 
     /// Follow the latest committed revision: the receiver wakes after each commit.
