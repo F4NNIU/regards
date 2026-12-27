@@ -56,6 +56,7 @@ import {
   saveDraft,
 } from "./compose";
 import { Confirm, type ConfirmRequest } from "./Confirm";
+import { Crash } from "./Crash";
 import { DraftsList } from "./DraftsList";
 import { Icon, type IconName } from "./icons";
 import { type Layout, LIST_MAX, LIST_MIN, SIDE_MAX, SIDE_MIN, clampList, clampSide, inboxViewOf, useLayout } from "./layout";
@@ -2211,41 +2212,43 @@ export function App() {
       />
     );
 
+  // A message that can't be drawn leaves the list, and the others, as they are.
   const reader = openItem && (
-    <ReadingPane
-      key={openItem.id}
-      item={openItem}
-      labels={labelsOf(openItem)}
-      onLabel={(mailboxId) => changeView({ kind: "mailbox", mailboxId, accountId: openItem.accountId })}
-      onDraft={editDraft}
-      onOwnWindow={() => void openThreadWindow(openItem.id, openItem.subject).catch(failed)}
-      stepped={openedByStep}
-      folders={folders}
-      mode={layout.mode}
-      actionsFor={actionsFor}
-      onPalette={palette}
-      onSender={(anchor, messageId, person) =>
-        aboutSender({ id: messageId, accountId: openItem.accountId, from: person }, anchor)
-      }
-      onAssistant={assistantKind ? (messageId, kind) => setAssistantJob({ messageId, kind }) : undefined}
-      assistant={{
-        name: assistantKind === "anthropic" ? "Claude" : "Assistant",
-        onMenu: (anchor) =>
-          setMenu({
-            anchor,
-            label: t("Assistant"),
-            entries: assistantKind
-              ? [
-                  { label: t("Summarise this conversation…"), icon: "text", onSelect: () => setAssistantJob({ messageId: openItem.id, kind: "summary" }) },
-                  { label: t("Draft a reply…"), icon: "reply", onSelect: () => setAssistantJob({ messageId: openItem.id, kind: "reply" }) },
-                ]
-              : // Off until a provider is chosen: the button leads there.
-                [{ label: t("Set up the assistant…"), icon: "settings", onSelect: () => setSettings("assistant") }],
-          }),
-      }}
-      onClose={() => setOpen(null)}
-      onStep={layout.mode === "single" ? step : undefined}
-    />
+    <Crash key={openItem.id} title={t("This message can't be shown.")}>
+      <ReadingPane
+        item={openItem}
+        labels={labelsOf(openItem)}
+        onLabel={(mailboxId) => changeView({ kind: "mailbox", mailboxId, accountId: openItem.accountId })}
+        onDraft={editDraft}
+        onOwnWindow={() => void openThreadWindow(openItem.id, openItem.subject).catch(failed)}
+        stepped={openedByStep}
+        folders={folders}
+        mode={layout.mode}
+        actionsFor={actionsFor}
+        onPalette={palette}
+        onSender={(anchor, messageId, person) =>
+          aboutSender({ id: messageId, accountId: openItem.accountId, from: person }, anchor)
+        }
+        onAssistant={assistantKind ? (messageId, kind) => setAssistantJob({ messageId, kind }) : undefined}
+        assistant={{
+          name: assistantKind === "anthropic" ? "Claude" : "Assistant",
+          onMenu: (anchor) =>
+            setMenu({
+              anchor,
+              label: t("Assistant"),
+              entries: assistantKind
+                ? [
+                    { label: t("Summarise this conversation…"), icon: "text", onSelect: () => setAssistantJob({ messageId: openItem.id, kind: "summary" }) },
+                    { label: t("Draft a reply…"), icon: "reply", onSelect: () => setAssistantJob({ messageId: openItem.id, kind: "reply" }) },
+                  ]
+                : // Off until a provider is chosen: the button leads there.
+                  [{ label: t("Set up the assistant…"), icon: "settings", onSelect: () => setSettings("assistant") }],
+            }),
+        }}
+        onClose={() => setOpen(null)}
+        onStep={layout.mode === "single" ? step : undefined}
+      />
+    </Crash>
   );
 
   // A draft opened from Drafts sits where a message is read, beside the list, to go from one to the next.
