@@ -1432,6 +1432,9 @@ export const ZH: Record<string, Entry> = {
   "Server address": "服务器地址",
   "Settings › Developer": "Settings › Developer",
   "Settings found for {domain}": "已找到 {domain} 的设置",
+  "{domain} says its mail is at {host}.": "{domain} 表示其邮件位于 {host}。",
+  "That is not on {domain}. Your password goes there: check first that it is your provider's.":
+    "它不属于 {domain}。您的密码会发送到那里：请先确认它属于您的邮件服务商。",
   "Show older": "显示较早的邮件",
   "Show the password": "显示密码",
   "Show the password to check it.": "显示密码以便检查。",

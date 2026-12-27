@@ -1476,6 +1476,9 @@ export const FR: Record<string, Entry> = {
   "Server address": "Adresse du serveur",
   "Settings › Developer": "Settings › Developer",
   "Settings found for {domain}": "Réglages trouvés pour {domain}",
+  "{domain} says its mail is at {host}.": "{domain} indique que son courrier est chez {host}.",
+  "That is not on {domain}. Your password goes there: check first that it is your provider's.":
+    "Ce n’est pas une adresse de {domain}. Votre mot de passe y sera envoyé : vérifiez d’abord que c’est bien votre fournisseur.",
   "Show older": "Afficher les plus anciens",
   "Show the password": "Afficher le mot de passe",
   "Show the password to check it.": "Affichez le mot de passe pour le vérifier.",
