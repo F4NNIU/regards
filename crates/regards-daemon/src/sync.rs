@@ -55,6 +55,8 @@ pub(crate) struct Summary {
     pub messages_removed: usize,
     /// Server responses that could not be read and were skipped.
     pub unreadable: usize,
+    /// Folders the server would not open.
+    pub folders_refused: usize,
 }
 
 /// Sync progress per account, for the UI. Every change is announced on the feed.
@@ -330,7 +332,17 @@ pub(crate) async fn sync_other_folders(
     let id = account_id.to_owned();
     let mailboxes = state.store.read(move |conn| mailboxes::list(conn, &id)).await?;
     for mailbox in mailboxes.into_iter().filter(|m| m.selectable && Some(m.id) != except) {
-        let changes = sync_mailbox(state, session, &mailbox).await?;
+        let changes = match sync_mailbox(state, session, &mailbox).await {
+            Ok(changes) => changes,
+            // One folder the server will not open (no right to read it, a
+            // damaged one) does not keep the others from syncing.
+            Err(SyncError::Imap(ImapError::Refused(reason))) if mailbox.role != Some(Role::Inbox) => {
+                tracing::warn!(account = %account_id, mailbox = mailbox.id, %reason, "folder not synced");
+                summary.folders_refused += 1;
+                continue;
+            }
+            Err(error) => return Err(error),
+        };
         summary.messages_added += changes.messages_added;
         summary.flag_changes += changes.flag_changes;
         summary.messages_removed += changes.messages_removed;
@@ -589,7 +601,7 @@ pub(crate) async fn sync_mailbox(
                 // (`upsert`); the rest was in this folder anyway.
                 Ok(uids) => found.extend(uids.into_iter().filter(|uid| known_uids.binary_search(uid).is_err())),
                 // No HEADER search here, or an ID it cannot take: it waits on.
-                Err(ImapError::Protocol(_)) => {}
+                Err(ImapError::Refused(_) | ImapError::Protocol(_)) => {}
                 Err(error) => return Err(error.into()),
             }
         }

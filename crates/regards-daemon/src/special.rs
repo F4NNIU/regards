@@ -154,7 +154,7 @@ async fn create(
 ) -> Result<Result<(), String>, ImapError> {
     let mut made = session.create_mailbox(remote).await;
     let mut name = remote.to_vec();
-    if matches!(made, Err(ImapError::Protocol(_))) && top && delimiter == '.' {
+    if matches!(made, Err(ImapError::Refused(_))) && top && delimiter == '.' {
         let inside = [format!("INBOX{delimiter}").as_bytes(), remote].concat();
         if session.create_mailbox(&inside).await.is_ok() {
             made = Ok(());
@@ -168,7 +168,7 @@ async fn create(
             }
             Ok(Ok(()))
         }
-        Err(ImapError::Protocol(refusal)) => Ok(Err(refusal)),
+        Err(ImapError::Refused(refusal)) => Ok(Err(refusal)),
         Err(other) => Err(other),
     }
 }
