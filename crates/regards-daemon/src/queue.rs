@@ -31,7 +31,7 @@ const MAX_REFUSED: usize = 200;
 /// One runner per account with pending work.
 #[derive(Default)]
 pub(crate) struct Queue {
-    runners: Mutex<HashMap<String, Arc<Notify>>>,
+    runners: Runners,
     /// The changes the server refused since the daemon started, newest first
     /// (`server.status`).
     refused: Mutex<VecDeque<RefusedChange>>,
@@ -54,17 +54,21 @@ impl Queue {
 
     /// Make sure a runner is working on `account_id`'s operations now.
     pub(crate) fn wake(&self, state: &Arc<State>, account_id: &str) {
-        let mut runners = self.lock();
-        if let Some(notify) = runners.get(account_id) {
-            notify.notify_one();
+        let Some(notify) = self.runners.tell(account_id) else {
             return;
-        }
-        let notify = Arc::new(Notify::new());
-        runners.insert(account_id.to_owned(), Arc::clone(&notify));
-        let (state, account_id) = (Arc::clone(state), account_id.to_owned());
+        };
+        let runner = Runner {
+            state: Arc::clone(state),
+            account_id: account_id.to_owned(),
+            notify,
+        };
         tokio::spawn(async move {
-            run(&state, &account_id, notify).await;
-            state.queue.lock().remove(&account_id);
+            loop {
+                run(&runner.state, &runner.account_id, &runner.notify).await;
+                if runner.state.queue.runners.may_stop(&runner.account_id, &runner.notify) {
+                    return;
+                }
+            }
         });
     }
 
@@ -120,27 +124,98 @@ impl Queue {
             .cloned()
             .collect()
     }
+}
+
+/// The accounts with a runner, and how each is told of new work.
+#[derive(Default)]
+struct Runners(Mutex<HashMap<String, Arc<Notify>>>);
+
+impl Runners {
+    /// Tell the account's runner to look again. `Some`: it has none, and the
+    /// caller starts one that is told this way.
+    fn tell(&self, account_id: &str) -> Option<Arc<Notify>> {
+        let mut runners = self.lock();
+        if let Some(notify) = runners.get(account_id) {
+            notify.notify_one();
+            return None;
+        }
+        let notify = Arc::new(Notify::new());
+        runners.insert(account_id.to_owned(), Arc::clone(&notify));
+        Some(notify)
+    }
+
+    /// The runner found nothing left to do: whether that still holds. It may
+    /// have been told of an action since its last look; from here on, the next
+    /// one starts a new runner.
+    fn may_stop(&self, account_id: &str, notify: &Notify) -> bool {
+        let mut runners = self.lock();
+        let told = std::pin::pin!(notify.notified()).enable();
+        if !told {
+            runners.remove(account_id);
+        }
+        !told
+    }
+
+    /// The runner told by `notify` is gone; one started since keeps its place.
+    fn gone(&self, account_id: &str, notify: &Arc<Notify>) {
+        let mut runners = self.lock();
+        if runners.get(account_id).is_some_and(|now| Arc::ptr_eq(now, notify)) {
+            runners.remove(account_id);
+        }
+    }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<Notify>>> {
-        self.runners.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 }
 
-async fn run(state: &Arc<State>, account_id: &str, notify: Arc<Notify>) {
+/// An account's runner. Its place in [`Runners`] is given up when its task
+/// ends, however it does: after a panic, the next action starts another.
+struct Runner {
+    state: Arc<State>,
+    account_id: String,
+    notify: Arc<Notify>,
+}
+
+impl Drop for Runner {
+    fn drop(&mut self) {
+        self.state.queue.runners.gone(&self.account_id, &self.notify);
+    }
+}
+
+/// How long to wait before the next look: until `next` is due, but after
+/// `failures` in a row at least a while that grows. What failed may be due
+/// still, and would be tried again without a pause.
+pub(crate) fn pause(next: i64, now: i64, failures: u32) -> Duration {
+    let due = Duration::from_millis(u64::try_from(next - now).unwrap_or(0));
+    match failures {
+        0 => due,
+        _ => due.max(FIRST_RETRY.saturating_mul(1 << (failures - 1).min(10)).min(MAX_RETRY)),
+    }
+}
+
+async fn run(state: &Arc<State>, account_id: &str, notify: &Notify) {
+    let mut failures = 0;
     loop {
-        if let Err(error) = process_due(state, account_id).await {
-            tracing::warn!(account = %account_id, %error, "operation queue paused");
+        match process_due(state, account_id).await {
+            Ok(()) => failures = 0,
+            Err(error) => {
+                failures += 1;
+                tracing::warn!(account = %account_id, %error, "operation queue paused");
+            }
         }
         let id = account_id.to_owned();
         let next = match state.store.read(move |conn| operations::next_due_at(conn, &id)).await {
-            Ok(next) => next,
-            Err(_) => return,
-        };
-        let Some(next) = next else {
+            Ok(Some(next)) => next,
             // Nothing left: stop; the next action starts a runner again.
-            return;
+            Ok(None) => return,
+            Err(error) => {
+                failures += 1;
+                tracing::warn!(account = %account_id, %error, "cannot read the operation queue");
+                0
+            }
         };
-        let wait = Duration::from_millis(u64::try_from(next - now_ms()).unwrap_or(0));
+        let wait = pause(next, now_ms(), failures);
         tokio::select! {
             () = tokio::time::sleep(wait) => {}
             () = notify.notified() => {}
@@ -480,7 +555,7 @@ async fn postpone(state: &State, operations: &[Operation], error: &str) -> Resul
 fn is_transient(error: &ImapError) -> bool {
     matches!(
         error,
-        ImapError::Connect(_) | ImapError::Timeout(_) | ImapError::Tls(_) | ImapError::NotImap(_)
+        ImapError::Connect(_) | ImapError::Timeout(_) | ImapError::Tls(_) | ImapError::NotImap(_) | ImapError::Closed
     )
 }
 
@@ -499,4 +574,37 @@ fn now_ms() -> i64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_action_that_comes_in_as_the_runner_stops_is_not_forgotten() {
+        let runners = Runners::default();
+        let notify = runners.tell("a").expect("the first action starts a runner");
+        // It looked, found nothing, and is told of another before it stops.
+        assert!(runners.tell("a").is_none());
+        assert!(!runners.may_stop("a", &notify), "it looks once more");
+        assert!(runners.may_stop("a", &notify));
+        // Stopped: the next action starts another, whose place the first
+        // one's end does not take.
+        let second = runners.tell("a").expect("a new runner");
+        runners.gone("a", &notify);
+        assert!(runners.tell("a").is_none());
+        runners.gone("a", &second);
+        assert!(runners.tell("a").is_some());
+    }
+
+    #[test]
+    fn what_keeps_failing_is_tried_less_and_less_often() {
+        let secs = Duration::from_secs;
+        assert_eq!(pause(5_000, 2_000, 0), secs(3));
+        assert_eq!(pause(0, 2_000, 0), secs(0), "due: now");
+        assert_eq!(pause(0, 2_000, 1), FIRST_RETRY);
+        assert_eq!(pause(0, 2_000, 3), FIRST_RETRY * 4);
+        assert_eq!(pause(0, 2_000, 1_000), MAX_RETRY);
+        assert_eq!(pause(900_000, 0, 1), secs(900), "not before it is due");
+    }
 }

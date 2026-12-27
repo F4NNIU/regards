@@ -98,12 +98,24 @@ pub(crate) async fn run(state: Arc<State>) {
             Err(error) => tracing::error!(%error, "cannot recover the outbox"),
         }
     }
+    let mut failures = 0;
     loop {
-        if let Err(error) = process(&state).await {
-            tracing::warn!(%error, "the outbox paused");
+        match process(&state).await {
+            Ok(()) => failures = 0,
+            Err(error) => {
+                failures += 1;
+                tracing::warn!(%error, "the outbox paused");
+            }
         }
-        let next = state.store.read(outbox::next_due_at).await.ok().flatten();
-        let wait = next.map(|at| Duration::from_millis(u64::try_from(at - now_ms()).unwrap_or(0)).min(MAX_NAP));
+        let next = match state.store.read(outbox::next_due_at).await {
+            Ok(next) => next,
+            Err(error) => {
+                failures += 1;
+                tracing::warn!(%error, "cannot read the outbox");
+                Some(0)
+            }
+        };
+        let wait = next.map(|at| crate::queue::pause(at, now_ms(), failures).min(MAX_NAP));
         tokio::select! {
             () = async {
                 match wait {

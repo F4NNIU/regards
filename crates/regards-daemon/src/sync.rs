@@ -215,16 +215,35 @@ impl Tracker {
     }
 }
 
+/// A sync under way, over when dropped.
+struct Running<'a> {
+    tracker: &'a Tracker,
+    account_id: &'a str,
+}
+
+impl Drop for Running<'_> {
+    fn drop(&mut self) {
+        self.tracker.release(self.account_id);
+    }
+}
+
 /// Sync one account. Returns `None` if a sync of it is already running.
 pub(crate) async fn sync_account(state: &State, account_id: &str) -> Option<Result<Summary, SyncError>> {
     if !state.sync.start(account_id) {
         return None;
     }
+    // Not left "running" if this stops short (a panic, a caller that went
+    // away): the account would never sync again.
+    let running = Running {
+        tracker: &state.sync,
+        account_id,
+    };
     let outcome = run(state, account_id).await;
     match &outcome {
         Ok(summary) => tracing::info!(account = %account_id, ?summary, "account synced"),
         Err(error) => tracing::warn!(account = %account_id, %error, "account sync failed"),
     }
+    std::mem::forget(running);
     state.sync.finish(account_id, &outcome);
     if outcome.is_ok() {
         // The server answered: messages waiting out a retry go now.
@@ -1064,6 +1083,18 @@ mod tests {
         assert!(plan.reset);
         assert_eq!(plan.new, Some(MessageSet::Sequence("1:*".into())));
         assert_eq!((plan.flags, plan.check_deletions), (None, false));
+    }
+
+    #[test]
+    fn a_sync_that_stops_short_does_not_stay_running() {
+        let tracker = Tracker::new(Arc::new(Feed::new(0)));
+        assert!(tracker.start("a"));
+        assert!(!tracker.start("a"));
+        drop(Running {
+            tracker: &tracker,
+            account_id: "a",
+        });
+        assert!(tracker.start("a"));
     }
 
     #[test]
