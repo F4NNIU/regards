@@ -34,7 +34,8 @@ export function ComposerWindow({ draftId }: { draftId: number }) {
       window.close();
     }
   }, []);
-  // Closed by its frame (or Alt+F4), it saves what was just written first.
+  // Closed by its frame (or Alt+F4), it saves what was just written first,
+  // and stays open when that fails: the composer says why, and how to close anyway.
   const save = useRef<(() => Promise<boolean>) | null>(null);
   useEffect(() => {
     let frame: ReturnType<typeof getCurrentWindow> | null = null;
@@ -43,8 +44,8 @@ export function ComposerWindow({ draftId }: { draftId: number }) {
     } catch {
       return;
     }
-    const stop = frame.onCloseRequested(async () => {
-      await save.current?.().catch(() => false);
+    const stop = frame.onCloseRequested(async (event) => {
+      if ((await save.current?.().catch(() => false)) === false) event.preventDefault();
     });
     return () => void stop.then((unlisten) => unlisten()).catch(() => {});
   }, []);

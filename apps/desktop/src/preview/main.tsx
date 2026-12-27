@@ -50,10 +50,12 @@ const threadId = threadWindowMessage();
 void refreshPhotos();
 createRoot(root).render(<StrictMode>{draftId !== null ? <ComposerWindow draftId={draftId} /> : threadId !== null ? <ThreadWindow messageId={threadId} /> : <App />}</StrictMode>);
 
-// The Tour panel, in its own root beside the app.
-const tour = document.createElement("div");
-document.body.append(tour);
-createRoot(tour).render(<Tour />);
+// The Tour panel, in its own root beside the app; `?tour=off` leaves it out, for pictures of the app alone.
+if (params.get("tour") !== "off") {
+  const tour = document.createElement("div");
+  document.body.append(tour);
+  createRoot(tour).render(<Tour />);
+}
 
 // `?do=click:.row-main|key:j|right:.row-main` plays steps after loading, for screenshots and
 // the Tour: wait:ms, click:css, right:css (right-click), text:css=words (click the first match

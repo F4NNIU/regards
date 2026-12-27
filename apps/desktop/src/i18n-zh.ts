@@ -1778,6 +1778,8 @@ export const ZH: Record<string, Entry> = {
   "That server is not on {domain}. Your password goes there only if you continue: check that it is your provider's.":
     "该服务器不属于 {domain}。只有您继续操作，密码才会发送到那里：请确认它属于您的服务商。",
   "Sign in to {host}": "登录 {host}",
+  "Not saved, so it stays open: {problem}": "未能保存，因此保持打开：{problem}",
+  "Close without saving": "不保存并关闭",
   "Save as .vcf…": "另存为 .vcf…",
   "Mail from {who}": "来自 {who} 的邮件",
   "no notifications": "无通知",
