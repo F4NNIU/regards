@@ -93,6 +93,25 @@ describe("an account's contacts", () => {
     expect(screen.getByText("Not used")).toBeTruthy();
   });
 
+  it("ask before the password goes to a server elsewhere", async () => {
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Connect a server…" }));
+    invoke.mockImplementationOnce(() => Promise.resolve({ url: "https://dav.elsewhere.test/", books: [], confirm: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Look up" }));
+    expect(await screen.findByText("example.test says its contacts are at dav.elsewhere.test.")).toBeTruthy();
+    // Back: nothing more is asked.
+    calls.length = 0;
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.getByRole("button", { name: "Look up" })).toBeTruthy();
+    expect(calls.some(([command]) => command === "contacts_discover")).toBe(false);
+    // Agreed: that server is asked, by its address.
+    invoke.mockImplementationOnce(() => Promise.resolve({ url: "https://dav.elsewhere.test/", books: [], confirm: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Look up" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Sign in to dav.elsewhere.test" }));
+    expect(await screen.findByText("Found at dav.example.test")).toBeTruthy();
+    expect(calls.find(([command]) => command === "contacts_discover")?.[1]).toMatchObject({ url: "https://dav.elsewhere.test/" });
+  });
+
   it("ask for the sign-in only once the mail password is refused", async () => {
     show();
     fireEvent.click(await screen.findByRole("button", { name: "Connect a server…" }));

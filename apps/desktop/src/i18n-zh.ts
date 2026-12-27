@@ -1774,6 +1774,10 @@ export const ZH: Record<string, Entry> = {
   "Write": "写信",
   "A .vcf file for your contacts app: Regards never writes to the server.": "一个供你的联系人应用使用的 .vcf 文件：Regards 从不写入服务器。",
   "Saved": "已保存",
+  "{domain} says its contacts are at {host}.": "{domain} 表示其通讯录位于 {host}。",
+  "That server is not on {domain}. Your password goes there only if you continue: check that it is your provider's.":
+    "该服务器不属于 {domain}。只有您继续操作，密码才会发送到那里：请确认它属于您的服务商。",
+  "Sign in to {host}": "登录 {host}",
   "Save as .vcf…": "另存为 .vcf…",
   "Mail from {who}": "来自 {who} 的邮件",
   "no notifications": "无通知",

@@ -3302,6 +3302,11 @@ pub struct ContactsDiscoverResult {
     /// Where the server answered.
     pub url: String,
     pub books: Vec<FoundBook>,
+    /// The address's domain names this server, but it is elsewhere, and it
+    /// was not asked anything yet: `books` is empty. Once the person agrees
+    /// that their password goes there, ask again with `url`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub confirm: bool,
 }
 
 /// Parameters of [`methods::CONTACTS_CONNECT`]: the login, as for
