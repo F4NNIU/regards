@@ -939,6 +939,10 @@ pub struct DiscoverResult {
     /// what to tell the person, instead of asking for servers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub no_imap: Option<String>,
+    /// The servers found that only the domain's DNS records name and that are
+    /// not on the domain: tell the person their names before the password.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub elsewhere: Vec<String>,
 }
 
 /// The result of [`methods::ACCOUNT_OAUTH_PROVIDERS`]: those this build has
@@ -3328,6 +3332,11 @@ pub struct ContactsDiscoverResult {
     /// Where the server answered.
     pub url: String,
     pub books: Vec<FoundBook>,
+    /// The address's domain names this server, but it is elsewhere, and it
+    /// was not asked anything yet: `books` is empty. Once the person agrees
+    /// that their password goes there, ask again with `url`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub confirm: bool,
 }
 
 /// Parameters of [`methods::CONTACTS_CONNECT`]: the login, as for

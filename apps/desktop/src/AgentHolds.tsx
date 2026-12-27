@@ -426,7 +426,7 @@ function Outcome({ hold, focused = false, onDismiss }: { hold: Hold; focused?: b
             ? t("Done: your signatures changed.")
             : hold.reason === "note"
             ? t("Saved on their card, marked as an agent's note.")
-            : "Done."
+            : t("Done.")
       : hold.status === "rejected"
         ? hold.reason === "voice"
           ? t("Rejected: your voice did not change.")

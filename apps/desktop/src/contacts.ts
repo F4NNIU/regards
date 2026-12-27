@@ -111,9 +111,13 @@ const login = (input: ContactsLogin) => ({
   mailPassword: input.mailPassword ?? false,
 });
 
-/** Where an account's books are, for a login. Saves nothing. */
+/**
+ * Where an account's books are, for a login. Saves nothing. With `confirm`,
+ * the server is not on the address's domain and got no password yet: ask
+ * again with its `url` once the person agrees.
+ */
 export const discoverContacts = (input: ContactsLogin) =>
-  invoke<{ url: string; books: FoundBook[] }>("contacts_discover", login(input));
+  invoke<{ url: string; books: FoundBook[]; confirm?: boolean }>("contacts_discover", login(input));
 
 /** Connect the server: the login is kept and the books chosen (else the suggested ones) are synced. */
 export const connectContacts = (input: ContactsLogin, books: string[] | null) =>

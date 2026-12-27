@@ -565,8 +565,48 @@ struct Found {
     books: Vec<Listed>,
 }
 
+/// Places to look, by what the login may do there.
+#[derive(Default)]
+struct Candidates {
+    /// Asked with the login: the address the person gave, their provider's
+    /// known server, or one on the address's own domain.
+    own: Vec<String>,
+    /// Named by the domain's web site or DNS, but elsewhere: whoever answers
+    /// in the domain's place (DNS is not signed) could name a server of
+    /// theirs, and its certificate would be right. The person is asked before
+    /// the password goes there (RFC 6764 §8).
+    elsewhere: Vec<String>,
+}
+
+/// What looking for a server gave.
+enum Looked {
+    Found(Found),
+    /// Nothing yet, but a server elsewhere to ask the person about.
+    Ask(String),
+}
+
 /// Look in each place the server may be, in order: the address typed, or
 /// the provider's known server, the domain's `/.well-known/carddav`, its SRV record.
+async fn look(
+    state: &State,
+    account: &Account,
+    typed: Option<&str>,
+    username: &str,
+    password: &Secret,
+) -> Result<Looked, Failure> {
+    let candidates = candidates(state, account, typed).await?;
+    match try_each(state, candidates.own, username, password).await {
+        Ok(found) => Ok(Looked::Found(found)),
+        // Refused by the person's own server: that is the one, and what to say.
+        Err(Failure::Login) => Err(Failure::Login),
+        Err(failure) => match candidates.elsewhere.into_iter().next() {
+            Some(url) => Ok(Looked::Ask(url)),
+            None => Err(failure),
+        },
+    }
+}
+
+/// [`look`], where nobody can be asked: a server elsewhere counts as none.
 async fn find(
     state: &State,
     account: &Account,
@@ -574,7 +614,14 @@ async fn find(
     username: &str,
     password: &Secret,
 ) -> Result<Found, Failure> {
-    let candidates = candidates(state, account, typed).await?;
+    match look(state, account, typed, username, password).await? {
+        Looked::Found(found) => Ok(found),
+        Looked::Ask(_) => Err(Failure::NotFound),
+    }
+}
+
+/// The first of `candidates` with address books, for this login.
+async fn try_each(state: &State, candidates: Vec<String>, username: &str, password: &Secret) -> Result<Found, Failure> {
     let mut best: Option<Failure> = None;
     for candidate in candidates {
         let client = client_for(state, &candidate, username, password)?;
@@ -622,7 +669,15 @@ fn normalized(typed: &str) -> Option<String> {
     })
 }
 
-async fn candidates(state: &State, account: &Account, typed: Option<&str>) -> Result<Vec<String>, Failure> {
+/// Whether `url` is a server the mail password may go to without asking: on
+/// the address's own domain, or the account's mail server itself.
+fn is_own(url: &str, domain: &str, imap_host: &str) -> bool {
+    let Some(host) = webdav::host_of(url) else { return false };
+    let host = host.trim_end_matches('.');
+    host.eq_ignore_ascii_case(imap_host.trim_end_matches('.')) || autoconfig::is_on_domain(host, domain)
+}
+
+async fn candidates(state: &State, account: &Account, typed: Option<&str>) -> Result<Candidates, Failure> {
     if let Some(typed) = typed.filter(|typed| !typed.trim().is_empty()) {
         let url = normalized(typed).ok_or(Failure::NotCardDav)?;
         let mut list = vec![url.clone()];
@@ -632,26 +687,39 @@ async fn candidates(state: &State, account: &Account, typed: Option<&str>) -> Re
                 webdav::origin(&url).unwrap_or_default()
             ));
         }
-        return Ok(list);
+        return Ok(Candidates {
+            own: list,
+            ..Candidates::default()
+        });
     }
     let domain = autoconfig::domain_of(&account.email).unwrap_or_default();
     if let Some(provider) = dav::no_carddav(&domain, &account.imap.host) {
         return Err(Failure::NotOffered(provider));
     }
-    let mut list = Vec::new();
+    let mut candidates = Candidates::default();
     if let Some(known) = dav::known_server(&domain, &account.imap.host) {
-        list.push(known.to_owned());
+        candidates.own.push(known.to_owned());
     }
     if !domain.is_empty() {
-        if let Some(found) = well_known(state, &domain).await {
-            list.push(found);
-        }
-        if let Some(found) = srv(&domain).await {
-            list.push(found);
+        let found = [well_known(state, &domain).await, srv(&domain).await];
+        candidates.add(found.into_iter().flatten(), &domain, &account.imap.host);
+    }
+    Ok(candidates)
+}
+
+impl Candidates {
+    /// Servers the domain named, each where it belongs.
+    fn add(&mut self, found: impl Iterator<Item = String>, domain: &str, imap_host: &str) {
+        for url in found {
+            let list = match is_own(&url, domain, imap_host) {
+                true => &mut self.own,
+                false => &mut self.elsewhere,
+            };
+            if !list.contains(&url) {
+                list.push(url);
+            }
         }
     }
-    list.dedup();
-    Ok(list)
 }
 
 /// Where `https://<domain>/.well-known/carddav` leads, asked without the
@@ -889,10 +957,21 @@ async fn ensure_account(state: &State, account_id: &str) -> Result<Account, RpcE
 pub(crate) async fn discover(state: &State, params: ContactsLoginParams) -> Result<Value, RpcError> {
     let account = ensure_account(state, &params.account_id).await?;
     let (username, password, _) = login_of(state, &account, &params).await?;
-    let found = find(state, &account, params.url.as_deref(), &username, &password)
+    let found = match look(state, &account, params.url.as_deref(), &username, &password)
         .await
-        .map_err(Failure::rpc)?;
+        .map_err(Failure::rpc)?
+    {
+        Looked::Found(found) => found,
+        Looked::Ask(url) => {
+            return Ok(json!(ContactsDiscoverResult {
+                url,
+                books: Vec::new(),
+                confirm: true,
+            }));
+        }
+    };
     Ok(json!(ContactsDiscoverResult {
+        confirm: false,
         url: found.start,
         books: found
             .books
@@ -1368,6 +1447,42 @@ mod tests {
         );
         assert_eq!(normalized("a b"), None);
         assert_eq!(normalized(""), None);
+    }
+
+    #[test]
+    fn a_server_elsewhere_is_asked_about_before_it_gets_the_password() {
+        let mut candidates = Candidates::default();
+        let found = [
+            "https://dav.example.org/dav/",
+            "https://example.org:8443/",
+            "https://mail.host.example/dav/",
+            "https://dav.host.example/",
+            "https://dav.elsewhere.example/",
+            "https://notexample.org/",
+            "https://example.org.elsewhere.example/",
+            "https://example.org@elsewhere.example/",
+            "https://dav.example.org/dav/",
+        ];
+        candidates.add(found.into_iter().map(str::to_owned), "Example.org", "mail.host.example");
+        assert_eq!(
+            candidates.own,
+            [
+                "https://dav.example.org/dav/",
+                "https://example.org:8443/",
+                "https://mail.host.example/dav/"
+            ]
+        );
+        assert_eq!(
+            candidates.elsewhere,
+            [
+                "https://dav.host.example/",
+                "https://dav.elsewhere.example/",
+                "https://notexample.org/",
+                "https://example.org.elsewhere.example/",
+                "https://example.org@elsewhere.example/"
+            ]
+        );
+        assert!(!is_own("https://anything.example/", "", ""));
     }
 
     #[test]

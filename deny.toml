@@ -19,6 +19,13 @@ ignore = [
     { id = "RUSTSEC-2026-0370", reason = "zvariant merged into zbus 6; Linux-only via tauri-plugin-single-instance and the Secret Service keyring store -> zbus 5" },
     { id = "RUSTSEC-2026-0371", reason = "zbus_names merged into zbus 6; Linux-only via tauri-plugin-single-instance and the Secret Service keyring store -> zbus 5" },
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive merged into zbus 6; Linux-only via tauri-plugin-single-instance and the Secret Service keyring store -> zbus 5" },
+    # zbus 5 stops reading from D-Bus at a message with an unknown header field, so
+    # a program of the same person could cut Regards off from the session bus:
+    # notifications and the keyring would fail until Regards is started again.
+    # Nothing is read or changed. Fixed only in zbus 6.9.0; tauri-plugin-notification
+    # 2.8, notify-rust 4, tauri-plugin-single-instance 2.5 and secret-service 5 all
+    # need zbus 5. Remove this entry when they move, with the three above.
+    { id = "RUSTSEC-2026-0724", reason = "Linux session bus only, needs a hostile program of the same person, denial of service; no fix for the zbus 5 line our dependencies need" },
     # chrono is unmaintained (not a vulnerability). imap-types and imap-codec need
     # it, in their latest releases too (2.0.0-alpha.8 / alpha.10), and our one use
     # (a SEARCH date, regards-imap) is to hand them its type. Remove this entry
@@ -33,6 +40,8 @@ ignore = [
     # (2026-12-23). From 2027-01-06: `cargo update -p ammonia` (>= 4.2.7) and
     # remove this entry. Until then, allow neither tag.
     { id = "RUSTSEC-2026-0716", reason = "Regards allows neither the math nor the set tag; fix ammonia 4.2.7 is from 2026-12-23, take it from 2027-01-06" },
+    # Withdrawn from crates.io for that same flaw: goes with the entry above.
+    { crate = "ammonia@4.2.6", reason = "yanked for RUSTSEC-2026-0716, above; remove with it from 2027-01-06" },
 ]
 
 [licenses]
