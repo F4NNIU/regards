@@ -27,6 +27,7 @@ mod folders;
 mod holds;
 mod identities;
 mod invitations;
+mod keep;
 mod labels;
 mod limits;
 mod mail;
@@ -371,21 +372,27 @@ impl Daemon {
         }
         state.queue.attach(&state);
         queue::Queue::wake_all(&state);
-        let follow = tokio::spawn({
-            let state = Arc::clone(&state);
-            async move { state.feed.follow(&state.store).await }
-        });
+        // Each lives as long as the daemon, and is started again if it panics.
+        macro_rules! keep {
+            ($name:literal, $run:path) => {{
+                let state = Arc::clone(&state);
+                keep::running($name, move || $run(Arc::clone(&state)))
+            }};
+        }
+        let mut tasks = vec![keep!("change feed", follow)];
         sync::spawn_all(Arc::clone(&state));
-        let threading = tokio::spawn(mail::thread_backfill(Arc::clone(&state)));
-        let sorting = tokio::spawn(smart::sort_stored(Arc::clone(&state)));
-        let drafting = tokio::spawn(draft_sync::run(Arc::clone(&state)));
-        let sending = tokio::spawn(sender::run(Arc::clone(&state)));
-        let scheduling = tokio::spawn(scheduler::run(Arc::clone(&state)));
-        let indexing = tokio::spawn(search::run(Arc::clone(&state)));
-        let pruning = tokio::spawn(audit::prune(Arc::clone(&state)));
-        let prefetching = tokio::spawn(prefetch::run(Arc::clone(&state)));
-        let contacting = tokio::spawn(contacts::run(Arc::clone(&state)));
-        let cleaning = tokio::spawn(cleanup::run(Arc::clone(&state)));
+        tasks.extend([
+            keep!("threading", mail::thread_backfill),
+            keep!("smart inbox", smart::sort_stored),
+            keep!("drafts", draft_sync::run),
+            keep!("sending", sender::run),
+            keep!("reminders", scheduler::run),
+            keep!("search index", search::run),
+            keep!("agent activity", audit::prune),
+            keep!("downloading ahead", prefetch::run),
+            keep!("contacts", contacts::run),
+            keep!("stored files", cleanup::run),
+        ]);
         tokio::task::spawn_blocking({
             let opened = state.dirs.opened();
             move || attachments::sweep(&opened)
@@ -417,21 +424,17 @@ impl Daemon {
         tracing::info!("daemon stopping");
         state.watchers.stop_all();
         state.backfills.stop_all();
-        follow.abort();
-        threading.abort();
-        sorting.abort();
-        drafting.abort();
-        sending.abort();
-        scheduling.abort();
-        indexing.abort();
-        pruning.abort();
-        prefetching.abort();
-        contacting.abort();
-        cleaning.abort();
+        for task in &tasks {
+            task.abort();
+        }
         drop(listener);
         // Releasing the lock last lets a replacement daemon start only after we stopped listening.
         drop(lock);
     }
+}
+
+async fn follow(state: Arc<State>) {
+    state.feed.follow(&state.store).await;
 }
 
 /// Make the data directory private to its owner (`0700`) on Unix. On Windows,
