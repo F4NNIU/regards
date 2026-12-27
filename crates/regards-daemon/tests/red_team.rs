@@ -666,7 +666,7 @@ async fn an_inbox_is_not_emptied_without_the_person_however_it_is_asked() {
         .unwrap()
         .write(move |tx| {
             tx.execute(
-                "UPDATE messages SET message_id = 'other@example.org', subject = 'Lease' WHERE id = ?1",
+                "UPDATE messages SET message_id_header = 'other@example.org', subject = 'Lease' WHERE id = ?1",
                 [reused],
             )?;
             Ok(())
