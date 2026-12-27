@@ -115,20 +115,54 @@ fn backup(conn: &Connection, dir: &Path, version: i64) -> Result<PathBuf, StoreE
     let path = dir.join(format!("mail-v{version}-{stamp}.db"));
     conn.execute("VACUUM INTO ?1", [path.to_string_lossy()])?;
 
-    let mut backups: Vec<PathBuf> = std::fs::read_dir(dir)?
-        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|p| {
-            p.file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| n.starts_with("mail-v") && n.ends_with(".db"))
-        })
-        .collect();
-    // Oldest first by modification time; anything beyond the newest few is removed, best effort.
-    backups.sort_by_key(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok());
-    for old in backups.iter().rev().skip(BACKUPS_KEPT) {
+    // Anything beyond the newest few is removed, best effort.
+    for old in backups(dir)?.iter().rev().skip(BACKUPS_KEPT) {
         let _ = std::fs::remove_file(old);
     }
     Ok(path)
+}
+
+/// The backups in `dir`, oldest first by the time in their names: removing
+/// an account from one changes its file's time.
+fn backups(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let mut found: Vec<(u128, PathBuf)> = std::fs::read_dir(dir)?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter_map(|path| {
+            let name = path
+                .file_name()?
+                .to_str()?
+                .strip_prefix("mail-v")?
+                .strip_suffix(".db")?;
+            let taken = name.split_once('-')?.1.parse().ok()?;
+            Some((taken, path))
+        })
+        .collect();
+    found.sort();
+    Ok(found.into_iter().map(|(_, path)| path).collect())
+}
+
+/// Take an account the person removed out of the backups too, with all its
+/// mail. A backup it cannot be taken out of is deleted.
+pub(crate) fn forget_in_backups(dir: &Path, account_id: &str) -> Result<(), StoreError> {
+    let backups = match backups(dir) {
+        Ok(backups) => backups,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
+    for backup in backups {
+        let forget = || -> rusqlite::Result<()> {
+            let conn = Connection::open_with_flags(&backup, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+            conn.pragma_update(None, "foreign_keys", true)?;
+            conn.pragma_update(None, "secure_delete", true)?;
+            conn.execute("DELETE FROM accounts WHERE id = ?1", [account_id])?;
+            Ok(())
+        };
+        if let Err(error) = forget() {
+            tracing::warn!(%error, backup = %backup.display(), "a removed account's backup is deleted whole");
+            std::fs::remove_file(&backup)?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -167,6 +201,43 @@ mod tests {
             1,
             "a backup of the v1 database"
         );
+    }
+
+    #[test]
+    fn a_removed_account_leaves_the_backups_too() {
+        let temp = tempfile::tempdir().unwrap();
+        let backups = temp.path().join("backups");
+        forget_in_backups(&backups, "a").unwrap();
+        let mut conn = Connection::open(temp.path().join("mail.db")).unwrap();
+        run(&Migrations::from_slice(&MIGRATIONS[..3]), &mut conn, &backups).unwrap();
+        for id in ["a", "b"] {
+            conn.execute_batch(&format!(
+                "INSERT INTO accounts (id, display_name, email, auth_kind, username, secret_key, imap_host, imap_port, \
+                 imap_security, smtp_host, smtp_port, smtp_security, created_at, position) \
+                 VALUES ('{id}', 'Ada', '{id}@example.test', 'password', 'ada', '{id}/mail-password', 'h', 993, 'tls', \
+                 'h', 587, 'starttls', 0, 0); \
+                 INSERT INTO mailboxes (account_id, remote_name, name, selectable) VALUES ('{id}', x'01', 'INBOX', 1); \
+                 INSERT INTO messages (mailbox_id, uid, received_at, subject) \
+                 VALUES (last_insert_rowid(), 1, 10, 'the secret of {id}');"
+            ))
+            .unwrap();
+        }
+        to_latest(&mut conn, &backups).unwrap();
+        std::fs::write(
+            backups.join("mail-v2-1.db"),
+            b"not a database, and longer than a header would be",
+        )
+        .unwrap();
+        std::fs::write(backups.join("notes.db"), b"not ours").unwrap();
+
+        forget_in_backups(&backups, "a").unwrap();
+        let left = super::backups(&backups).unwrap();
+        assert_eq!(left.len(), 1, "the unreadable one is gone");
+        assert!(backups.join("notes.db").exists());
+        let bytes = std::fs::read(&left[0]).unwrap();
+        let holds = |text: &str| bytes.windows(text.len()).any(|part| part == text.as_bytes());
+        assert!(!holds("the secret of a") && !holds("a@example.test"));
+        assert!(holds("the secret of b") && holds("b@example.test"));
     }
 
     #[test]
