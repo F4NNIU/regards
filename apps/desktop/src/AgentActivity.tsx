@@ -3,7 +3,7 @@ import { applyUndo } from "./accounts";
 import { type ActivityKind, type AgentActivity as Entry, type AgentDecision, activityKind, listAgentActivity } from "./agents";
 import { fullDate } from "./format";
 import { Icon } from "./icons";
-import { t, tn } from "./i18n";
+import { t, tc, tn } from "./i18n";
 import { Choice, Select } from "./SettingsControls";
 
 /** How often the list looks for new entries while it is shown (recording wakes no client). */
@@ -21,8 +21,12 @@ export function undoLeft(until: number, now: number): string {
   return t("Under a minute left");
 }
 
-/** What agents did, in plain words; other methods show as named. */
-const ACTIONS: Record<string, string> = {
+/**
+ * What agents did, in plain words, kept as `did|…` in the tables; other
+ * methods show as named. A test holds this to every method the `regards`
+ * command and MCP server call.
+ */
+export const ACTIONS: Record<string, string> = {
   "account.list": "Listed accounts",
   "mailbox.list": "Listed folders",
   "message.list": "Listed messages",
@@ -36,12 +40,21 @@ const ACTIONS: Record<string, string> = {
   "search.server": "Searched on the server",
   "contacts.search": "Searched the contacts",
   "contacts.lookup": "Looked up a contact",
+  "people.suggest": "Looked for people",
+  "memory.get": "Read your voice and notes",
+  "signature.list": "Listed your signatures",
   "draft.list": "Listed drafts",
   "draft.get": "Read a draft",
   "draft.create": "Started a message",
   "draft.reply": "Started a reply",
   "draft.forward": "Started a forward",
+  "draft.again": "Started a message again",
   "draft.update": "Changed a draft",
+  "draft.revise": "Revised a draft",
+  "draft.add_file": "Added a file to a draft",
+  "draft.copy_file": "Copied a file to a draft",
+  "draft.detach": "Took a file off a draft",
+  "draft.delete": "Deleted a draft",
   "draft.send": "Sent a message",
   "message.archive": "Archived",
   "message.trash": "Deleted",
@@ -56,6 +69,10 @@ const ACTIONS: Record<string, string> = {
   "message.remind": "Set a reminder",
   "sender.set": "Chose where a sender's mail goes",
   "sender.block": "Blocked a sender",
+  "voice.suggest": "Suggested a voice",
+  "signature.suggest": "Suggested a signature",
+  "note.add": "Added a note about someone",
+  "note.remove": "Removed a note about someone",
   "account.set_agent_access": "Tried to change what agents may do",
   "agent.activity": "Tried to read this list",
   "server.status": "Checked what the mail server has",
@@ -98,19 +115,20 @@ function decisionOf(entry: Entry): { label: string; tone: string } | undefined {
 /** The action in words: what was searched for, which flags, how many messages. */
 function describe(entry: Entry): string {
   const args = (entry.args ?? {}) as { query?: unknown; ids?: unknown; seen?: unknown; flagged?: unknown };
-  let action = ACTIONS[entry.method] ?? entry.method;
+  const words = ACTIONS[entry.method];
+  let action = words ? tc("did", words) : entry.method;
   if (entry.method === "message.set_flags") {
     const parts = [
       args.seen === true ? t("Marked read") : args.seen === false ? t("Marked unread") : null,
-      args.flagged === true ? "flagged" : args.flagged === false ? "unflagged" : null,
+      args.flagged === true ? tc("did", "Flagged") : args.flagged === false ? tc("did", "Unflagged") : null,
     ].filter(Boolean) as string[];
-    if (parts.length > 0) action = parts.length === 2 ? `${parts[0]} and ${parts[1]}` : parts[0].replace(/^f/, "F").replace(/^u/, "U");
+    if (parts.length > 0) action = parts.length === 2 ? t("{first} and {second}", { first: parts[0], second: parts[1].charAt(0).toLowerCase() + parts[1].slice(1) }) : parts[0];
   }
   if ((entry.method.startsWith("search.") || entry.method === "contacts.search") && typeof args.query === "string" && args.query) {
-    return `${action} “${args.query}”`;
+    return t("{action} “{query}”", { action, query: args.query });
   }
   const count = Array.isArray(args.ids) ? args.ids.length : 0;
-  return count > 1 ? `${action}: ${count} messages` : action;
+  return count > 1 ? t("{action}: {messages}", { action, messages: tn(count, "1 message", "{count} messages") }) : action;
 }
 
 /** How one thing an agent changed stood before: a message, a draft or a sender. */

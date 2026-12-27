@@ -326,10 +326,10 @@ export type ActivityKind = "reading" | "sorting" | "sending";
  * to change its access) are none of these.
  */
 export function activityKind(method: string): ActivityKind | null {
-  if (/^(draft\.(create|reply|forward|update|send|attach_file|attach_image|detach)|outbox\.)/.test(method)) return "sending";
+  if (/^(draft\.(create|reply|forward|again|update|revise|delete|send|attach_file|attach_image|add_file|copy_file|detach)|outbox\.)/.test(method)) return "sending";
   if (/^message\.(archive|trash|delete|move|copy|set_flags|pin|snooze|set_aside|remind|set_labels)$|^sender\./.test(method)) return "sorting";
   if (/^(account|mailbox|message|draft|search|smart|thread|attachment|people)\.(list|get|html|view|explain|overview|query|server|preview|source|suggest)$/.test(method))
     return "reading";
-  if (/^contacts\.(lookup|search)$/.test(method)) return "reading";
+  if (/^(contacts\.(lookup|search)|memory\.get|signature\.list)$/.test(method)) return "reading";
   return null;
 }
