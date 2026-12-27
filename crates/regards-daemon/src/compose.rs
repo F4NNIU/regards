@@ -4,6 +4,7 @@
 //! get them through access levels and holds (ADR-0012).
 
 use crate::State;
+use regards_core::agents::Access;
 use regards_core::compose::{self, CopyKind, Outgoing};
 use regards_core::executor::Executor;
 use regards_core::headers::{self, Person, WrittenTo};
@@ -1177,25 +1178,7 @@ pub(crate) async fn send_for_agent(
     params: DraftSendParams,
     window: u32,
 ) -> Result<Value, RpcError> {
-    // Kept, so that the same message asked again waits for the person.
-    let id = params.id;
-    let asked = state
-        .store
-        .read(move |conn| {
-            Ok(drafts::get(conn, id)?.map(|draft| (draft.account_id.clone(), agent_sends::fingerprint(&draft))))
-        })
-        .await
-        .map_err(crate::session::internal)?;
-    let queued = queue_send(state, params, None, window, true).await?;
-    if let Some((account, fingerprint)) = asked {
-        let now = now_ms();
-        state
-            .store
-            .write_quiet(move |tx| agent_sends::record(tx, &account, &fingerprint, now, None))
-            .await
-            .map_err(crate::session::internal)?;
-    }
-    Ok(queued)
+    queue_send(state, params, None, window, true).await
 }
 
 /// Agents' sends that go without approval, per account and hour; past them,
@@ -1213,24 +1196,35 @@ pub(crate) async fn agent_send_window(state: &State, draft_id: i64) -> Result<Op
             let Some(draft) = drafts::get(conn, draft_id)? else {
                 return Ok(None);
             };
-            let Some(window) = accounts::agent_send_window(conn, &draft.account_id)? else {
-                return Ok(None);
-            };
-            // A file an agent added: the person sees it first (ADR-0023 §9).
-            if drafts::has_agent_files(conn, draft_id)? {
-                return Ok(None);
-            }
-            // The same message asked again within a day: the person looks first.
-            let since = now - agent_sends::REPEAT_WITHIN_MS;
-            let fingerprint = agent_sends::fingerprint(&draft);
-            if agent_sends::same_before(conn, &draft.account_id, &fingerprint, since, None)?.is_some() {
-                return Ok(None);
-            }
-            let sent = notices::count_since(conn, &draft.account_id, Kind::AgentSending, now - 3_600_000)?;
-            Ok((sent < AGENT_SENDS_PER_HOUR).then_some(window))
+            window_for(conn, &draft, now)
         })
         .await
         .map_err(crate::session::internal)
+}
+
+/// [`agent_send_window`] of a draft as it is now. Asked once to answer the
+/// agent, and again in the transaction that queues the message: in between,
+/// another of the agent's connections may have changed the draft, or sent.
+fn window_for(conn: &rusqlite::Connection, draft: &Draft, now: i64) -> Result<Option<u32>, StoreError> {
+    let Some(window) = accounts::agent_send_window(conn, &draft.account_id)? else {
+        return Ok(None);
+    };
+    // The draft's account, which may be another than when it was asked.
+    if accounts::agent_access_of(conn, &draft.account_id)?.is_none_or(|(_, access)| access < Access::Send) {
+        return Ok(None);
+    }
+    // A file an agent added: the person sees it first (ADR-0023 §9).
+    if drafts::has_agent_files(conn, draft.id)? {
+        return Ok(None);
+    }
+    // The same message asked again within a day: the person looks first.
+    let since = now - agent_sends::REPEAT_WITHIN_MS;
+    let fingerprint = agent_sends::fingerprint(draft);
+    if agent_sends::same_before(conn, &draft.account_id, &fingerprint, since, None)?.is_some() {
+        return Ok(None);
+    }
+    let sent = notices::count_since(conn, &draft.account_id, Kind::AgentSending, now - 3_600_000)?;
+    Ok((sent < AGENT_SENDS_PER_HOUR).then_some(window))
 }
 
 /// Freeze the draft into the outbox, to go after `undo_seconds`; `agent`:
@@ -1267,6 +1261,15 @@ async fn queue_send(
             let (draft, account, identity) = unchanged_draft(tx, id, seen_version)?;
             if draft.sending {
                 return Err(StoreError::Conflict("this message is already being sent".into()));
+            }
+            if agent {
+                if window_for(tx, &draft, now)?.is_none() {
+                    return Err(StoreError::Conflict(
+                        "the draft or what agents may send changed meanwhile, so it was not sent; ask again".into(),
+                    ));
+                }
+                // Kept, so that the same message asked again waits for the person.
+                agent_sends::record(tx, &draft.account_id, &agent_sends::fingerprint(&draft), now, None)?;
             }
             // Dated for when it goes, so a scheduled one does not arrive looking old.
             let message_id = compose::new_message_id(&identity.email);

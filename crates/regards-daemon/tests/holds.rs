@@ -302,6 +302,70 @@ async fn with_an_undo_window_an_agents_send_goes_unless_the_person_calls_it_back
     handle.abort();
 }
 
+/// An agent may have many connections: what it may send is checked as each
+/// message is queued, not a moment before.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_same_message_sent_from_many_connections_at_once_goes_once() {
+    let world = World::new(DEFAULT_LATE_SEND_GRACE).await;
+    let Running {
+        endpoint,
+        mut desktop,
+        handle,
+    } = world.start().await;
+    let account = world.add_account(&mut desktop).await;
+    let _: Value = desktop
+        .call(
+            methods::ACCOUNT_SET_AGENT_ACCESS,
+            AgentAccessParams {
+                account_id: account.id.clone(),
+                access: AgentAccess::Send,
+            },
+        )
+        .await
+        .unwrap();
+    let _: Value = desktop
+        .call(
+            methods::ACCOUNT_SET_AGENT_SEND,
+            AgentSendParams {
+                account_id: account.id.clone(),
+                window_seconds: Some(60),
+            },
+        )
+        .await
+        .unwrap();
+    let mut ready = Vec::new();
+    for _ in 0..10 {
+        let mut agent = Client::connect(&endpoint, ClientKind::Mcp).await.unwrap();
+        let same = draft(&mut agent, &account.id, "Plans").await;
+        ready.push((agent, same));
+    }
+    let start = std::sync::Arc::new(tokio::sync::Barrier::new(ready.len()));
+    let mut sends = tokio::task::JoinSet::new();
+    for (mut agent, same) in ready {
+        let start = start.clone();
+        sends.spawn(async move {
+            start.wait().await;
+            agent
+                .call::<_, DraftSendResult>(methods::DRAFT_SEND, send_now(&same))
+                .await
+        });
+    }
+    let mut queued = 0;
+    while let Some(answer) = sends.join_next().await {
+        match answer.unwrap() {
+            Ok(_) => queued += 1,
+            refused => {
+                let code = refusal(refused).code;
+                assert!([codes::HELD, codes::CONFLICT].contains(&code), "{code}");
+            }
+        }
+    }
+    assert_eq!(queued, 1);
+    let waiting: OutboxListResult = desktop.call(methods::OUTBOX_LIST, Value::Null).await.unwrap();
+    assert_eq!(waiting.entries.len(), 1);
+    handle.abort();
+}
+
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
