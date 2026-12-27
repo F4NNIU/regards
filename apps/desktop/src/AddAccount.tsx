@@ -603,7 +603,7 @@ export function fill(input: AccountInput, found: Discovered, typed: Set<keyof Ac
 
 function Dots({ at }: { at: 1 | 2 | 3 }) {
   return (
-    <span className="signup-dots" role="img" aria-label={`Step ${at} of 3`}>
+    <span className="signup-dots" role="img" aria-label={t("Step {at} of {count}", { at, count: 3 })}>
       {[1, 2, 3].map((dot) => (
         <span key={dot} className={dot === at ? "on now" : dot < at ? "on" : ""} />
       ))}

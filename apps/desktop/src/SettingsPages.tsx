@@ -748,7 +748,7 @@ export function NotificationsPage({ accounts }: { accounts: AccountSummary[] }) 
                   </span>
                   <span className="option-control">
                     <Toggle
-                      label={`Count ${account.email}`}
+                      label={t("Count {account}", { account: account.email })}
                       on={counted}
                       onChange={(on) => {
                         const now = badge.accounts ?? accounts.map((one) => one.id);
@@ -827,7 +827,7 @@ function PresetsPage({ picker, onBack }: { picker: Picker; onBack: () => void })
                 onChange={(time) => change(def.id, { time })}
               />
             )}
-            <Toggle label={`Offer ${def.label}`} on={on} onChange={(value) => change(def.id, { on: value })} />
+            <Toggle label={t("Offer {action}", { action: def.label })} on={on} onChange={(value) => change(def.id, { on: value })} />
           </div>
         );
       })}
