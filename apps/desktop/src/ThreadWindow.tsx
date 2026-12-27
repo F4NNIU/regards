@@ -8,21 +8,16 @@ import { Confirm, type ConfirmRequest } from "./Confirm";
 import type { ListItem } from "./mail";
 import { useMail } from "./mail";
 import { Menu, type MenuEntry, type MenuRequest } from "./Menu";
-import { getPrefs } from "./prefs";
 import { ReadingPane } from "./ReadingPane";
 import { recentFolders, rememberFolder } from "./recent-folders";
-import { type TimeOption, presets, reminderPresets, sendPresets, snoozeAlert, timeHint, timeOptionEntry } from "./snooze";
 import { UNDO_ELSEWHERE } from "./thread-window";
-import { TimePicker } from "./TimePicker";
 import { PLATFORM, TitleBar } from "./TitleBar";
-import { TYPED_TIME_HINT, typedTimeEntries } from "./typedTime";
+import { useTimePickers } from "./usePickers";
 import { ROLE_ICONS, depth, leafName, sortFolders } from "./views";
 import { t } from "./i18n";
 
 /** The palette's message actions in a conversation's own window, in order. */
 const ACTIONS = ["archive", "snooze", "pin", "aside", "flag", "read", "unread", "move", "copy", "junk", "delete", "reply", "replyAll", "forward", "remind", "mute"] as const;
-
-type Picking = { title: string; confirm: string; initial: number; resolve: (time: number | null) => void };
 
 /**
  * A conversation read in a window of its own (Spark's "open in a new
@@ -38,7 +33,7 @@ export function ThreadWindow({ messageId }: { messageId: number }) {
   const [problem, setProblem] = useState<string | null>(null);
   const [menu, setMenu] = useState<MenuRequest | null>(null);
   const [asking, setAsking] = useState<{ request: ConfirmRequest; resolve: (ok: boolean) => void } | null>(null);
-  const [picking, setPicking] = useState<Picking | null>(null);
+  const { pickSnooze, pickReminder, pickSendTime, timePicker } = useTimePickers(setMenu);
 
   const close = useCallback(() => {
     try {
@@ -79,37 +74,6 @@ export function ThreadWindow({ messageId }: { messageId: number }) {
     if (undo) void emitTo("main", UNDO_ELSEWHERE, undo).catch(() => {});
   };
 
-  /** A palette page of times, with a way to pick any date (as the main window asks). */
-  const pickTime = (title: string, confirm: string, choices: { label: string; until: number | "someday" }[], option?: TimeOption) =>
-    new Promise<number | "someday" | null>((resolve) => {
-      const show = () =>
-        setMenu({
-          anchor: { x: 0, y: 0 },
-          variant: "palette",
-          title,
-          label: title,
-          filter: TYPED_TIME_HINT,
-          typed: (query) => typedTimeEntries(query, resolve),
-          entries: [
-            ...choices.map((choice) => ({
-              label: choice.label,
-              icon: "clock" as const,
-              hint: timeHint(choice.until),
-              onSelect: () => resolve(choice.until),
-            })),
-            "separator" as const,
-            {
-              label: t("Pick a date and time…"),
-              icon: "plus" as const,
-              onSelect: () => setPicking({ title, confirm, initial: Date.now() + 24 * 3600_000, resolve }),
-            },
-            ...(option ? [timeOptionEntry(option, show)] : []),
-          ],
-          onDismiss: () => resolve(null),
-        });
-      show();
-    });
-
   const host: ActionHost = {
     compose: (start) => {
       start.then((draft) => openComposerWindow(draft.id, draft.subject)).catch((error: unknown) => setProblem(String(error)));
@@ -145,16 +109,8 @@ export function ThreadWindow({ messageId }: { messageId: number }) {
         });
       }),
     copied: () => setProblem(null),
-    pickSnooze: () => {
-      const alert = snoozeAlert();
-      return pickTime(t("Snooze until"), t("Snooze"), presets(new Date(), getPrefs().snoozePresets), alert).then((until) =>
-        until === null ? null : { until, quiet: !alert.on },
-      );
-    },
-    pickReminder: () =>
-      pickTime(t("Remind me if no reply by"), t("Remind me"), reminderPresets(new Date(), getPrefs().reminderPresets)).then((time) =>
-        typeof time === "number" ? time : null,
-      ),
+    pickSnooze,
+    pickReminder,
     junkFolder: () => folders.find((folder) => folder.role === "junk")?.id ?? null,
     inboxFolder: () => folders.find((folder) => folder.role === "inbox")?.id ?? null,
   };
@@ -205,10 +161,7 @@ export function ThreadWindow({ messageId }: { messageId: number }) {
             outbox={{
               onEdit: (id) => void openComposerWindow(id, ""),
               onFailed: (error) => setProblem(String(error)),
-              onPickTime: () =>
-                pickTime(t("Send at"), t("Schedule"), sendPresets(new Date(), getPrefs().sendPresets)).then((time) =>
-                  typeof time === "number" ? time : null,
-                ),
+              onPickTime: pickSendTime,
               onUndo: tellUndo,
             }}
           />
@@ -226,17 +179,7 @@ export function ThreadWindow({ messageId }: { messageId: number }) {
           }}
         />
       )}
-      {picking && (
-        <TimePicker
-          title={picking.title}
-          confirm={picking.confirm}
-          initial={picking.initial}
-          onAnswer={(time) => {
-            picking.resolve(time);
-            setPicking(null);
-          }}
-        />
-      )}
+      {timePicker}
     </div>
   );
 }

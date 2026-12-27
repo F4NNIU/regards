@@ -112,20 +112,19 @@ import { ShortcutHelp } from "./ShortcutHelp";
 import { NameDialog, type NameRequest } from "./NameDialog";
 import { useLabels } from "./labels";
 import { useOnline } from "./online";
-import { type Template, type Written, listTemplates, saveWritten } from "./templates";
+import type { Template } from "./templates";
 import { type AssistantJob, AssistantDialog, useAssistantKind } from "./AssistantDialog";
 import { commandHint, commandOf, firstKey, keyText, useShortcuts } from "./shortcuts";
 import { type DragPayload, Sidebar } from "./Sidebar";
 import { useSidebarPrefs } from "./sidebar-prefs";
-import { type TimeOption, presets, reminderPresets, sendPresets, snoozeAlert, snoozeMessages, timeHint, timeOptionEntry } from "./snooze";
-import { TYPED_TIME_HINT, typedTimeEntries } from "./typedTime";
+import { snoozeMessages } from "./snooze";
 import { ACCOUNT_COLOURS, COLOUR_NAMES, accountLabel, getPrefs, setPrefs, usePrefs, zoomStep } from "./prefs";
 import { reorderAccounts } from "./accountOrder";
 import { useChanges } from "./changes";
 import { applyTheme } from "./theme";
-import { TimePicker } from "./TimePicker";
 import { PLATFORM, TitleBar } from "./TitleBar";
 import { type UndoBar, UndoToast } from "./UndoToast";
+import { useTemplatePicker, useTimePickers } from "./usePickers";
 import {
   INBOX,
   MARKED_ICONS,
@@ -227,8 +226,6 @@ const PALETTE_ACTIONS = [
   "priority",
 ] as const;
 
-type Picking = { title: string; confirm: string; initial: number; resolve: (time: number | null) => void };
-
 export function App() {
   const { check, recheck } = useService();
   const mail = useMail();
@@ -282,7 +279,6 @@ export function App() {
   const [connecting, setConnecting] = useState<ConnectId | null>(null);
   const [menu, setMenu] = useState<MenuRequest | null>(null);
   const [asking, setAsking] = useState<{ request: ConfirmRequest; resolve: (ok: boolean) => void } | null>(null);
-  const [picking, setPicking] = useState<Picking | null>(null);
   const [syncing, setSyncing] = useState(false);
   const closeUndo = useCallback(() => setUndo(null), []);
   const closeQueued = useCallback(() => setQueued(null), []);
@@ -727,118 +723,10 @@ export function App() {
   const marked = useCallback((result: MarkResult) => {
     if (result.undo) setUndo(result.undo);
   }, []);
-  /** A palette page of times, with a way to pick any date. */
-  /** A palette page of times, with a way to pick any date; `option`: a switch under them, read once a time is picked. */
-  const pickTime = useCallback(
-    (title: string, confirmLabel: string, choices: { label: string; until: number | "someday" }[], option?: TimeOption) =>
-      new Promise<number | "someday" | null>((resolve) => {
-        const show = () =>
-          setMenu({
-            anchor: { x: 0, y: 0 },
-            variant: "palette",
-            title,
-            label: title,
-            filter: TYPED_TIME_HINT,
-            typed: (query) => typedTimeEntries(query, resolve),
-            entries: [
-              ...choices.map((choice) => ({
-                label: choice.label,
-                icon: "clock" as const,
-                hint: timeHint(choice.until),
-                onSelect: () => resolve(choice.until),
-              })),
-              "separator" as const,
-              {
-                label: t("Pick a date and time…"),
-                icon: "plus" as const,
-                onSelect: () =>
-                  setPicking({ title, confirm: confirmLabel, initial: Date.now() + 24 * 3600_000, resolve: (time) => resolve(time) }),
-              },
-              ...(option ? [timeOptionEntry(option, show)] : []),
-            ],
-            onDismiss: () => resolve(null),
-          });
-        show();
-      }),
-    [],
-  );
-  // A snooze comes back with an alert, or quietly (still unread, in the inbox).
-  const pickSnooze = useCallback(() => {
-    const alert = snoozeAlert();
-    return pickTime(t("Snooze until"), t("Snooze"), presets(new Date(), getPrefs().snoozePresets), alert).then((until) =>
-      until === null ? null : { until, quiet: !alert.on },
-    );
-  }, [pickTime]);
-  const pickReminder = useCallback(
-    () =>
-      pickTime(t("Remind me if no reply by"), t("Remind me"), reminderPresets(new Date(), getPrefs().reminderPresets)).then((time) =>
-        typeof time === "number" ? time : null,
-      ),
-    [pickTime],
-  );
-  /**
-   * A palette page of templates to start from, by name, and a way to keep
-   * what is written as one (named after its subject; renamed in Settings).
-   */
-  const pickTemplate = useCallback(
-    (_anchor: Anchor, written: Written) =>
-      listTemplates().then(
-        (templates) =>
-          new Promise<Template | null>((resolve) => {
-            const hasText = written.html.replace(/<[^>]*>/g, "").trim() !== "";
-            const name = written.subject.trim() || t("Untitled");
-            const keep: MenuEntry[] = hasText
-              ? [
-                  {
-                    label: t("Save this message as a template"),
-                    icon: "plus",
-                    detail: name,
-                    onSelect: () => {
-                      resolve(null);
-                      saveWritten(name, written).then(
-                        (saved) => setSaid(t("Saved as the template “{name}”", { name: saved.name })),
-                        failed,
-                      );
-                    },
-                  },
-                ]
-              : [];
-            setMenu({
-              anchor: { x: 0, y: 0 },
-              variant: "palette",
-              title: t("Templates"),
-              label: t("Insert a template"),
-              filter: t("Type a template's name"),
-              entries: [
-                ...templates.map(
-                  (template): MenuEntry => ({
-                    label: template.name,
-                    icon: "text",
-                    detail: template.subject || undefined,
-                    onSelect: () => resolve(template),
-                  }),
-                ),
-                ...(templates.length > 0 ? ["separator" as const] : []),
-                ...keep,
-                {
-                  label: templates.length > 0 ? t("Edit templates…") : t("Write a template…"),
-                  icon: "settings",
-                  onSelect: () => {
-                    resolve(null);
-                    setSettings("templates");
-                  },
-                },
-              ],
-              onDismiss: () => resolve(null),
-            });
-          }),
-      ),
-    [failed],
-  );
-  const pickSendTime = useCallback(
-    () => pickTime(t("Send at"), t("Schedule"), sendPresets(new Date(), getPrefs().sendPresets)).then((time) => (typeof time === "number" ? time : null)),
-    [pickTime],
-  );
+  const { pickSnooze, pickReminder, pickSendTime, timePicker } = useTimePickers(setMenu);
+  const savedTemplate = useCallback((saved: Template) => setSaid(t("Saved as the template “{name}”", { name: saved.name })), []);
+  const editTemplates = useCallback(() => setSettings("templates"), []);
+  const pickTemplate = useTemplatePicker(setMenu, savedTemplate, failed, editTemplates);
   const junkFolder = useCallback((accountId: string) => folderOf(accountId, "junk"), [folderOf]);
   const inboxFolder = useCallback((accountId: string) => folderOf(accountId, "inbox"), [folderOf]);
 
@@ -2703,17 +2591,7 @@ export function App() {
           onClose={() => setHoldsOpen(false)}
         />
       )}
-      {picking && (
-        <TimePicker
-          title={picking.title}
-          confirm={picking.confirm}
-          initial={picking.initial}
-          onAnswer={(time) => {
-            picking.resolve(time);
-            setPicking(null);
-          }}
-        />
-      )}
+      {timePicker}
     </div>
   );
 }
