@@ -4,6 +4,7 @@
 // and its own subject (#346).
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Target } from "./actions";
 import type { MessageDetail, MessageSummary, ThreadEntry } from "./accounts";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(() => Promise.resolve(null)) }));
@@ -145,6 +146,39 @@ describe("an open card", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show details" }));
     const details = container.querySelector("dl.mail-details") as HTMLElement;
     expect(details.textContent).toContain("(no subject)");
+  });
+});
+
+// A card's ⋯ is about that one message, whatever else the conversation holds (#546).
+describe("a card of a conversation of several messages", () => {
+  const inThread = (otherFolder: boolean) => {
+    const actionsFor = vi.fn((_: Target) => []);
+    const { container } = render(
+      <ThreadMessage
+        entry={entry}
+        accountId="a"
+        detail={{ state: "ready", detail }}
+        expanded
+        otherFolder={otherFolder}
+        onToggle={vi.fn()}
+        actionsFor={actionsFor}
+        onPalette={vi.fn()}
+        conversation={{ openAll: vi.fn(), foldOlder: vi.fn(), print: vi.fn() }}
+      />,
+    );
+    return { container, target: actionsFor.mock.lastCall?.[0] };
+  };
+
+  it("acts on its message alone", () => {
+    const { target } = inThread(false);
+    expect(target).toMatchObject({ ids: [7], scope: "message" });
+    expect(target?.conversation).toBeUndefined();
+  });
+
+  it("says its folder when it is in another one than the open message", () => {
+    expect(inThread(true).container.querySelector(".mail-head .mail-folder")?.textContent).toBe("Inbox");
+    cleanup();
+    expect(inThread(false).container.querySelector(".mail-head .mail-folder")).toBeNull();
   });
 });
 

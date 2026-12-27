@@ -188,6 +188,7 @@ export function ReadingPane({
   // The toolbar acts on the conversation, as its row does; a card's ⋯ on that one message.
   const target: Target = {
     conversation: true,
+    scope: thread.filter((entry) => entry.mailbox_id === mailboxId).length > 1 ? "conversation" : undefined,
     ids: [item.id],
     single: item.id,
     accountId: item.accountId,
@@ -545,6 +546,7 @@ export function ThreadMessage({
   }
 
   const actions = actionsFor({
+    scope: conversation ? "message" : undefined,
     ids: [message.id],
     single: message.id,
     accountId,
@@ -672,6 +674,8 @@ export function ThreadMessage({
             <Icon name="chevronDown" size={12} />
           </button>
         )}
+        {/* Where it is, when not with the open message: in Trash, what is still in the inbox (#546). */}
+        {otherFolder && entry.mailbox_name && <span className="chip mail-folder">{entry.mailbox_name}</span>}
         <time className="when">{when}</time>
         <button type="button" className="icon-btn small" title={withKey(t("More"), "commands")} aria-label={t("More")} aria-haspopup="dialog" onClick={more}>
           <Icon name="more" size={15} />

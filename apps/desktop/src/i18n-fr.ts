@@ -184,6 +184,10 @@ export const FR: Record<string, Entry> = {
   "Delete folder": "Supprimer le dossier",
   "Delete folder…": "Supprimer le dossier…",
   "Delete forever": "Supprimer définitivement",
+  "Delete the conversation": "Supprimer la conversation",
+  "Delete the conversation forever": "Supprimer définitivement la conversation",
+  "Delete this message": "Supprimer ce message",
+  "Delete this message forever": "Supprimer définitivement ce message",
   "Deleted {count} messages for good": {
     one: "{count} message supprimé définitivement",
     other: "{count} messages supprimés définitivement",

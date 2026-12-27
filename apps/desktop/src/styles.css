@@ -3589,6 +3589,15 @@ button.list-title:hover {
   margin-left: auto;
 }
 
+.mail-head .mail-folder {
+  flex: none;
+  margin-left: auto;
+}
+
+.mail-head .mail-folder + .when {
+  margin-left: 0;
+}
+
 /* From, To, Cc and Date under the head: the chevron after the recipients, turned when shown (#346). */
 .mail-head .details-toggle {
   margin: 0 0 0 -6px;
