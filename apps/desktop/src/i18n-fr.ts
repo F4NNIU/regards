@@ -1834,6 +1834,8 @@ export const FR: Record<string, Entry> = {
   "Write": "Écrire",
   "A .vcf file for your contacts app: Regards never writes to the server.": "Un fichier .vcf pour votre app de contacts : Regards n’écrit jamais sur le serveur.",
   "Saved": "Enregistré",
+  "Not saved, so it stays open: {problem}": "Pas enregistré, le message reste donc ouvert : {problem}",
+  "Close without saving": "Fermer sans enregistrer",
   "Save as .vcf…": "Enregistrer en .vcf…",
   "Mail from {who}": "Courriers de {who}",
   "no notifications": "sans notification",
