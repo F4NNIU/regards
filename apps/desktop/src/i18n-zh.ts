@@ -599,6 +599,10 @@ export const ZH: Record<string, Entry> = {
   "You sent it.": "这是你发送的。",
   "You're all caught up": "已全部处理完毕",
   "Your answer": "你的回复",
+  "Your answer goes to {address}, not to the sender.": "你的回复将发送给 {address}，而不是发件人。",
+  "From {organizer}": "来自 {organizer}",
+  "1 other invited": "另有 1 人受邀",
+  "{count} others invited": "另有 {count} 人受邀",
   "Your mail is coming in": "正在接收你的邮件",
 
   // Merged with the sidebar order, keys, groups, domains and windows.

@@ -687,7 +687,7 @@ export function ThreadMessage({
         {ready && (
           <>
             {finding && <FindBar frame={frame} text={textBody} onClose={() => setFinding(false)} />}
-            {given !== null && <InvitationCard messageId={message.id} onFailed={setImagesError} />}
+            {given !== null && <InvitationCard messageId={message.id} sender={message.from?.address ?? null} onFailed={setImagesError} />}
             {ready.has_html && !showText && ready.remote_images > 0 && !allowRemote && !trusted && (
               <div className="notice images-notice">
                 <Icon name="shield" size={16} />
