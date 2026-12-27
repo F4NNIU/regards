@@ -864,7 +864,14 @@ impl Session {
                 let params: DraftSetFromParams = params(request)?;
                 self.allow_draft(Access::Triage, params.id).await?;
                 // Another account's address moves the draft there: that account too.
-                if let Some(account) = compose::identity_account(&self.state, params.identity_id).await? {
+                // One of an account closed to agents is as good as none.
+                if !self.is_ui()
+                    && let Some(account) = compose::identity_account(&self.state, params.identity_id).await?
+                {
+                    if access::current(&self.state, &account).await?.1 == Access::Off {
+                        self.note_checked(account, Access::Off);
+                        return Err(compose::no_such_address());
+                    }
                     self.allow_account(Access::Triage, &account).await?;
                 }
                 compose::set_from(&self.state, params, self.is_ui()).await
@@ -1210,7 +1217,7 @@ impl Session {
             return Ok(());
         }
         let (email, current) = access::current(&self.state, account_id).await?;
-        *self.checked.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((account_id.to_owned(), current));
+        self.note_checked(account_id.to_owned(), current);
         access::permit(needed, account_id, &email, current)
     }
 
@@ -1220,8 +1227,7 @@ impl Session {
     async fn allow_within(&self, needed: Access, account_id: &str, what: &str) -> Result<(), RpcError> {
         let (_, current) = access::current(&self.state, account_id).await?;
         if current == Access::Off {
-            *self.checked.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) =
-                Some((account_id.to_owned(), current));
+            self.note_checked(account_id.to_owned(), current);
             return Err(RpcError::new(codes::NOT_FOUND, format!("no such {what}")));
         }
         self.allow_account(needed, account_id).await
@@ -1283,7 +1289,15 @@ impl Session {
         if ids.is_empty() {
             return Err(RpcError::new(codes::INVALID_PARAMS, "give at least one message id"));
         }
-        let (accounts, before) = access::messages_before(&self.state, ids).await?;
+        let (accounts, before) = match access::messages_before(&self.state, ids).await {
+            Ok(found) => found,
+            Err((error, closed)) => {
+                if let Some(account) = closed {
+                    self.note_checked(account, Access::Off);
+                }
+                return Err(error);
+            }
+        };
         self.note_before(before);
         for account in &accounts {
             self.allow_within(needed, account, "message").await?;
@@ -1335,6 +1349,11 @@ impl Session {
         let before = access::sender_before(&self.state, account_id, address).await?;
         self.note_before(before);
         Ok(())
+    }
+
+    /// The account a request was about, and its level then (for the activity).
+    fn note_checked(&self, account_id: String, current: Access) {
+        *self.checked.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((account_id, current));
     }
 
     fn note_before(&self, before: Value) {

@@ -2397,8 +2397,7 @@ pub(crate) async fn set_from(state: &State, params: DraftSetFromParams, by_perso
             let draft = drafts::get(tx, id)?.ok_or_else(|| StoreError::Conflict("no such draft".into()))?;
             let account =
                 accounts::get(tx, &draft.account_id)?.ok_or_else(|| StoreError::Conflict("no such account".into()))?;
-            let new = identities::get(tx, identity_id)?
-                .ok_or_else(|| StoreError::Conflict("there is no such address".into()))?;
+            let new = identities::get(tx, identity_id)?.ok_or_else(|| StoreError::Conflict(NO_SUCH_ADDRESS.into()))?;
             let old = identity_of(tx, &account, draft.identity_id)?;
             let body = if draft.html.is_some() {
                 draft.body.clone()
@@ -2457,6 +2456,13 @@ fn without_address(to: &[Person], cc: &[Person], address: &str) -> (Vec<Person>,
         to.iter().filter(|p| !is_it(p)).cloned().collect(),
         cc.iter().filter(|p| !is_it(p)).cloned().collect(),
     )
+}
+
+const NO_SUCH_ADDRESS: &str = "there is no such address";
+
+/// What [`set_from`] answers for an identity that does not exist.
+pub(crate) fn no_such_address() -> RpcError {
+    conflict(StoreError::Conflict(NO_SUCH_ADDRESS.into()))
 }
 
 /// The account an identity is of, if there is such an identity.

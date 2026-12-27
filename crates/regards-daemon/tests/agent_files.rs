@@ -218,6 +218,34 @@ async fn new_draft(agent: &mut Client, subject: &str) -> DraftView {
         .unwrap()
 }
 
+/// A message of a closed account, alone or among others, is refused in the
+/// very words used for one that does not exist.
+#[tokio::test]
+async fn agents_cannot_tell_a_closed_accounts_message_from_none() {
+    let (world, id) = seeded().await;
+    let Running { endpoint, handle, .. } = world.start().await;
+    let mut agent = Client::connect(&endpoint, ClientKind::Cli).await.unwrap();
+    let mut answer = async |method: &str, ids: &[i64]| {
+        let error = refusal(agent.call::<_, Value>(method, serde_json::json!({ "ids": ids })).await);
+        (error.code, error.message, error.data)
+    };
+    for method in [
+        methods::MESSAGE_ARCHIVE,
+        methods::MESSAGE_TRASH,
+        methods::MESSAGE_DELETE,
+    ] {
+        let none = answer(method, &[id + 1]).await;
+        assert_eq!(none.0, codes::NOT_FOUND, "{method}");
+        let closed = answer(method, &[id]).await;
+        assert_eq!(closed.1, none.1.replace(&(id + 1).to_string(), &id.to_string()));
+        assert_eq!((closed.0, &closed.2), (none.0, &none.2), "{method}");
+        // The first one named is the one refused, whichever it is.
+        assert_eq!(answer(method, &[id, id + 1]).await, closed, "{method}");
+        assert_eq!(answer(method, &[id + 1, id]).await, none, "{method}");
+    }
+    handle.abort();
+}
+
 fn send_now(id: i64) -> DraftSendParams {
     DraftSendParams {
         id,
