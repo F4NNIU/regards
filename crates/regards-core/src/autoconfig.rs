@@ -515,6 +515,30 @@ pub fn from_srv(
     Some((imap, smtp))
 }
 
+/// Whether `host` is `domain` or a name under it.
+pub fn is_on_domain(host: &str, domain: &str) -> bool {
+    let (host, domain) = (host.trim_end_matches('.'), domain.trim_end_matches('.'));
+    let (host, domain) = (host.to_ascii_lowercase(), domain.to_ascii_lowercase());
+    !domain.is_empty()
+        && host
+            .strip_suffix(&domain)
+            .is_some_and(|before| before.is_empty() || before.ends_with('.'))
+}
+
+/// The servers SRV records named that are not on the address's own domain,
+/// each once. DNS is not signed: whoever answers in the domain's place could
+/// name a server of theirs, whose certificate would be right. The person is
+/// told its name before the password goes there (RFC 6186 §6).
+pub fn elsewhere(imap: &Endpoint, smtp: &Endpoint, domain: &str) -> Vec<String> {
+    let mut hosts: Vec<String> = [&imap.host, &smtp.host]
+        .into_iter()
+        .filter(|host| !is_on_domain(host, domain))
+        .cloned()
+        .collect();
+    hosts.dedup();
+    hosts
+}
+
 /// Where a provider's own settings file may be (Thunderbird's autoconfig
 /// format, which many hosts publish, cPanel and Plesk among them): on the
 /// address's own domain, over HTTPS only. The address itself is not sent.
@@ -848,6 +872,26 @@ mod tests {
             None,
             "\".\": not offered"
         );
+    }
+
+    #[test]
+    fn servers_off_the_domain_are_named() {
+        let at = |host: &str| Endpoint {
+            host: host.to_owned(),
+            port: 993,
+            security: Security::Tls,
+        };
+        for on in ["example.org", "imap.example.org", "IMAP.Example.org."] {
+            assert!(is_on_domain(on, "example.org"), "{on}");
+        }
+        for off in ["notexample.org", "example.org.elsewhere.example", "org", ""] {
+            assert!(!is_on_domain(off, "example.org"), "{off}");
+        }
+        assert!(!is_on_domain("anything.example", ""));
+        let named = |imap, smtp| elsewhere(&at(imap), &at(smtp), "example.org");
+        assert!(named("imap.example.org", "smtp.example.org").is_empty());
+        assert_eq!(named("mail.host.example", "mail.host.example"), ["mail.host.example"]);
+        assert_eq!(named("imap.example.org", "smtp.host.example"), ["smtp.host.example"]);
     }
 
     #[test]

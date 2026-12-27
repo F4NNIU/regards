@@ -34,7 +34,7 @@ AI agents (Claude Code, Codex, Cursor and others) are first-class users of our c
 3. **Holds.** Policy per level and intent class:
    - **Send-tier intents** default to *require approval*. Configurable: *execute with an N-second undo window*.
    - A message carrying a file an agent added always requires approval, undo window or not ([ADR-0023](0023-agents-write-markdown-and-add-files.md) §9).
-   - **Bulk or destructive intents** (more than X targets, permanent delete) always require approval.
+   - **Bulk or destructive intents** (more than X targets, permanent delete) always require approval. Bulk (since 2026-12) is more than 50 messages at once, or more than 200 within an hour, all agent connections together; blocking a sender counts the messages it moves to Junk.
    - A held intent returns `pending(hold_id)` to the agent.
    - The desktop shows an approval popup with Approve / Reject / Run now / Undo, and `regards holds list|approve|reject` exists for headless use.
    - Holds expire after a configurable time.
@@ -47,7 +47,7 @@ AI agents (Claude Code, Codex, Cursor and others) are first-class users of our c
    - **Drafts never auto-send**; sending is a separate intent.
    - No permanent delete without approval.
    - Agents cannot read credentials or change settings, nor (since 2026-12) stop the daemon while the app is open; the `regards` command has nothing that erases data.
-   - Per-session rate limits.
+   - Rate limits, shared by all agent connections (since 2026-12; per connection before, which each new `regards` command started afresh).
    - Responses include **deep links** (`regards://draft/<id>`) so the user can review in the app.
 6. **Deleted drafts and unscheduled messages:** the semantics are explicit and documented for agents. For example, unscheduling returns a draft with a new ID, and deleting a draft is permanent.
 

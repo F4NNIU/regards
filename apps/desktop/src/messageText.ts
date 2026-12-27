@@ -111,6 +111,23 @@ function trimmed(address: string): string {
   return address.slice(0, end);
 }
 
+/**
+ * A link's address as the browser goes to it, to show before a click. As the
+ * message writes it, a name before an `@` or letters of another alphabet can
+ * pass for another site: the first is left out, a host in the second comes out
+ * as `xn--…`, and characters that turn the text around come out in code.
+ */
+export function goesTo(address: string): string {
+  try {
+    const url = new URL(address);
+    url.username = "";
+    url.password = "";
+    return url.href;
+  } catch {
+    return address.replace(/[\p{Cc}\p{Cf}]/gu, "");
+  }
+}
+
 /** The text split into its words and its web addresses, for a plain-text message. */
 export function textParts(text: string): TextPart[] {
   const parts: TextPart[] = [];

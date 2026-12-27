@@ -59,9 +59,16 @@ const MAX_BODY: usize = 64 * 1024;
 #[derive(Default)]
 pub(crate) struct Pending(Mutex<Option<Open>>);
 
+/// What follows `mailto:`, in whatever case. Any program argument comes here,
+/// such as a path with accents, so it is not cut inside a character.
+fn after_mailto(text: &str) -> Option<&str> {
+    let (scheme, rest) = text.split_at_checked("mailto:".len())?;
+    scheme.eq_ignore_ascii_case("mailto:").then_some(rest)
+}
+
 pub(crate) fn parse(url: &str) -> Option<Open> {
-    if url.len() > 6 && url[..7].eq_ignore_ascii_case("mailto:") {
-        return mailto(&url[7..]).map(Open::Compose);
+    if let Some(rest) = after_mailto(url) {
+        return mailto(rest).map(Open::Compose);
     }
     let rest = url.strip_prefix("regards://")?.trim_end_matches('/');
     if let Some(encoded) = rest.strip_prefix("message-id/") {
@@ -177,10 +184,7 @@ fn clip(mut text: String, most: usize) -> String {
 /// scheme only when the person asks ([`crate::mail_app`]), so the deep-link
 /// plugin, which takes only the configured schemes, leaves these to us.
 pub(crate) fn mailto_args(args: &[String]) -> Vec<String> {
-    args.iter()
-        .filter(|arg| arg.len() > 6 && arg[..7].eq_ignore_ascii_case("mailto:"))
-        .cloned()
-        .collect()
+    args.iter().filter(|arg| after_mailto(arg).is_some()).cloned().collect()
 }
 
 /// Show the window and open what the links name. Those Regards was started
@@ -211,6 +215,13 @@ pub(crate) fn link_take(pending: tauri::State<'_, Pending>) -> Option<Open> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_argument_with_accents_is_no_link_and_no_crash() {
+        let args = ["12345aé", "/home/zoé/regards", "é", "MAILTO:zoé@example.test"].map(str::to_owned);
+        assert_eq!(mailto_args(&args), ["MAILTO:zoé@example.test"]);
+        assert_eq!(parse("12345aé"), None);
+    }
 
     #[test]
     fn only_links_to_a_message_draft_or_hold_open_anything() {

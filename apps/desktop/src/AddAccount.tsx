@@ -249,6 +249,8 @@ export function AddAccount({
   };
 
   const host = input.imapHost || known?.imap?.host || "";
+  // Servers in use that only DNS names, away from the address's domain.
+  const elsewhere = (known?.elsewhere ?? []).filter((one) => one === input.imapHost || one === input.smtpHost);
   // The provider's name, while its servers are the ones in use.
   const named = known?.provider_name && (!known.imap || !input.imapHost || input.imapHost === known.imap.host) ? known.provider_name : "";
   const chip = (
@@ -348,6 +350,15 @@ export function AddAccount({
             autoFocus={!step.askUsername}
             onChange={(password) => setInput({ ...input, password })}
           />
+          {elsewhere.length > 0 && (
+            <div className="signup-found warn" role="status">
+              <Icon name="warning" size={16} />
+              <span>
+                <strong>{t("{domain} says its mail is at {host}.", { domain: domainOf(email.trim()), host: hosts(elsewhere) })}</strong>{" "}
+                {t("That is not on {domain}. Your password goes there: check first that it is your provider's.", { domain: domainOf(email.trim()) })}
+              </span>
+            </div>
+          )}
           {known?.password_help && (
             <div className="signup-tip">
               <Icon name="info" size={16} />
@@ -364,7 +375,7 @@ export function AddAccount({
             </span>
           </p>
           <button type="submit" className="btn primary big" disabled={!input.password}>
-            {t("Sign in")}
+            {elsewhere.length > 0 ? t("Sign in to {host}", { host: hosts(elsewhere) }) : t("Sign in")}
           </button>
         </form>
       );
@@ -583,6 +594,9 @@ function blank(email: string): AccountInput {
   };
 }
 
+/** One host, or two: "imap.example.org and smtp.example.org". */
+const hosts = ([first, second]: string[]) => (second ? t("{first} and {second}", { first, second }) : first);
+
 /** What the lookup found, put in the fields the person has not typed in. Receiving is TLS only. */
 export function fill(input: AccountInput, found: Discovered, typed: Set<keyof AccountInput>): AccountInput {
   const next = { ...input };
@@ -603,7 +617,7 @@ export function fill(input: AccountInput, found: Discovered, typed: Set<keyof Ac
 
 function Dots({ at }: { at: 1 | 2 | 3 }) {
   return (
-    <span className="signup-dots" role="img" aria-label={`Step ${at} of 3`}>
+    <span className="signup-dots" role="img" aria-label={t("Step {at} of {count}", { at, count: 3 })}>
       {[1, 2, 3].map((dot) => (
         <span key={dot} className={dot === at ? "on now" : dot < at ? "on" : ""} />
       ))}
@@ -692,10 +706,12 @@ function Found({
           ]
         : found.source === null
           ? ["warn", t("We couldn't find {domain}'s servers: you'll type them next", { domain })]
-          : found.source === "guess"
-            ? ["good", t("Likely settings for {domain}: signing in checks them", { domain })]
-            : // Listed, from the domain's own settings file, its MX or DNS records.
-              ["good", t("Settings found for {domain}", { domain })];
+          : found.elsewhere?.length
+            ? ["warn", t("{domain} says its mail is at {host}.", { domain, host: hosts(found.elsewhere) })]
+            : found.source === "guess"
+              ? ["good", t("Likely settings for {domain}: signing in checks them", { domain })]
+              : // Listed, from the domain's own settings file, its MX or DNS records.
+                ["good", t("Settings found for {domain}", { domain })];
   return (
     <p key="found" className={`signup-found ${tone}`} role="status">
       <Icon name={tone === "good" ? "check" : "info"} size={15} />

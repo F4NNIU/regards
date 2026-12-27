@@ -46,8 +46,6 @@ struct Session {
     before: Mutex<Option<Value>>,
     /// Asked to stop the daemon: done once the reply is sent.
     stop_after_reply: bool,
-    /// What an agent may still ask (ADR-0012 §5).
-    limits: crate::limits::Limits,
     /// Set by `changes.subscribe`: changes to forward as notifications.
     feed: Option<watch::Receiver<ChangesNotification>>,
     /// For an agent that said which app it runs in: listed while connected.
@@ -78,7 +76,6 @@ pub(crate) async fn run(stream: Stream, state: Arc<State>) -> Result<(), FrameEr
         checked: Mutex::new(None),
         before: Mutex::new(None),
         stop_after_reply: false,
-        limits: crate::limits::Limits::new(),
         feed: None,
         app: None,
         app_open: None,
@@ -190,12 +187,13 @@ impl Session {
             request.params = json!({ "refused": PRIVATE_KEY_REFUSED });
             Err(RpcError::new(codes::INVALID_PARAMS, PRIVATE_KEY_REFUSED))
         } else {
-            match self.agent_session {
-                Some(_) => match self.limits.take(&request.method) {
-                    Ok(()) => self.dispatch(&request).await,
-                    Err(refused) => Err(refused),
-                },
-                None => self.dispatch(&request).await,
+            let allowed = match self.agent_session {
+                Some(_) => self.agent_limits().take(&request.method),
+                None => Ok(()),
+            };
+            match allowed {
+                Ok(()) => self.dispatch(&request).await,
+                Err(refused) => Err(refused),
             }
         };
         let added = self.added.take();
@@ -540,7 +538,12 @@ impl Session {
                 let account = self.allow_targets(Access::Triage, &params.ids).await?;
                 access::deletable(&self.state, &params.ids).await?;
                 Err(self
-                    .hold_change(request, account, Reason::Delete, params.ids.len())
+                    .hold_change(
+                        request,
+                        account,
+                        Reason::Delete,
+                        holds::describe(&request.method, params.ids.len()),
+                    )
                     .await)
             }
             methods::DRAFT_CREATE => {
@@ -1091,7 +1094,7 @@ impl Session {
             }
             methods::SENDER_BLOCK => {
                 let params: SenderBlockParams = params(request)?;
-                self.allow_sender(&params.account_id, &params.address).await?;
+                self.allow_block(&params, request).await?;
                 actions::block(&self.state, params).await
             }
             methods::SMART_SCREENING => {
@@ -1282,10 +1285,43 @@ impl Session {
             return Ok(());
         }
         let account = self.allow_targets(needed, ids).await?;
-        if ids.len() > MAX_AGENT_CHANGES {
-            return Err(self.hold_change(request, account, Reason::Bulk, ids.len()).await);
+        let description = holds::describe(&request.method, ids.len());
+        self.allow_many(account, ids.len(), description, request).await
+    }
+
+    /// An agent may block a sender if the account allows triage, and it moves
+    /// no more mail than it may change unasked.
+    async fn allow_block(&self, params: &SenderBlockParams, request: &Request) -> Result<(), RpcError> {
+        if self.is_ui() {
+            return Ok(());
+        }
+        self.allow_sender(&params.account_id, &params.address).await?;
+        let count = actions::would_junk(&self.state, params).await?;
+        let description = holds::describe_block(&params.address, count);
+        self.allow_many(params.account_id.clone(), count, description, request)
+            .await
+    }
+
+    /// An agent changes `count` messages: too many at once, or added to what
+    /// agents changed within the hour, is a bulk change.
+    async fn allow_many(
+        &self,
+        account: String,
+        count: usize,
+        description: String,
+        request: &Request,
+    ) -> Result<(), RpcError> {
+        if count > MAX_AGENT_CHANGES || !self.agent_limits().change(count) {
+            return Err(self.hold_change(request, account, Reason::Bulk, description).await);
         }
         Ok(())
+    }
+
+    fn agent_limits(&self) -> std::sync::MutexGuard<'_, crate::limits::Limits> {
+        self.state
+            .agent_limits
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// Each message's account allows an agent `needed`; the first account.
@@ -1302,8 +1338,13 @@ impl Session {
     }
 
     /// Hold an agent's change to messages for the person (ADR-0012 §3).
-    async fn hold_change(&self, request: &Request, account_id: String, reason: Reason, count: usize) -> RpcError {
-        let description = holds::describe(&request.method, count);
+    async fn hold_change(
+        &self,
+        request: &Request,
+        account_id: String,
+        reason: Reason,
+        description: String,
+    ) -> RpcError {
         let about = holds::About {
             account_id,
             reason,
