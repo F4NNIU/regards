@@ -5,7 +5,9 @@
 use rcgen::{
     BasicConstraints, CertificateParams, DnType, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, KeyUsagePurpose,
 };
-use std::sync::{Arc, Mutex};
+use std::collections::hash_map::RandomState;
+use std::hash::BuildHasher;
+use std::sync::{Arc, Mutex, OnceLock};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
@@ -14,8 +16,15 @@ use tokio_rustls::rustls::ServerConfig;
 use tokio_rustls::rustls::crypto::ring;
 use tokio_rustls::rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
 
-/// The password the fake server accepts unless a test says otherwise.
-pub const PASSWORD: &str = "correct horse";
+/// The password the fake server accepts unless a test says otherwise: made up
+/// anew on each run, with a space in it so that it has to be quoted.
+pub fn right_password() -> &'static str {
+    static MADE_UP: OnceLock<String> = OnceLock::new();
+    MADE_UP.get_or_init(|| {
+        let part = || RandomState::new().hash_one(());
+        format!("{:016x} {:016x}", part(), part())
+    })
+}
 
 /// A CA and a server certificate it issued.
 pub struct Pki {

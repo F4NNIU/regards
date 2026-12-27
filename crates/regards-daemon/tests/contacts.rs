@@ -267,7 +267,7 @@ fn a_server_is_found_synced_read_and_forgotten() {
 
 async fn found_synced_read_and_forgotten() {
     let version = Arc::new(AtomicUsize::new(1));
-    let (port, ca) = serve("ada@example.test", fake_imap::PASSWORD, Arc::clone(&version)).await;
+    let (port, ca) = serve("ada@example.test", fake_imap::right_password(), Arc::clone(&version)).await;
     let mut world = World::new(Duration::from_secs(60)).await;
     world.tls = world.tls.clone().with_extra_roots_pem(ca.as_bytes()).unwrap();
     let running = world.start().await;

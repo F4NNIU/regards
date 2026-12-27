@@ -219,7 +219,7 @@ async fn seeded() -> Seeded {
     let secret_key = SecretKey::new(ACCOUNT, SecretKind::MailPassword);
     world
         .vault
-        .set(&secret_key, &Secret::new(fake_imap::PASSWORD))
+        .set(&secret_key, &Secret::new(fake_imap::right_password()))
         .await
         .unwrap();
     let dirs = DataDirs::at(world.temp.path());

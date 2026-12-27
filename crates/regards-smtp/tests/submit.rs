@@ -4,7 +4,7 @@
 #[path = "support/fake_smtp.rs"]
 mod fake_smtp;
 
-use fake_smtp::{Fault, Mode, PASSWORD, Pki, Script, pki, serve};
+use fake_smtp::{Fault, Mode, Pki, Script, pki, right_password, serve};
 use regards_core::secret::Secret;
 use regards_net::TlsOptions;
 use regards_smtp::{Credentials, Envelope, Security, SmtpServer, SubmitError, submit, verify_login};
@@ -69,12 +69,12 @@ async fn a_message_goes_out_over_starttls_exactly_as_written() {
         &pki,
         script,
         Security::StartTls,
-        PASSWORD,
+        right_password(),
         &["bob@example.test", "carol@example.test"],
     )
     .await;
     assert_eq!(outcome.unwrap().reply, "2.0.0 Ok: queued as FAKE1");
-    assert_eq!(session.login, Some(("ada".into(), PASSWORD.into())));
+    assert_eq!(session.login, Some(("ada".into(), right_password().into())));
     assert!(session.tls_at_login, "the password went over TLS");
     assert_eq!(session.from.as_deref(), Some("ada@example.test"));
     assert_eq!(session.to, ["bob@example.test", "carol@example.test"]);
@@ -95,9 +95,9 @@ async fn implicit_tls_with_auth_login() {
         auth: "LOGIN",
         ..Script::new(Mode::Tls)
     };
-    let (outcome, session) = send(&pki, script, Security::Tls, PASSWORD, &["bob@example.test"]).await;
+    let (outcome, session) = send(&pki, script, Security::Tls, right_password(), &["bob@example.test"]).await;
     outcome.unwrap();
-    assert_eq!(session.login, Some(("ada".into(), PASSWORD.into())));
+    assert_eq!(session.login, Some(("ada".into(), right_password().into())));
 }
 
 #[tokio::test]
@@ -129,9 +129,12 @@ async fn an_oauth_token_signs_in_with_xoauth2_and_a_refused_one_is_not_retried()
         }
     };
 
-    let (outcome, session) = sign_in(PASSWORD).await;
+    let (outcome, session) = sign_in(right_password()).await;
     outcome.unwrap();
-    assert_eq!(session.login, Some(("ada@example.test".into(), PASSWORD.into())));
+    assert_eq!(
+        session.login,
+        Some(("ada@example.test".into(), right_password().into()))
+    );
     assert!(session.commands.iter().any(|c| c == "AUTH XOAUTH2 <secret>"));
     assert!(session.data.is_some());
 
@@ -145,7 +148,7 @@ async fn an_oauth_token_signs_in_with_xoauth2_and_a_refused_one_is_not_retried()
 
     // A server without XOAUTH2 is never sent the token another way.
     let (port, mut sessions) = serve(&pki, Script::new(Mode::Tls)).await;
-    let token = Secret::new(PASSWORD);
+    let token = Secret::new(right_password());
     let credentials = Credentials {
         username: "ada@example.test",
         password: &token,
@@ -193,7 +196,7 @@ async fn a_refused_recipient_stops_the_message_before_data() {
         &pki,
         script,
         Security::Tls,
-        PASSWORD,
+        right_password(),
         &["bob@example.test", "nobody@example.test"],
     )
     .await;
@@ -214,14 +217,14 @@ async fn a_temporary_refusal_after_the_message_may_be_retried() {
         fault: Fault::ReplyAfterData("451 4.3.0 try again later"),
         ..Script::new(Mode::Tls)
     };
-    let (outcome, _) = send(&pki, script, Security::Tls, PASSWORD, &["bob@example.test"]).await;
+    let (outcome, _) = send(&pki, script, Security::Tls, right_password(), &["bob@example.test"]).await;
     assert!(matches!(outcome.unwrap_err(), SubmitError::NotSent { retry: true, .. }));
 
     let script = Script {
         fault: Fault::ReplyAfterData("554 5.7.1 spam"),
         ..Script::new(Mode::Tls)
     };
-    let (outcome, _) = send(&pki, script, Security::Tls, PASSWORD, &["bob@example.test"]).await;
+    let (outcome, _) = send(&pki, script, Security::Tls, right_password(), &["bob@example.test"]).await;
     assert!(matches!(
         outcome.unwrap_err(),
         SubmitError::NotSent { retry: false, .. }
@@ -235,7 +238,7 @@ async fn losing_the_connection_after_the_message_is_uncertain() {
         fault: Fault::DropAfterData,
         ..Script::new(Mode::Tls)
     };
-    let (outcome, session) = send(&pki, script, Security::Tls, PASSWORD, &["bob@example.test"]).await;
+    let (outcome, session) = send(&pki, script, Security::Tls, right_password(), &["bob@example.test"]).await;
     assert!(matches!(outcome.unwrap_err(), SubmitError::Uncertain(_)));
     assert!(session.data.is_some(), "the server had the whole message");
 }
@@ -247,7 +250,7 @@ async fn losing_the_connection_before_the_message_is_not_sent() {
         fault: Fault::DropAtRecipient,
         ..Script::new(Mode::Tls)
     };
-    let (outcome, _) = send(&pki, script, Security::Tls, PASSWORD, &["bob@example.test"]).await;
+    let (outcome, _) = send(&pki, script, Security::Tls, right_password(), &["bob@example.test"]).await;
     assert!(matches!(outcome.unwrap_err(), SubmitError::NotSent { retry: true, .. }));
 }
 
@@ -258,7 +261,14 @@ async fn without_starttls_no_password_is_sent() {
         offer: false,
         inject: false,
     });
-    let (outcome, session) = send(&pki, script, Security::StartTls, PASSWORD, &["bob@example.test"]).await;
+    let (outcome, session) = send(
+        &pki,
+        script,
+        Security::StartTls,
+        right_password(),
+        &["bob@example.test"],
+    )
+    .await;
     assert!(matches!(
         outcome.unwrap_err(),
         SubmitError::NotSent { retry: false, .. }
@@ -274,7 +284,14 @@ async fn data_injected_before_the_tls_handshake_is_refused() {
         offer: true,
         inject: true,
     });
-    let (outcome, session) = send(&pki, script, Security::StartTls, PASSWORD, &["bob@example.test"]).await;
+    let (outcome, session) = send(
+        &pki,
+        script,
+        Security::StartTls,
+        right_password(),
+        &["bob@example.test"],
+    )
+    .await;
     assert!(matches!(
         outcome.unwrap_err(),
         SubmitError::NotSent { retry: false, .. }
@@ -289,7 +306,7 @@ async fn a_message_over_the_size_limit_is_not_sent() {
         size: Some(20),
         ..Script::new(Mode::Tls)
     };
-    let (outcome, session) = send(&pki, script, Security::Tls, PASSWORD, &["bob@example.test"]).await;
+    let (outcome, session) = send(&pki, script, Security::Tls, right_password(), &["bob@example.test"]).await;
     assert!(matches!(
         outcome.unwrap_err(),
         SubmitError::NotSent { retry: false, .. }
@@ -301,7 +318,7 @@ async fn a_message_over_the_size_limit_is_not_sent() {
 async fn addresses_that_could_inject_commands_never_reach_the_server() {
     let pki = pki();
     let (port, _) = serve(&pki, Script::new(Mode::Tls)).await;
-    let password = Secret::new(PASSWORD);
+    let password = Secret::new(right_password());
     let outcome = submit(
         &server(port, Security::Tls),
         &Credentials {
@@ -328,7 +345,7 @@ async fn nothing_listening_or_an_untrusted_certificate() {
         .local_addr()
         .unwrap()
         .port();
-    let password = Secret::new(PASSWORD);
+    let password = Secret::new(right_password());
     let credentials = Credentials {
         username: "ada",
         password: &password,
