@@ -156,7 +156,7 @@ mod fake_imap;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fake_imap::{Logins, PASSWORD, Script};
+    use fake_imap::{Logins, Script, right_password};
     use regards_core::secret::Secret;
     use regards_imap::TlsOptions;
     use std::sync::atomic::{AtomicU32, Ordering};
@@ -200,7 +200,7 @@ mod tests {
             Ok(Session::login(
                 &self.login.server,
                 &self.login.username,
-                &Secret::new(PASSWORD),
+                &Secret::new(right_password()),
                 &self.tls,
             )
             .await?)
@@ -213,7 +213,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_next_message_goes_over_the_same_connection() {
-        let server = Server::new(Script::new(PASSWORD)).await;
+        let server = Server::new(Script::new(right_password())).await;
         let readers = Readers::default();
         for _ in 0..3 {
             readers.source(&server.login, server.sign_in(), &PLACE).await.unwrap();
@@ -233,10 +233,10 @@ mod tests {
     async fn a_kept_connection_the_server_closed_is_replaced() {
         let closing = Server::new(Script {
             hostile: Some(("SELECT", b"")),
-            ..Script::new(PASSWORD)
+            ..Script::new(right_password())
         })
         .await;
-        let server = Server::new(Script::new(PASSWORD)).await;
+        let server = Server::new(Script::new(right_password())).await;
         let readers = Readers::default();
         readers.put(server.login.clone(), closing.sign_in().await.unwrap());
         readers.source(&server.login, server.sign_in(), &PLACE).await.unwrap();
@@ -245,14 +245,14 @@ mod tests {
 
     #[tokio::test]
     async fn an_unused_connection_is_closed() {
-        let mut server = Server::new(Script::new(PASSWORD)).await;
+        let mut server = Server::new(Script::new(right_password())).await;
         let readers = Readers {
             keep: Duration::from_millis(50),
             ..Readers::default()
         };
         readers.source(&server.login, server.sign_in(), &PLACE).await.unwrap();
         let closed = tokio::time::timeout(Duration::from_secs(10), server.logins.next()).await;
-        assert_eq!(closed.expect("still open").as_deref(), Some(PASSWORD));
+        assert_eq!(closed.expect("still open").as_deref(), Some(right_password()));
         assert!(lock(&readers.shelf).kept.is_empty());
     }
 }
