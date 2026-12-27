@@ -2,9 +2,11 @@
 // A message card in a conversation: its head folds it (#364), the only one
 // too (#400), except on its own controls; a chevron shows its From/To/Cc/Date
 // and its own subject (#346).
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { invoke } from "@tauri-apps/api/core";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Target } from "./actions";
+import type { OutboxEntry } from "./compose";
 import type { MessageDetail, MessageSummary, ThreadEntry } from "./accounts";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(() => Promise.resolve(null)) }));
@@ -16,7 +18,7 @@ window.matchMedia ??= ((query: string) => ({
   addEventListener: () => {},
   removeEventListener: () => {},
 })) as unknown as typeof window.matchMedia;
-const { ThreadMessage } = await import("./ReadingPane");
+const { ThreadMessage, UnsentReplies } = await import("./ReadingPane");
 
 afterEach(cleanup);
 
@@ -179,6 +181,45 @@ describe("a card of a conversation of several messages", () => {
     expect(inThread(true).container.querySelector(".mail-head .mail-folder")?.textContent).toBe("Inbox");
     cleanup();
     expect(inThread(false).container.querySelector(".mail-head .mail-folder")).toBeNull();
+  });
+});
+
+// A reply scheduled or not sent shows where it will go, with what the Outbox offers (#545).
+describe("a reply in the Outbox, in its conversation", () => {
+  const waiting: OutboxEntry = {
+    id: 5,
+    account_id: "a",
+    draft_id: 3,
+    subject: "Re: Lunch?",
+    recipients: [{ name: "Ada Lovelace", address: "ada@example.org" }],
+    state: "queued",
+    undo_until: 0,
+    send_at: Date.now() + 3_600_000,
+    next_attempt_at: Date.now() + 3_600_000,
+    attempts: 0,
+    last_error: null,
+  };
+  const show = (entry: OutboxEntry) => {
+    const onEdit = vi.fn();
+    const onFailed = vi.fn();
+    render(<UnsentReplies unsent={[{ entry, preview: "Yes, at noon." }]} host={{ onEdit, onFailed }} />);
+    return { onEdit, onFailed };
+  };
+
+  it("says when it goes, and can be edited", async () => {
+    vi.mocked(invoke).mockResolvedValueOnce({ draft_id: 3 });
+    const { onEdit } = show(waiting);
+    expect(screen.getByText("Yes, at noon.")).toBeTruthy();
+    expect(screen.getByText(/^Sends /)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await waitFor(() => expect(onEdit).toHaveBeenCalledWith(3));
+    expect(invoke).toHaveBeenCalledWith("outbox_undo", { id: 5 });
+  });
+
+  it("says that it was not sent", () => {
+    show({ ...waiting, state: "failed", send_at: null, attempts: 1 });
+    expect(screen.getByText(/^Not sent/).className).toContain("bad");
+    expect(screen.getByRole("button", { name: "Discard" })).toBeTruthy();
   });
 });
 

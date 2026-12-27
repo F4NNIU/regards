@@ -3486,6 +3486,16 @@ button.list-title:hover {
   min-width: 0;
 }
 
+/* A reply in the Outbox: written, so a plain outline; its buttons act, not the card. */
+.unsent-card {
+  border: 1px solid var(--border);
+}
+
+.unsent-card:hover {
+  border-color: var(--border);
+  background: transparent;
+}
+
 .draft-chip {
   color: var(--accent);
 }

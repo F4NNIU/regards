@@ -1729,6 +1729,18 @@ pub struct ThreadView {
     /// first. For the Regards app only: agents are not shown them here.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub drafts: Vec<ThreadDraft>,
+    /// Replies in the Outbox: scheduled, waiting, or not sent. For the
+    /// Regards app only, as the drafts are.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unsent: Vec<ThreadUnsent>,
+}
+
+/// A reply that has not gone out yet, shown in its conversation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThreadUnsent {
+    pub entry: OutboxEntryView,
+    /// Its first words, as [`ThreadDraft::preview`]; empty when its draft is gone.
+    pub preview: String,
 }
 
 /// A reply being written, shown in its conversation.

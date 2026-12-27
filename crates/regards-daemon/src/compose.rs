@@ -1634,20 +1634,19 @@ fn outgoing(
 pub(crate) async fn outbox_list(state: &State) -> Result<Value, RpcError> {
     let entries = state.store.read(outbox::list).await.map_err(crate::session::internal)?;
     Ok(json!(OutboxListResult {
-        entries: entries
-            .into_iter()
-            .map(|entry| {
-                // Tried, and its account is signed out: it goes once signed in again.
-                let waiting = entry.state == EntryState::Queued
-                    && entry.attempts > 0
-                    && state.oauth.needs_sign_in(&entry.account_id);
-                OutboxEntryView {
-                    waiting_for_sign_in: waiting,
-                    ..entry_view(entry)
-                }
-            })
-            .collect(),
+        entries: entries.into_iter().map(|entry| listed(state, entry)).collect(),
     }))
+}
+
+/// An entry as the Outbox, and the conversation it answers, show it.
+pub(crate) fn listed(state: &State, entry: Entry) -> OutboxEntryView {
+    // Tried, and its account is signed out: it goes once signed in again.
+    let waiting =
+        entry.state == EntryState::Queued && entry.attempts > 0 && state.oauth.needs_sign_in(&entry.account_id);
+    OutboxEntryView {
+        waiting_for_sign_in: waiting,
+        ..entry_view(entry)
+    }
 }
 
 /// Undo send, or "edit" after a failure: the entry goes, the draft stays,

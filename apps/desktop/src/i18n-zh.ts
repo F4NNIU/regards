@@ -424,6 +424,7 @@ export const ZH: Record<string, Entry> = {
   "Rename “{name}”": "重命名“{name}”",
   "Rename…": "重命名…",
   "Replies being written": "正在撰写的回复",
+  "Replies not sent yet": "尚未发送的回复",
   "Reply": "回复",
   "Reply all": "全部回复",
   "Resize the message list": "调整邮件列表大小",

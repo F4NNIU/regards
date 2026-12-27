@@ -11,7 +11,7 @@ import { Menu, type MenuEntry, type MenuRequest } from "./Menu";
 import { getPrefs } from "./prefs";
 import { ReadingPane } from "./ReadingPane";
 import { recentFolders, rememberFolder } from "./recent-folders";
-import { type TimeOption, presets, reminderPresets, snoozeAlert, timeHint, timeOptionEntry } from "./snooze";
+import { type TimeOption, presets, reminderPresets, sendPresets, snoozeAlert, timeHint, timeOptionEntry } from "./snooze";
 import { UNDO_ELSEWHERE } from "./thread-window";
 import { TimePicker } from "./TimePicker";
 import { PLATFORM, TitleBar } from "./TitleBar";
@@ -202,6 +202,15 @@ export function ThreadWindow({ messageId }: { messageId: number }) {
             onPalette={palette}
             onClose={close}
             onDraft={(id) => void openComposerWindow(id, "")}
+            outbox={{
+              onEdit: (id) => void openComposerWindow(id, ""),
+              onFailed: (error) => setProblem(String(error)),
+              onPickTime: () =>
+                pickTime(t("Send at"), t("Schedule"), sendPresets(new Date(), getPrefs().sendPresets)).then((time) =>
+                  typeof time === "number" ? time : null,
+                ),
+              onUndo: tellUndo,
+            }}
           />
         ) : (
           !problem && <div className="empty" aria-busy="true" />
