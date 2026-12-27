@@ -14,6 +14,7 @@ mod world;
 use fake_imap::Folders;
 use regards_core::headers::Person;
 use regards_core::mailbox::Role;
+use regards_core::paths::DataDirs;
 use regards_daemon::DEFAULT_LATE_SEND_GRACE;
 use regards_ipc::protocol::{
     AccountRef, DraftCreateParams, DraftSendParams, DraftSendResult, DraftView, MailboxListResult, MailboxRoleParams,
@@ -21,6 +22,7 @@ use regards_ipc::protocol::{
     OutboxListResult, OutboxRef, OutboxState, SyncResult, codes, methods,
 };
 use regards_ipc::{Client, ClientError};
+use regards_store::{Store, mailboxes};
 use serde_json::Value;
 use std::time::{Duration, Instant};
 use world::World;
@@ -103,6 +105,48 @@ async fn an_account_with_only_inbox_and_spam_gets_the_rest_made_once() {
         .unwrap();
     assert!(!again.already_running);
     assert_eq!(folders.noted(), noted);
+    running.handle.abort();
+}
+
+#[tokio::test]
+async fn a_folder_the_server_will_not_open_does_not_stop_the_others() {
+    const SHARED: &str = r#"(\HasNoChildren) "/" Shared"#;
+    const ZOO: &str = r#"(\HasNoChildren) "/" Zoo"#;
+    let folders = Folders::leak(&[INBOX, SENT, SHARED, SPAM, ZOO]);
+    folders.close(&["Shared"]);
+    let world = World::with_folders(DEFAULT_LATE_SEND_GRACE, Some(folders)).await;
+    let mut running = world.start().await;
+    let account = world.add_account(&mut running.desktop).await;
+
+    let listed = synced_mailboxes(&mut running.desktop, &account.id).await;
+    assert_eq!(listed.sync.last_error, None);
+    assert!(listed.sync.last_success_at.is_some());
+    let store = Store::open(&DataDirs::at(world.temp.path())).await.unwrap();
+    let id = account.id.clone();
+    let opened: Vec<String> = store
+        .read(move |conn| mailboxes::list(conn, &id))
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|folder| folder.uid_validity.is_some())
+        .map(|folder| folder.name)
+        .collect();
+    assert!(opened.contains(&"Zoo".to_owned()), "{opened:?}");
+    assert!(!opened.contains(&"Shared".to_owned()), "{opened:?}");
+
+    // The inbox is what the account is for: without it, the sync failed.
+    folders.close(&["INBOX"]);
+    let _ = running
+        .desktop
+        .call::<_, SyncResult>(
+            methods::ACCOUNT_SYNC,
+            AccountRef {
+                account_id: account.id.clone(),
+            },
+        )
+        .await;
+    let listed = synced_mailboxes(&mut running.desktop, &account.id).await;
+    assert!(listed.sync.last_error.unwrap().contains("SELECT failed"));
     running.handle.abort();
 }
 

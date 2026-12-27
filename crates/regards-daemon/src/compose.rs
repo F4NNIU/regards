@@ -1,6 +1,6 @@
 //! Writing and sending mail (Phase 2): drafts, replies and forwards, and the
 //! outbox's user-facing side. Sending itself is the outbox runner's job
-//! ([`crate::outbox`]). Only the `ui` principal reaches these for now; agents
+//! ([`crate::sender`]). Only the `ui` principal reaches these for now; agents
 //! get them through access levels and holds (ADR-0012).
 
 use crate::State;
@@ -29,7 +29,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// ADR-0010 §4: undo send for 10 s by default, at most 30.
+/// ADR-0010 §4: undo send for 10 s by default; a minute at most.
 const DEFAULT_UNDO_SECONDS: u32 = 10;
 const MAX_UNDO_SECONDS: u32 = 60;
 /// More recipients than this is a mailing, not a message.
