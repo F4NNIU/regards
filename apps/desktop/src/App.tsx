@@ -345,7 +345,7 @@ export function App() {
       const zoom = command === "zoomIn" ? zoomStep(now, 1) : command === "zoomOut" ? zoomStep(now, -1) : 1;
       event.preventDefault();
       setPrefs({ zoom });
-      setSaid(`Zoom ${Math.round(zoom * 100)} %`);
+      setSaid(t("Zoom {percent} %", { percent: Math.round(zoom * 100) }));
     };
     window.addEventListener("keydown", keys);
     return () => window.removeEventListener("keydown", keys);
@@ -785,7 +785,7 @@ export function App() {
         (templates) =>
           new Promise<Template | null>((resolve) => {
             const hasText = written.html.replace(/<[^>]*>/g, "").trim() !== "";
-            const name = written.subject.trim() || "Untitled";
+            const name = written.subject.trim() || t("Untitled");
             const keep: MenuEntry[] = hasText
               ? [
                   {
@@ -1302,7 +1302,7 @@ export function App() {
   /** A folder's own menu: in the sidebar and the folder panel. */
   const folderMenu = (target: View): MenuEntry[] => {
     const role = emptyRole(target);
-    if (role) return [{ label: `Empty ${ROLE_LABELS[role]}…`, icon: "trash", danger: true, onSelect: () => emptyHere(target) }];
+    if (role) return [{ label: t("Empty {folder}…", { folder: ROLE_LABELS[role] }), icon: "trash", danger: true, onSelect: () => emptyHere(target) }];
     const folder = mailboxOf(target);
     if (!folder || target.kind !== "mailbox") return [];
     const { accountId } = target;
@@ -2055,7 +2055,7 @@ export function App() {
         .then(async (senders) => {
           if (senders.length === 0) return;
           const ok = await confirm({
-            title: `Block ${someone(senders.length)}?`,
+            title: t("Block {who}?", { who: someone(senders.length) }),
             body: t("Their mail goes to Junk, and so does what they send later. Undo brings it all back."),
             confirm: t("Block all"),
             danger: true,
@@ -2071,7 +2071,7 @@ export function App() {
             null,
           );
           if (undos.length > 0) {
-            setUndo({ id: undos[0].id, description: `Blocked ${someone(senders.length)}`, also: undos.slice(1).map((undo) => undo.id) });
+            setUndo({ id: undos[0].id, description: t("Blocked {who}", { who: someone(senders.length) }), also: undos.slice(1).map((undo) => undo.id) });
           }
         })
         .catch(failed);
@@ -2130,7 +2130,7 @@ export function App() {
         onCompose={writeNew}
         canCompose={composeFrom !== null}
         onMarkAllRead={readTargets().length > 0 ? markAllHere : undefined}
-        onEmpty={emptyRole(view) ? { label: `Empty ${ROLE_LABELS[emptyRole(view) ?? "trash"]}`, run: () => emptyHere(view) } : undefined}
+        onEmpty={emptyRole(view) ? { label: t("Empty {folder}", { folder: ROLE_LABELS[emptyRole(view) ?? "trash"] }), run: () => emptyHere(view) } : undefined}
         showDone={inboxByDate ? { on: showDone, toggle: () => setShowDone((now) => !now) } : undefined}
         feed={listFeed}
         mode={layout.mode}
