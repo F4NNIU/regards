@@ -219,7 +219,14 @@ async fn talk<S: AsyncRead + AsyncWrite + Unpin>(
 
 /// `https://host[:port]/path?query` (or `http://` to this computer) as
 /// whether it is secure, its host, port and path.
+///
+/// The path goes on the request's first line, where a space or the end of a
+/// line would make something else of what follows: an address with control
+/// characters is refused, and the path is written as [`encoded_path`] does.
 fn split_url(url: &str) -> Result<(bool, String, u16, String), NetError> {
+    if url.chars().any(char::is_control) {
+        return Err(NetError::Connect("an address with characters no address has".into()));
+    }
     let (secure, rest) = match (url.strip_prefix("https://"), url.strip_prefix("http://")) {
         (Some(rest), _) => (true, rest),
         (None, Some(rest)) => (false, rest),
@@ -240,13 +247,31 @@ fn split_url(url: &str) -> Result<(bool, String, u16, String), NetError> {
     if host.is_empty() {
         return Err(NetError::Connect(format!("no host in {url}")));
     }
+    if !host.bytes().all(|byte| byte.is_ascii_graphic()) {
+        return Err(NetError::Connect(format!("not a server's name: {host}")));
+    }
     // In the clear only on this computer: nothing on the way can read it.
     if !secure && !matches!(host, "localhost" | "127.0.0.1" | "[::1]") {
         return Err(NetError::Connect(format!(
             "not an https:// address: {url} (plain http:// is for this computer only)"
         )));
     }
-    Ok((secure, host.to_owned(), port, path.to_owned()))
+    Ok((secure, host.to_owned(), port, encoded_path(path)))
+}
+
+/// A path as a request writes it: spaces and what is not ASCII, which some
+/// servers leave as they are in the addresses they give, percent-encoded as
+/// a browser does. What is encoded already stays so.
+pub(crate) fn encoded_path(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+    for byte in path.bytes() {
+        if byte.is_ascii_graphic() {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
 }
 
 /// `a=1&b=two%20words`.
@@ -352,6 +377,23 @@ mod tests {
         assert_eq!(split_url("http://127.0.0.1/v1").unwrap().2, 80);
         assert!(split_url("http://192.168.1.5:8080/v1").is_err(), "not this computer");
         assert!(split_url("http://localhost.evil.test/v1").is_err());
+        // Nothing in it may end the request line early.
+        for bad in [
+            "https://example.test/a\r\nX: y",
+            "https://example.test/a\nX: y",
+            "https://example.test/\u{85}",
+            "https://example.test\r\n/",
+            "https://exa mple.test/",
+            "https://example.test/\0",
+        ] {
+            assert!(split_url(bad).is_err(), "{bad:?}");
+        }
+        assert_eq!(
+            split_url("https://example.test/Mes contacts/L%C3%A9na/\u{e9}?a=1")
+                .unwrap()
+                .3,
+            "/Mes%20contacts/L%C3%A9na/%C3%A9?a=1"
+        );
     }
 
     #[test]

@@ -220,6 +220,25 @@ async fn the_password_stays_on_its_site_and_off_plain_http() {
         .await
         .unwrap_err();
     assert!(down.to_string().contains("not secure"), "{down}");
+    // Nor when the server's answer names such an address (where the books are).
+    let asked = seen.lock().unwrap().len();
+    let plain = client
+        .send("PROPFIND", &format!("http://localhost:{port}/books/"), None, "", 1024)
+        .await
+        .unwrap_err();
+    assert!(plain.to_string().contains("not secure"), "{plain}");
+    // An address that would end the request early is never sent.
+    client
+        .send(
+            "GET",
+            &format!("https://localhost:{port}/x HTTP/1.1\r\nHost: h\r\n\r\nDELETE /y"),
+            None,
+            "",
+            1024,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(seen.lock().unwrap().len(), asked, "neither was asked");
     let endless = client
         .send("GET", &format!("https://localhost:{port}/loop"), None, "", 1024)
         .await

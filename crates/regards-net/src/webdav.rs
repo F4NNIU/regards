@@ -36,6 +36,8 @@ pub struct DavClient {
     login: Option<Login>,
     /// Where the login may go: the site of the address the person gave.
     site: String,
+    /// Whether `start` was `https://`: then nothing is asked in the clear.
+    secure: bool,
     options: TlsOptions,
     /// The Digest challenge answered, and how many requests answered it.
     digest: Mutex<Option<(DigestChallenge, u32)>>,
@@ -55,14 +57,16 @@ impl DavClient {
         Ok(Self {
             login,
             site: site_of(&host),
+            secure: start.starts_with("https://"),
             options,
             digest: Mutex::new(None),
         })
     }
 
     /// `method` on `url` with this XML `body` (empty for none), reading at
-    /// most `limit` bytes of answer. Redirects are followed (at most 5, never
-    /// to `http://`); a 401 that asks for Digest is answered once.
+    /// most `limit` bytes of answer. Redirects are followed (at most 5). An
+    /// `http://` address is refused, whether a redirect or something else the
+    /// server said (where the books are) led there; a 401 that asks for Digest is answered once.
     pub async fn send(
         &self,
         method: &str,
@@ -72,6 +76,11 @@ impl DavClient {
         limit: usize,
     ) -> Result<DavAnswer, NetError> {
         let mut url = url.to_owned();
+        if self.secure && !url.starts_with("https://") {
+            return Err(NetError::Connect(
+                "the server gave an address that is not secure (http://)".into(),
+            ));
+        }
         let (mut redirects, mut answered_digest) = (0, false);
         loop {
             let host = host_of(&url).ok_or_else(|| NetError::Connect(format!("not an address: {url}")))?;
@@ -84,7 +93,9 @@ impl DavClient {
                 headers.push(("Content-Type", "application/xml; charset=utf-8".to_owned()));
             }
             if let Some(login) = login {
-                headers.push(("Authorization", self.authorization(login, method, path_of(&url))));
+                // Digest signs the path as the request writes it.
+                let path = https::encoded_path(path_of(&url));
+                headers.push(("Authorization", self.authorization(login, method, &path)));
             }
             let pairs: Vec<(&str, &str)> = headers.iter().map(|(name, value)| (*name, value.as_str())).collect();
             let response = https::request(method, &url, &pairs, body.as_bytes(), limit, WAIT, &self.options).await?;
