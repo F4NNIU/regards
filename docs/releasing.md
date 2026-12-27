@@ -42,7 +42,7 @@ Development builds don't need any of this: Cargo builds `regards` into the same 
 
    It can also be started by hand (*Run workflow*) for an existing tag. Choose that tag in *Use workflow from*, not `main`, because only a tag may use the `release` environment: `gh workflow run release.yml --ref v0.5.0 -f tag=v0.5.0`.
 3. **Try the installers**, at least on one system, then publish the draft. Nothing is published before that.
-4. **Read the website** ([`website/`](../website/README.md)) against this release. The version and the download buttons follow by themselves; the words do not. Change both languages wherever the page no longer says what the release does: features, installers, signing, updates.
+4. **Read the website** ([`website/`](../website/README.md)) against this release. The version and the download buttons are those of the latest published release when the site is built: deploy it again after publishing. The words do not follow by themselves. Change both languages wherever the page no longer says what the release does: features, installers, signing, updates.
 
 Between releases, a pull request that changes what goes into the installers (the Tauri configuration, the installer hooks, the release scripts, the dependencies, the workflows) builds them in [CI](../.github/workflows/ci.yml), as a release does, and checks that the update files are there. Nothing from it is kept.
 
