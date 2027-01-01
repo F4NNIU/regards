@@ -3847,10 +3847,12 @@ button.list-title:hover {
    WebKit (macOS) fills a frame whose page's colour scheme differs from the
    frame's own with an opaque base colour: white under that light page, so
    the dark app's frame flashed white while a message loaded (#444). Under
-   our dark page, the base it paints is dark. */
+   our dark page, the base it paints is dark, but its light edge still shows
+   through the rounded clip; keep the frame square. */
 .html-body.dark {
   background: transparent;
   color-scheme: light;
+  border-radius: 0;
 }
 
 .text-body {
