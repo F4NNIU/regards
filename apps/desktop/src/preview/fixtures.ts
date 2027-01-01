@@ -423,6 +423,18 @@ const SPECS: Spec[] = [
   },
   { mailbox: 21, ago: 27 * HOUR, from: ines, to: [ME_WORK], subject: "Contract renewal", text: "The renewal is ready for signature.", flagged: true },
   { mailbox: 25, ago: 9 * DAY, from: ines, to: [ME_WORK], subject: "Kick-off recap", text: "Recap of the kick-off attached." },
+
+  // A note to self, sent as a BCC: the copy that comes back has no recipient in
+  // its headers, only the sender — the mail card's head shows the sender alone.
+  {
+    mailbox: 1,
+    ago: DAY,
+    from: ME,
+    to: [],
+    subject: "Note to self: boiler service on Tuesday",
+    text: "Boiler service Tuesday, 08:00–10:00. Leave the side gate unlocked and take the key out of the shed.",
+    seen: false,
+  },
 ];
 
 /** Older mail, so the list has pages to scroll through. */

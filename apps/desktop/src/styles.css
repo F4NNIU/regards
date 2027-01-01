@@ -3633,12 +3633,18 @@ button.list-title:hover {
 
 .mail-who strong {
   flex: none;
-  max-width: 60%;
+  max-width: 100%;
   overflow: hidden;
   font-size: var(--text-base);
   font-weight: 700;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The 60% leaves the rest of the line to the recipients. With none after it
+   (a message only sent to oneself by BCC), it would be 60% of the sender alone. */
+.mail-who:has(.mail-to) strong {
+  max-width: 60%;
 }
 
 .mail-to {
